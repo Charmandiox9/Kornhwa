@@ -138,6 +138,7 @@ export class LibraryController {
             title: true,
             type: true,
             status: true,
+            coverObjectKey: true,
             chapters: {
               where: published,
               orderBy: { editorialOrder: "asc" },
@@ -175,6 +176,17 @@ export class LibraryController {
     });
     const progressByWork = new Map(progresses.map((p) => [p.workId, p]));
 
+    const allChapterIds = collections.flatMap((c) =>
+      c.work.chapters.map((ch) => ch.id),
+    );
+    const readRows = allChapterIds.length
+      ? await this.db.readChapter.findMany({
+          where: { userId, chapterId: { in: allChapterIds } },
+          select: { chapterId: true },
+        })
+      : [];
+    const readSet = new Set(readRows.map((r) => r.chapterId));
+
     return collections.map((entry) => {
       const liveChapters = entry.work.chapters.filter(
         (c) =>
@@ -182,21 +194,36 @@ export class LibraryController {
           c.currentRevision.pages.length,
       );
       const cover = liveChapters[0]?.currentRevision?.pages[0]?.id ?? null;
+      const coverUrl = entry.work.coverObjectKey
+        ? "/api/media/covers/" + entry.work.id
+        : null;
       const latest = liveChapters.length
         ? liveChapters[liveChapters.length - 1]
         : null;
       const progress = progressByWork.get(entry.workId);
+      const readCount = liveChapters.filter((c) => readSet.has(c.id)).length;
+      const nextUnread = liveChapters.find((c) => !readSet.has(c.id)) ?? null;
 
       return {
         workId: entry.workId,
         status: String(entry.status),
         updatedAt: entry.updatedAt.toISOString(),
+        chapterCount: liveChapters.length,
+        readCount,
+        nextUnreadChapter: nextUnread
+          ? {
+              id: nextUnread.id,
+              number: nextUnread.number.toString(),
+              title: nextUnread.title,
+            }
+          : null,
         work: {
           id: entry.work.id,
           title: entry.work.title,
           type: String(entry.work.type),
           status: String(entry.work.status),
           cover,
+          coverUrl,
           latestChapter: latest
             ? {
                 id: latest.id,

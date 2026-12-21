@@ -104,6 +104,13 @@ export type CollectionEntry = {
       publishedAt: string;
     } | null;
   };
+  chapterCount?: number;
+  readCount?: number;
+  nextUnreadChapter?: {
+    id: string;
+    number: string;
+    title: string | null;
+  } | null;
   progress: ReadingProgress | null;
 };
 
@@ -554,11 +561,14 @@ export function WorkDetail({
   );
 
   const progressChapter = useMemo(() => {
-    if (!work || !library?.progress?.chapterId) return null;
-    return (
-      work.chapters.find((c) => c.id === library.progress?.chapterId) ?? null
-    );
-  }, [work, library?.progress?.chapterId]);
+    if (!work) return null;
+    const saved = library?.progress?.chapterId
+      ? work.chapters.find((c) => c.id === library.progress?.chapterId) ?? null
+      : null;
+    if (saved && !readSet.has(saved.id)) return saved;
+    const nextUnread = work.chapters.find((c) => !readSet.has(c.id)) ?? null;
+    return nextUnread ?? saved;
+  }, [work, library?.progress?.chapterId, readSet]);
 
   const firstChapter = work?.chapters[0] ?? null;
   const currentCollectionStatus = library?.collection?.status ?? "";
@@ -1796,16 +1806,37 @@ export function MyLibrary({
               WORK_TYPE_LABELS[entry.work.type] ?? entry.work.type;
             const workStatusLabel =
               WORK_STATUS_LABELS[entry.work.status] ?? entry.work.status;
-            const readHref = entry.progress?.chapterId
-              ? "#publicado/" + entry.progress.chapterId
-              : entry.work.latestChapter?.id
-                ? "#publicado/" + entry.work.latestChapter.id
-                : "#serie/" + entry.workId;
-            const readLabel = entry.progress?.chapterId
-              ? "Continuar"
-              : entry.work.latestChapter?.id
-                ? "Leer"
-                : "Ver obra";
+            const totalChapters = entry.chapterCount ?? 0;
+            const readChaptersCount = entry.readCount ?? 0;
+            const progressPct =
+              totalChapters > 0
+                ? Math.min(
+                    100,
+                    Math.round((readChaptersCount / totalChapters) * 100),
+                  )
+                : 0;
+            const targetChapter = entry.nextUnreadChapter
+              ? entry.nextUnreadChapter
+              : entry.progress?.chapterId
+                ? { id: entry.progress.chapterId, number: "" }
+                : entry.work.latestChapter
+                  ? {
+                      id: entry.work.latestChapter.id,
+                      number: entry.work.latestChapter.number,
+                    }
+                  : null;
+            const readHref = targetChapter
+              ? "#publicado/" + targetChapter.id
+              : "#serie/" + entry.workId;
+            const readLabel = entry.nextUnreadChapter
+              ? readChaptersCount > 0 || entry.progress?.chapterId
+                ? `Continuar Cap. ${entry.nextUnreadChapter.number}`
+                : `Leer Cap. ${entry.nextUnreadChapter.number}`
+              : entry.progress?.chapterId
+                ? "Continuar"
+                : entry.work.latestChapter?.id
+                  ? "Leer"
+                  : "Ver obra";
 
             return (
               <article className="lib-collection-card" key={entry.workId}>
@@ -1835,6 +1866,29 @@ export function MyLibrary({
                       <span>· Cap. {entry.work.latestChapter.number}</span>
                     )}
                   </div>
+                  {totalChapters > 0 && (
+                    <div className="lib-progress-wrap">
+                      <div className="lib-progress-text">
+                        <span>
+                          {readChaptersCount} / {totalChapters} leídos
+                        </span>
+                        <span>{progressPct}%</span>
+                      </div>
+                      <div
+                        className="lib-progress-bar"
+                        role="progressbar"
+                        aria-valuenow={progressPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`Progreso de ${entry.work.title}`}
+                      >
+                        <div
+                          className="lib-progress-fill"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="lib-collection-controls">
                     <select
                       aria-label={`Estado de ${entry.work.title}`}
