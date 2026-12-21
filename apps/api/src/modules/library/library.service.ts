@@ -17,10 +17,6 @@ type CollectionStatus =
 type WorkStatus =
   "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED" | "DRAFT" | "WITHDRAWN";
 
-export type ReqWithHeaders = IncomingMessage & {
-  headers: Record<string, string | string[] | undefined>;
-};
-
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const COLLECTION_STATUSES = new Set<CollectionStatus>([
   "FOLLOWING",
@@ -74,7 +70,7 @@ export class LibraryService {
   ) {}
 
   private async requireUser(
-    req: ReqWithHeaders,
+    req: IncomingMessage,
     mutation = false,
   ): Promise<string> {
     const session = await this.auth.getSession(req.headers);
@@ -108,7 +104,7 @@ export class LibraryService {
     return session.user.id;
   }
 
-  async listCollection(req: ReqWithHeaders) {
+  async listCollection(req: IncomingMessage) {
     const userId = await this.requireUser(req);
     const collections = await this.db.collection.findMany({
       where: { userId, work: visible },
@@ -225,7 +221,7 @@ export class LibraryService {
     });
   }
 
-  async workState(req: ReqWithHeaders, workId: string) {
+  async workState(req: IncomingMessage, workId: string) {
     const userId = await this.requireUser(req);
     if (!idPattern.test(workId)) {
       return { collection: null, progress: null, readChapterIds: [] };
@@ -259,7 +255,7 @@ export class LibraryService {
   }
 
   async upsertCollection(
-    req: ReqWithHeaders,
+    req: IncomingMessage,
     workId: string,
     body: UpsertCollectionDto,
   ) {
@@ -297,7 +293,7 @@ export class LibraryService {
     };
   }
 
-  async removeCollection(req: ReqWithHeaders, workId: string) {
+  async removeCollection(req: IncomingMessage, workId: string) {
     const userId = await this.requireUser(req, true);
     if (idPattern.test(workId)) {
       await this.db.collection.deleteMany({
@@ -308,7 +304,7 @@ export class LibraryService {
   }
 
   async updateProgress(
-    req: ReqWithHeaders,
+    req: IncomingMessage,
     workId: string,
 
     body: UpdateProgressDto,
@@ -451,7 +447,7 @@ export class LibraryService {
     }
   }
 
-  async markRead(req: ReqWithHeaders, chapterId: string) {
+  async markRead(req: IncomingMessage, chapterId: string) {
     const userId = await this.requireUser(req, true);
     if (!idPattern.test(chapterId)) {
       throw new NotFoundException("Este capítulo no está disponible.");
@@ -485,7 +481,7 @@ export class LibraryService {
     return { chapterId, read: true };
   }
 
-  async unmarkRead(req: ReqWithHeaders, chapterId: string) {
+  async unmarkRead(req: IncomingMessage, chapterId: string) {
     const userId = await this.requireUser(req, true);
     if (idPattern.test(chapterId)) {
       await this.db.readChapter.deleteMany({

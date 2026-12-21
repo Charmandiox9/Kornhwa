@@ -18,120 +18,126 @@ import {
   Req,
   Query,
 } from "@nestjs/common";
-import { StudioService, ReqWithHeaders, StudioWorkDto } from "./studio.service";
+import type { IncomingMessage } from "node:http";
+import type { StudioWorkDto } from "./studio.mapper";
+import { WorksService } from "./works.service";
+import { ChaptersService } from "./chapters.service";
 
 @Controller("studio")
 export class StudioController {
-  constructor(private readonly service: StudioService) {}
+  constructor(
+    private readonly workService: WorksService,
+    private readonly chapterService: ChaptersService,
+  ) {}
 
   @Get("works")
   @Header("Cache-Control", "private, no-store")
-  async works(@Req() req: ReqWithHeaders): Promise<unknown> {
-    return this.service.works(req);
+  async works(@Req() req: IncomingMessage): Promise<unknown> {
+    return this.workService.works(req);
   }
 
   @Post("works")
   async createWork(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Body()
     b: CreateWorkDto,
   ) {
-    return this.service.createWork(req, b);
+    return this.workService.createWork(req, b);
   }
 
   @Patch("works/:id")
   async updateWork(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Param("id") id: string,
     @Body()
     b: UpdateWorkDto,
   ): Promise<StudioWorkDto> {
-    return this.service.updateWork(req, id, b);
+    return this.workService.updateWork(req, id, b);
   }
 
   @Post("works/:id/cover")
-  async uploadCover(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.uploadCover(req, id);
+  async uploadCover(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.workService.uploadCover(req, id);
   }
 
   @Get("chapters/:id")
   @Header("Cache-Control", "no-store")
-  async getChapter(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.getChapter(req, id);
+  async getChapter(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.getChapter(req, id);
   }
 
   @Post("works/:workId/chapters")
   async createChapter(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Param("workId") workId: string,
     @Body() b: CreateChapterDto,
   ) {
-    return this.service.createChapter(req, workId, b);
+    return this.chapterService.createChapter(req, workId, b);
   }
 
   @Post("chapters/:id/revisions")
-  async revision(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.revision(req, id);
+  async revision(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.revision(req, id);
   }
 
   @Post("chapters/:id/import")
   @HttpCode(202)
-  async importFiles(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.importFiles(req, id);
+  async importFiles(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.importFiles(req, id);
   }
 
   @Post("pages/:id/replace")
   @HttpCode(202)
   async replacePage(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Param("id") id: string,
     @Query("version") version: string,
   ) {
-    return this.service.replacePage(req, id, version);
+    return this.chapterService.replacePage(req, id, version);
   }
 
   @Post("chapters/:id/retry")
-  async retry(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.retry(req, id);
+  async retry(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.retry(req, id);
   }
 
   @Get("pages/:id")
   @Header("Cache-Control", "private, no-store")
-  async page(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.page(req, id);
+  async page(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.page(req, id);
   }
 
   @Get("pages/:id/thumb")
   @Header("Cache-Control", "private, no-store")
-  async thumb(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.thumb(req, id);
+  async thumb(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.thumb(req, id);
   }
 
   @Put("chapters/:id/pages")
   async reorder(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Param("id") id: string,
     @Body() b: ReorderDto,
   ) {
-    return this.service.reorder(req, id, b);
+    return this.chapterService.reorder(req, id, b);
   }
 
   @Post("chapters/:id/publish")
   async publish(
-    @Req() req: ReqWithHeaders,
+    @Req() req: IncomingMessage,
     @Param("id") id: string,
     @Body() b: PublishDto,
   ) {
-    return this.service.publish(req, id, b);
+    return this.chapterService.publish(req, id, b);
   }
 
   @Post("chapters/:id/withdraw")
-  async withdrawChapter(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.withdrawChapter(req, id);
+  async withdrawChapter(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.withdrawChapter(req, id);
   }
 
   @Post("works/:id/withdraw")
-  async withdrawWork(@Req() req: ReqWithHeaders, @Param("id") id: string) {
-    return this.service.withdrawWork(req, id);
+  async withdrawWork(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.workService.withdrawWork(req, id);
   }
 }

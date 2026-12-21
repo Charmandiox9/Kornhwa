@@ -1,0 +1,344 @@
+import {
+  WORK_TYPES,
+  WORK_EDITABLE_STATUSES,
+  CreateWorkDto,
+  UpdateWorkDto,
+} from "./studio.dto";
+import {
+  text,
+  optionalText,
+  parseReleaseYear,
+  parseGenres,
+  parseAliases,
+} from "./work.validation";
+import {
+  Injectable,
+  BadRequestException,
+  NotFoundException,
+} from "@nestjs/common";
+import type { Prisma } from "@kornhwa/database";
+import type { IncomingMessage } from "node:http";
+import { DatabaseService } from "../../infrastructure/database/database.service";
+import { saveCover } from "../../infrastructure/storage/covers";
+import { discardFiles } from "../../infrastructure/storage/object-storage";
+import { StudioAccessService } from "./studio-access.service";
+import {
+  workInclude,
+  StudioWorkRow,
+  StudioWorkDto,
+  formatWork,
+} from "./studio.mapper";
+
+const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+@Injectable()
+export class WorksService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly access: StudioAccessService,
+  ) {}
+  private async latestImportJobs(
+    db: Prisma.TransactionClient | DatabaseService,
+    rows: StudioWorkRow[],
+  ) {
+    const revisionIds = rows.flatMap((w) =>
+      w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
+    );
+    if (!revisionIds.length) {
+      return new Map<
+        string,
+        { id: string; status: string; errorCode: string | null }
+      >();
+    }
+    const jobs = await db.job.findMany({
+      where: { type: "IMPORT_PROCESSING", revisionId: { in: revisionIds } },
+      orderBy: { createdAt: "desc" },
+      distinct: ["revisionId"],
+      select: { id: true, revisionId: true, status: true, errorCode: true },
+    });
+    return new Map(
+      jobs
+        .filter((j): j is typeof j & { revisionId: string } => !!j.revisionId)
+        .map(({ revisionId, ...job }) => [revisionId, job]),
+    );
+  }
+
+  async works(req: IncomingMessage): Promise<unknown> {
+    const u = await this.access.user(req);
+    return this.db.$transaction(
+      async (tx) => {
+        const rows = await tx.work.findMany({
+          where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
+          include: workInclude,
+          orderBy: { updatedAt: "desc" },
+        });
+        const latest = await this.latestImportJobs(tx, rows);
+        return rows.map((w) => formatWork(w, latest));
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+  async createWork(
+    req: IncomingMessage,
+
+    b: CreateWorkDto,
+  ) {
+    const u = await this.access.user(req, true);
+    if (
+      !text(b?.title, 200) ||
+      typeof b.synopsis !== "string" ||
+      b.synopsis.length > 10000 ||
+      !text(b.author, 200) ||
+      !WORK_TYPES.includes(b.type) ||
+      typeof b.downloadsEnabled !== "boolean"
+    )
+      throw new BadRequestException("Revisa los datos de la obra.");
+    const genres = parseGenres(b.genres);
+    const artist = optionalText(b.artist, 200);
+    const demography = optionalText(b.demography, 60);
+    const category = optionalText(b.category, 60);
+    const contentRating = optionalText(b.contentRating, 60);
+    const releaseYear = parseReleaseYear(b.releaseYear);
+    const aliasMap = parseAliases(b.aliases);
+    const slug = `${b.title
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 80)}-${Date.now().toString(36)}`;
+    const result = await this.db.$transaction(async (tx) => {
+      const w = await tx.work.create({
+        data: {
+          slug,
+          title: b.title.trim(),
+          synopsis: b.synopsis,
+          author: b.author.trim(),
+          artist,
+          demography,
+          category,
+          contentRating,
+          releaseYear,
+          type: b.type,
+          downloadsEnabled: b.downloadsEnabled,
+          assignments: { create: { userId: u.id } },
+          ...(aliasMap.size
+            ? {
+                aliases: {
+                  create: [...aliasMap.entries()].map(
+                    ([normalized, value]) => ({
+                      value,
+                      normalized,
+                    }),
+                  ),
+                },
+              }
+            : {}),
+        },
+      });
+      for (const raw of genres) {
+        const genre = await tx.genre.upsert({
+          where: { name: raw },
+          create: { name: raw },
+          update: { name: raw },
+        });
+        await tx.workGenre.create({
+          data: { workId: w.id, genreId: genre.id },
+        });
+      }
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_CREATED",
+          subjectType: "Work",
+          subjectId: w.id,
+        },
+      });
+      return w;
+    });
+    return { id: result.id };
+  }
+
+  async updateWork(
+    req: IncomingMessage,
+    id: string,
+
+    b: UpdateWorkDto,
+  ): Promise<StudioWorkDto> {
+    const u = await this.access.user(req, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    await this.access.assigned(id, u.id, u.admin);
+    if (!b || typeof b !== "object" || Array.isArray(b)) {
+      throw new BadRequestException("Revisa los datos de la obra.");
+    }
+
+    const data: Prisma.WorkUpdateInput = {};
+    if (b.title !== undefined) {
+      if (!text(b.title, 200)) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.title = b.title.trim();
+    }
+    if (b.synopsis !== undefined) {
+      if (typeof b.synopsis !== "string" || b.synopsis.length > 10000) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.synopsis = b.synopsis;
+    }
+    if (b.author !== undefined) {
+      data.author = optionalText(b.author, 200);
+    }
+    if (b.artist !== undefined) {
+      data.artist = optionalText(b.artist, 200);
+    }
+    if (b.demography !== undefined) {
+      data.demography = optionalText(b.demography, 60);
+    }
+    if (b.category !== undefined) {
+      data.category = optionalText(b.category, 60);
+    }
+    if (b.contentRating !== undefined) {
+      data.contentRating = optionalText(b.contentRating, 60);
+    }
+    if (b.type !== undefined) {
+      if (typeof b.type !== "string" || !WORK_TYPES.includes(b.type)) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.type = b.type;
+    }
+    if (b.status !== undefined) {
+      if (
+        typeof b.status !== "string" ||
+        !WORK_EDITABLE_STATUSES.includes(b.status)
+      ) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.status = b.status;
+    }
+    if (b.releaseYear !== undefined) {
+      data.releaseYear = parseReleaseYear(b.releaseYear);
+    }
+    if (b.downloadsEnabled !== undefined) {
+      if (typeof b.downloadsEnabled !== "boolean") {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.downloadsEnabled = b.downloadsEnabled;
+    }
+    const genres = b.genres !== undefined ? parseGenres(b.genres) : undefined;
+    const aliasMap =
+      b.aliases !== undefined ? parseAliases(b.aliases) : undefined;
+
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, id, u.id);
+      if (genres !== undefined) {
+        await tx.workGenre.deleteMany({ where: { workId: id } });
+        for (const raw of genres) {
+          const genre = await tx.genre.upsert({
+            where: { name: raw },
+            create: { name: raw },
+            update: { name: raw },
+          });
+          await tx.workGenre.create({
+            data: { workId: id, genreId: genre.id },
+          });
+        }
+      }
+      if (aliasMap !== undefined) {
+        await tx.workAlias.deleteMany({ where: { workId: id } });
+        if (aliasMap.size) {
+          await tx.workAlias.createMany({
+            data: [...aliasMap.entries()].map(([normalized, value]) => ({
+              workId: id,
+              value,
+              normalized,
+            })),
+          });
+        }
+      }
+      const updated = await tx.work.update({
+        where: { id },
+        data: { ...data, updatedAt: new Date() },
+        include: workInclude,
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_UPDATED",
+          subjectType: "WORK",
+          subjectId: id,
+        },
+      });
+      const latest = await this.latestImportJobs(tx, [updated]);
+      return formatWork(updated, latest);
+    });
+  }
+
+  async uploadCover(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    await this.access.assigned(id, u.id, u.admin);
+    await this.db.$transaction((tx) =>
+      this.access.authorizeWrite(tx, id, u.id),
+    );
+    const saved = await saveCover(id, req);
+    let previousKey: string | null = null;
+    try {
+      previousKey = await this.db.$transaction(async (tx) => {
+        await this.access.authorizeWrite(tx, id, u.id);
+        const current = await tx.work.findUnique({
+          where: { id },
+          select: { coverObjectKey: true },
+        });
+        await tx.work.update({
+          where: { id },
+          data: { coverObjectKey: saved.key },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "WORK_COVER_UPDATED",
+            subjectType: "Work",
+            subjectId: id,
+            metadata: { key: saved.key },
+          },
+        });
+        return current?.coverObjectKey ?? null;
+      });
+    } catch (error) {
+      await discardFiles([{ key: saved.key }]);
+      throw error;
+    }
+    if (
+      previousKey &&
+      previousKey !== saved.key &&
+      previousKey.startsWith("covers/")
+    ) {
+      await discardFiles([{ key: previousKey }]);
+    }
+    return { id, coverUrl: `/api/media/covers/${id}` };
+  }
+
+  async withdrawWork(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req, true);
+    await this.access.assigned(id, u.id, u.admin);
+    await this.db.$transaction(async (tx) => {
+      await tx.work.update({ where: { id }, data: { status: "WITHDRAWN" } });
+      await tx.chapter.updateMany({
+        where: { workId: id, status: "PUBLISHED" },
+        data: { status: "WITHDRAWN" },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_WITHDRAWN",
+          subjectType: "Work",
+          subjectId: id,
+        },
+      });
+    });
+    return { withdrawn: true };
+  }
+}
