@@ -250,6 +250,23 @@
   @apply flex-1 min-w-0 flex items-center justify-between gap-2.5 py-1.5 px-1 rounded-[8px];
 }
 
+.lib-chapter-main {
+  @apply flex flex-1 items-center gap-2.5 min-w-0;
+}
+
+.lib-chapter-thumb {
+  @apply w-9 flex-none rounded-[6px] overflow-hidden grid;
+  aspect-ratio: 0.72;
+  background: #121018;
+  border: 1px solid #ffffff14;
+  place-items: center;
+  color: #9e99b0;
+}
+
+.lib-chapter-thumb img {
+  @apply block w-full h-full object-cover;
+}
+
 .lib-chapter-row.is-read .lib-chapter-link {
   @apply text-[#9e9aad];
 }

@@ -163,6 +163,84 @@ function extensionFor(url: string, contentType: string): string {
   }
 }
 
+const MAX_COVER_BYTES = 10 * 1024 * 1024;
+
+export type DownloadedRemoteCover = {
+  bytes: Buffer;
+  ext: ".jpg" | ".png" | ".webp";
+  contentType: "image/jpeg" | "image/png" | "image/webp";
+};
+
+export async function downloadManhwaWebCover(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DownloadedRemoteCover> {
+  if (!isAllowedManhwaWebImageUrl(url)) {
+    throw new SourceImportError(
+      "INVALID",
+      "La URL de la portada no está permitida.",
+    );
+  }
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      headers: {
+        "User-Agent": MANHWAWEB_USER_AGENT,
+        Referer: `${MANHWAWEB_SITE}/`,
+        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      },
+      redirect: "error",
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new SourceImportError("UPSTREAM", "No se pudo descargar la portada.");
+  }
+  if (!response.ok) {
+    throw new SourceImportError(
+      isTerminalHttpStatus(response.status) ? "INVALID" : "UPSTREAM",
+      `La portada respondió ${response.status}.`,
+    );
+  }
+  const contentType = (response.headers.get("content-type") ?? "")
+    .split(";")[0]!
+    .trim()
+    .toLowerCase();
+  const format =
+    contentType === "image/webp"
+      ? ({ ext: ".webp", contentType: "image/webp" } as const)
+      : contentType === "image/png"
+        ? ({ ext: ".png", contentType: "image/png" } as const)
+        : contentType === "image/jpeg" || contentType === "image/jpg"
+          ? ({ ext: ".jpg", contentType: "image/jpeg" } as const)
+          : null;
+  if (!format) {
+    throw new SourceImportError(
+      "INVALID",
+      "La portada no tiene un formato admitido.",
+    );
+  }
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_COVER_BYTES) {
+    throw new SourceImportError("LIMIT", "La portada supera 10 MB.");
+  }
+  let bytes: Buffer;
+  try {
+    bytes = Buffer.from(await response.arrayBuffer());
+  } catch {
+    throw new SourceImportError(
+      "UPSTREAM",
+      "La descarga de la portada se interrumpió.",
+    );
+  }
+  if (!bytes.length) {
+    throw new SourceImportError("INVALID", "La portada está vacía.");
+  }
+  if (bytes.length > MAX_COVER_BYTES) {
+    throw new SourceImportError("LIMIT", "La portada supera 10 MB.");
+  }
+  return { bytes, ...format };
+}
+
 export type DownloadedRemoteImage = {
   name: string;
   path: string;

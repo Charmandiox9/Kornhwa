@@ -467,15 +467,25 @@ export function WorkDetail({
               filteredChapters.map((c) => {
                 const isRead = readSet.has(c.id);
                 const isToggling = togglingChapterIds.includes(c.id);
+                const chapterCoverSrc = c.coverUrl || workCover(work);
                 return (
                   <div
                     className={`lib-chapter-row${isRead ? " is-read" : ""}`}
                     key={c.id}
                   >
                     <a className="lib-chapter-link" href={"/leer/" + c.id}>
-                      <span className="lib-chapter-title min-w-0 wrap-anywhere">
-                        Capítulo {c.number}
-                        {c.title ? " · " + c.title : ""}
+                      <span className="lib-chapter-main">
+                        <span className="lib-chapter-thumb">
+                          {chapterCoverSrc ? (
+                            <img src={chapterCoverSrc} alt="" loading="lazy" />
+                          ) : (
+                            <BookOpen size={16} aria-hidden="true" />
+                          )}
+                        </span>
+                        <span className="lib-chapter-title min-w-0 wrap-anywhere">
+                          Capítulo {c.number}
+                          {c.title ? " · " + c.title : ""}
+                        </span>
                       </span>
                       <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
                         {isRead && (

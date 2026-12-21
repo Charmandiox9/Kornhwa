@@ -94,6 +94,40 @@ export class MediaService {
     return openCover(work.coverObjectKey);
   }
 
+  async chapterCover(
+    chapterId: string,
+    req: IncomingMessage,
+    res: ServerResponse,
+  ) {
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(chapterId)) {
+      throw new NotFoundException();
+    }
+    const chapter = await this.db.chapter.findUnique({
+      where: { id: chapterId },
+      select: {
+        status: true,
+        coverObjectKey: true,
+        workId: true,
+        work: { select: { status: true } },
+      },
+    });
+    if (!chapter || !chapter.coverObjectKey) {
+      throw new NotFoundException();
+    }
+    const isPublic =
+      chapter.status === "PUBLISHED" &&
+      !["DRAFT", "WITHDRAWN"].includes(chapter.work.status);
+    if (!isPublic) {
+      if (!(await this.canPreviewWork(req, chapter.workId))) {
+        throw new NotFoundException();
+      }
+      res.setHeader("Cache-Control", "private, no-store");
+    } else {
+      res.setHeader("Cache-Control", "public, max-age=3600");
+    }
+    return openCover(chapter.coverObjectKey);
+  }
+
   async get(id: string) {
     const page = await this.published(id);
     if (!page) throw new NotFoundException();

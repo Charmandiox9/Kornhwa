@@ -13,6 +13,7 @@ import {
   getChapterLiveStatus,
   formatPagesCount,
   formatPublishedChaptersSummary,
+  appendCacheBust,
 } from "./presentation";
 import { BatchChaptersPanel } from "./BatchChaptersPanel";
 import { type PublisherModel } from "./useStudio";
@@ -33,6 +34,7 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
     openCreateChapterModal,
     handleUpdateWorkCover,
     workCoverSrc,
+    coverBust,
   } = model;
   if (!work) return null;
   return (
@@ -240,33 +242,45 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
           <div className="pub-chapter-rows grid gap-2">
             {work.chapters.map((c) => {
               const live = getChapterLiveStatus(c);
+              const chapterCoverSrc = c.coverUrl
+                ? appendCacheBust(c.coverUrl, coverBust[c.id])
+                : workCoverSrc;
               return (
                 <div className="pub-chapter-row" key={c.id}>
                   <div className="pub-chapter-row-main">
-                    <strong>
-                      Cap. {c.number}
-                      {c.title ? ` · ${c.title}` : ""}
-                    </strong>
-                    <div className="pub-chapter-row-meta flex flex-wrap items-center gap-2">
-                      <span className={`pub-live-pill is-${live.tone}`}>
-                        {(live.tone === "queued" ||
-                          live.tone === "processing") && (
-                          <LoaderCircle
-                            size={12}
-                            className="pub-spin"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {live.label}
-                      </span>
-                      {live.hasPendingCorrection && (
-                        <span className="pub-live-pill is-ready">
-                          Corrección en curso
-                        </span>
+                    <span className="pub-chapter-row-thumb">
+                      {chapterCoverSrc ? (
+                        <img src={chapterCoverSrc} alt="" loading="lazy" />
+                      ) : (
+                        <ImageIcon size={16} aria-hidden="true" />
                       )}
-                      <span className="pub-muted-sm">
-                        {formatPagesCount(c.pages.length)}
-                      </span>
+                    </span>
+                    <div className="pub-chapter-row-text">
+                      <strong>
+                        Cap. {c.number}
+                        {c.title ? ` · ${c.title}` : ""}
+                      </strong>
+                      <div className="pub-chapter-row-meta flex flex-wrap items-center gap-2">
+                        <span className={`pub-live-pill is-${live.tone}`}>
+                          {(live.tone === "queued" ||
+                            live.tone === "processing") && (
+                            <LoaderCircle
+                              size={12}
+                              className="pub-spin"
+                              aria-hidden="true"
+                            />
+                          )}
+                          {live.label}
+                        </span>
+                        {live.hasPendingCorrection && (
+                          <span className="pub-live-pill is-ready">
+                            Corrección en curso
+                          </span>
+                        )}
+                        <span className="pub-muted-sm">
+                          {formatPagesCount(c.pages.length)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                   <div className="pub-chapter-row-actions flex items-center gap-2">

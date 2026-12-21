@@ -133,8 +133,22 @@
   background: #231f2e;
 }
 .pub-chapter {
-  @apply flex flex-col items-start justify-start gap-1.5 w-full py-2.5 px-[11px] rounded-[9px] text-left text-[#e8e4ef];
+  @apply flex items-start justify-start gap-2.5 w-full py-2.5 px-[11px] rounded-[9px] text-left text-[#e8e4ef];
   border: 1px solid transparent;
+}
+.pub-chapter-thumb {
+  @apply w-9 flex-none rounded-[6px] overflow-hidden grid;
+  aspect-ratio: 0.72;
+  background: #121018;
+  border: 1px solid #ffffff14;
+  place-items: center;
+  color: var(--pub-muted);
+}
+.pub-chapter-thumb img {
+  @apply block w-full h-full object-cover;
+}
+.pub-chapter-body {
+  @apply flex flex-col items-start gap-1.5 min-w-0 flex-1;
 }
 .pub-chapter:hover,
 .pub-chapter.selected {
@@ -167,6 +181,35 @@
 }
 .pub-actions {
   @apply flex-wrap justify-end;
+}
+.pub-chapter-cover-card {
+  @apply flex items-center gap-3.5 p-3.5 mb-4 rounded-[12px];
+  border: 1px solid var(--pub-line);
+  background: #17151e;
+}
+.pub-chapter-cover-thumb {
+  @apply w-16 flex-none rounded-[8px] overflow-hidden grid;
+  aspect-ratio: 0.72;
+  background: #121018;
+  border: 1px solid #ffffff1a;
+  place-items: center;
+  color: var(--pub-muted);
+}
+.pub-chapter-cover-thumb img {
+  @apply block w-full h-full object-cover;
+}
+.pub-chapter-cover-copy {
+  @apply grid gap-2 min-w-0;
+}
+.pub-chapter-cover-copy strong {
+  @apply text-[14px] text-[#f4f1ff];
+}
+.pub-chapter-cover-copy p {
+  @apply m-0 text-[12.5px] leading-[1.45];
+  color: var(--pub-muted);
+}
+.pub-chapter-cover-actions {
+  @apply flex flex-wrap items-center gap-2;
 }
 .pub-primary,
 .pub-secondary {
@@ -360,7 +403,21 @@
   background: #181620;
 }
 .pub-chapter-row-main {
-  @apply grid gap-1.5 min-w-0;
+  @apply flex items-center gap-3 min-w-0;
+}
+.pub-chapter-row-text {
+  @apply grid gap-1.5 min-w-0 flex-1;
+}
+.pub-chapter-row-thumb {
+  @apply w-10 flex-none rounded-[7px] overflow-hidden grid;
+  aspect-ratio: 0.72;
+  background: #121018;
+  border: 1px solid #ffffff14;
+  place-items: center;
+  color: var(--pub-muted);
+}
+.pub-chapter-row-thumb img {
+  @apply block w-full h-full object-cover;
 }
 .pub-chapter-row-main strong {
   @apply text-[14px] text-[#f4f1fc] wrap-anywhere;

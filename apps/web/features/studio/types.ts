@@ -14,6 +14,7 @@ export type Chapter = {
   id: string;
   number: string;
   title: string | null;
+  coverUrl?: string | null;
   status: string;
   currentRevisionId: string | null;
   revisionId: string | null;

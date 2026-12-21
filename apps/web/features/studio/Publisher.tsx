@@ -16,6 +16,7 @@ import {
   workTypeLabel,
   getChapterLiveStatus,
   formatPagesCount,
+  appendCacheBust,
 } from "./presentation";
 import { useStudio } from "./useStudio";
 import { Dashboard } from "./Dashboard";
@@ -62,6 +63,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     publish,
     confirmWithdraw,
     workCoverSrc,
+    coverBust,
   } = model;
   const [chapterQuery, setChapterQuery] = useState("");
   const [chapterOrder, setChapterOrder] = useState<"asc" | "desc">("asc");
@@ -277,25 +279,9 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
               <div className="pub-chapter-list grid max-h-[56vh] gap-1.5 overflow-y-auto pr-1">
                 {visibleChapters.map((c) => {
                   const live = getChapterLiveStatus(c);
-                  const [chapterQuery, setChapterQuery] = useState("");
-                  const [chapterOrder, setChapterOrder] = useState<
-                    "asc" | "desc"
-                  >("asc");
-                  const visibleChapters = useMemo(() => {
-                    if (!work) return [];
-                    const base =
-                      chapterOrder === "desc"
-                        ? [...work.chapters].reverse()
-                        : work.chapters;
-                    const q = chapterQuery.trim().toLowerCase();
-                    if (!q) return base;
-                    return base.filter(
-                      (c) =>
-                        c.number.toLowerCase().includes(q) ||
-                        (c.title ?? "").toLowerCase().includes(q),
-                    );
-                  }, [work, chapterQuery, chapterOrder]);
-
+                  const chapterCoverSrc = c.coverUrl
+                    ? appendCacheBust(c.coverUrl, coverBust[c.id])
+                    : workCoverSrc;
                   return (
                     <button
                       type="button"
@@ -310,25 +296,34 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                         setUndoPages(null);
                       }}
                     >
-                      <span className="pub-chapter-name text-[13px] font-semibold wrap-anywhere">
-                        Cap. {c.number}
-                        {c.title ? ` · ${c.title}` : ""}
+                      <span className="pub-chapter-thumb">
+                        {chapterCoverSrc ? (
+                          <img src={chapterCoverSrc} alt="" loading="lazy" />
+                        ) : (
+                          <ImageIcon size={14} aria-hidden="true" />
+                        )}
                       </span>
-                      <span className="pub-chapter-sub flex items-center justify-between flex-wrap gap-1.5 w-full">
-                        <small className={`pub-live-pill is-${live.tone}`}>
-                          {(live.tone === "queued" ||
-                            live.tone === "processing") && (
-                            <LoaderCircle
-                              size={11}
-                              className="pub-spin"
-                              aria-hidden="true"
-                            />
-                          )}
-                          {live.label}
-                        </small>
-                        <small className="pub-chapter-pages">
-                          {formatPagesCount(c.pages.length)}
-                        </small>
+                      <span className="pub-chapter-body">
+                        <span className="pub-chapter-name text-[13px] font-semibold wrap-anywhere">
+                          Cap. {c.number}
+                          {c.title ? ` · ${c.title}` : ""}
+                        </span>
+                        <span className="pub-chapter-sub flex items-center justify-between flex-wrap gap-1.5 w-full">
+                          <small className={`pub-live-pill is-${live.tone}`}>
+                            {(live.tone === "queued" ||
+                              live.tone === "processing") && (
+                              <LoaderCircle
+                                size={11}
+                                className="pub-spin"
+                                aria-hidden="true"
+                              />
+                            )}
+                            {live.label}
+                          </small>
+                          <small className="pub-chapter-pages">
+                            {formatPagesCount(c.pages.length)}
+                          </small>
+                        </span>
                       </span>
                     </button>
                   );

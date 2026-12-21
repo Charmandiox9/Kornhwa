@@ -45,9 +45,12 @@ export async function openCover(key: string): Promise<StreamableFile> {
   }
 }
 
+export type CoverScope = "work" | "chapter";
+
 export async function saveCoverBuffer(
-  workId: string,
+  ownerId: string,
   buffer: Buffer,
+  scope: CoverScope = "work",
 ): Promise<{ key: string; mimeType: string }> {
   if (!buffer.length) {
     throw new BadRequestException("La portada está vacía.");
@@ -61,7 +64,10 @@ export async function saveCoverBuffer(
       "Formato de portada no válido. Usa JPEG, PNG o WebP.",
     );
   }
-  const key = `covers/${workId}/${randomUUID()}.${detected.ext}`;
+  const key =
+    scope === "chapter"
+      ? `covers/chapters/${ownerId}/${randomUUID()}.${detected.ext}`
+      : `covers/${ownerId}/${randomUUID()}.${detected.ext}`;
   try {
     await ensureBucket();
     await storage().send(
@@ -81,8 +87,9 @@ export async function saveCoverBuffer(
 }
 
 export async function saveCover(
-  workId: string,
+  ownerId: string,
   req: IncomingMessage,
+  scope: CoverScope = "work",
 ): Promise<{ key: string; mimeType: string }> {
   const limitError = () =>
     new PayloadTooLargeException("La portada supera el máximo de 10 MB.");
@@ -176,5 +183,12 @@ export async function saveCover(
   if (invalid) throw invalid;
   if (!fileBuffer)
     throw new BadRequestException("Selecciona una imagen de portada.");
-  return saveCoverBuffer(workId, fileBuffer);
+  return saveCoverBuffer(ownerId, fileBuffer, scope);
+}
+
+export async function saveChapterCover(
+  chapterId: string,
+  req: IncomingMessage,
+): Promise<{ key: string; mimeType: string }> {
+  return saveCover(chapterId, req, "chapter");
 }

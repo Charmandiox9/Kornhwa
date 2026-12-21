@@ -22,6 +22,16 @@ export class MediaController {
     return this.service.cover(workId, req, res);
   }
 
+  @Get("chapters/:chapterId/cover")
+  @Header("X-Content-Type-Options", "nosniff")
+  async chapterCover(
+    @Param("chapterId") chapterId: string,
+    @Req() req: IncomingMessage,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
+    return this.service.chapterCover(chapterId, req, res);
+  }
+
   @Get("pages/:id")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Cache-Control", "private, no-cache")

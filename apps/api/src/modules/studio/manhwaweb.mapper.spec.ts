@@ -116,6 +116,10 @@ describe("ManhwaWeb mapper", () => {
         chapters: [
           {
             chapter: 2,
+            img: [
+              "https://evil.example/preview.webp",
+              "https://img2mw.xyz/obra_1/chapter_2/preview_1.webp",
+            ],
             versions: [
               { link: "https://manhwaweb.com/leer/obra_1-2_01" },
               { link: "https://www.manhwas.net/manga/obra-2" },
@@ -153,13 +157,20 @@ describe("ManhwaWeb mapper", () => {
         number: "1",
         numeric: 1,
         links: ["https://manhwaweb.com/leer/obra_1-1_01"],
+        coverRemoteUrl: null,
       },
       {
         number: "2",
         numeric: 2,
         links: ["https://manhwaweb.com/leer/obra_1-2_01"],
+        coverRemoteUrl: "https://img2mw.xyz/obra_1/chapter_2/preview_1.webp",
       },
-      { number: "3", numeric: 3, links: [] },
+      {
+        number: "3",
+        numeric: 3,
+        links: [],
+        coverRemoteUrl: null,
+      },
     ]);
     expect(work.unavailableChapterCount).toBe(1);
   });

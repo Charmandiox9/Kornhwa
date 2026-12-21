@@ -1,17 +1,22 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaClient } from "@kornhwa/database";
 import { Queue, Worker } from "bullmq";
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import { processImages, processPdf } from "./index.js";
-import { downloadManhwaWebChapter, isValidChapterSlug } from "./manhwaweb.js";
+import {
+  downloadManhwaWebChapter,
+  downloadManhwaWebCover,
+  isValidChapterSlug,
+} from "./manhwaweb.js";
 
 type InputFile = { key: string; name: string };
 type UploadedPayload = {
@@ -26,6 +31,7 @@ type RemotePayload = {
   chapterSlug: string;
   sourceWorkId?: string;
   chapterNumber?: string;
+  coverUrl?: string;
   progress?: unknown;
 };
 type Payload = UploadedPayload | RemotePayload;
@@ -145,7 +151,9 @@ function validPayload(value: unknown): value is Payload {
     return (
       p.source === "manhwaweb" &&
       isValidChapterSlug(p.chapterSlug) &&
-      p.replacePageId === undefined
+      p.replacePageId === undefined &&
+      (p.coverUrl === undefined ||
+        (typeof p.coverUrl === "string" && p.coverUrl.length <= 2000))
     );
   }
   if (p.kind !== "pdf" && p.kind !== "images") return false;
@@ -305,6 +313,7 @@ async function processJob(id: string): Promise<void> {
   }, leaseIntervalMs);
   leaseTimer.unref();
   const temp = await mkdtemp(path.join(os.tmpdir(), "kornhwa-"));
+  let uploadedCoverKey: string | null = null;
   try {
     const inputs: string[] = [];
     let orderedNames: string[];
@@ -345,6 +354,30 @@ async function processJob(id: string): Promise<void> {
       stored.kind === "pdf"
         ? await processPdf(inputs[0]!, path.join(temp, "out"))
         : await processImages(inputs, path.join(temp, "out"));
+    let remoteCover: {
+      bytes: Buffer;
+      ext: ".jpg" | ".png" | ".webp";
+      contentType: "image/jpeg" | "image/png" | "image/webp";
+    } | null = null;
+    if (stored.kind === "remote-images" && !chapter.coverObjectKey) {
+      if (stored.coverUrl) {
+        try {
+          remoteCover = await downloadManhwaWebCover(stored.coverUrl);
+        } catch (error) {
+          console.warn(
+            `No se pudo descargar la portada del capítulo ${chapter.id}; se usará la primera página.`,
+            error instanceof Error ? error.message : error,
+          );
+        }
+      }
+      if (!remoteCover && result.pages[0]) {
+        remoteCover = {
+          bytes: await readFile(result.pages[0].image),
+          ext: ".webp",
+          contentType: "image/webp",
+        };
+      }
+    }
     const now = await db.chapterRevision.findFirst({
       where: { id: revision.id, status: "PROCESSING" },
     });
@@ -492,6 +525,7 @@ async function processJob(id: string): Promise<void> {
         mimeType: "image/webp",
       });
     }
+    let committedCoverKey: string | null = null;
     await db.$transaction(async (tx) => {
       const allowed = await tx.userRole.findMany({
         where: { userId: job.ownerId, role: { in: ["ADMIN", "PUBLISHER"] } },
@@ -541,7 +575,31 @@ async function processJob(id: string): Promise<void> {
           where: { id: chapter.id },
           data: { status: "READY" },
         });
+      if (remoteCover) {
+        const freshChapter = await tx.chapter.findUnique({
+          where: { id: chapter.id },
+          select: { coverObjectKey: true },
+        });
+        if (!freshChapter?.coverObjectKey) {
+          const coverKey = `covers/chapters/${chapter.id}/${randomUUID()}${remoteCover.ext}`;
+          await s3.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: coverKey,
+              Body: remoteCover.bytes,
+              ContentType: remoteCover.contentType,
+            }),
+          );
+          uploadedCoverKey = coverKey;
+          const coverUpdated = await tx.chapter.updateMany({
+            where: { id: chapter.id, coverObjectKey: null },
+            data: { coverObjectKey: coverKey },
+          });
+          if (coverUpdated.count === 1) committedCoverKey = coverKey;
+        }
+      }
     });
+    if (committedCoverKey) uploadedCoverKey = null;
   } catch (error) {
     const errorCode = extractErrorCode(error);
     const shouldRetry =
@@ -587,6 +645,13 @@ async function processJob(id: string): Promise<void> {
     throw error;
   } finally {
     clearInterval(leaseTimer);
+    if (uploadedCoverKey) {
+      await s3
+        .send(
+          new DeleteObjectCommand({ Bucket: bucket, Key: uploadedCoverKey }),
+        )
+        .catch(() => undefined);
+    }
     await rm(temp, { recursive: true, force: true });
   }
 }

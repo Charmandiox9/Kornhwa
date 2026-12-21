@@ -405,6 +405,9 @@ export class ManhwaWebImportService {
                 sourceWorkId: mapped.sourceId,
                 chapterSlug: chapter.slug,
                 chapterNumber: chapter.number,
+                ...(chapter.coverRemoteUrl
+                  ? { coverUrl: chapter.coverRemoteUrl }
+                  : {}),
               },
             },
           });
@@ -814,6 +817,9 @@ export class ManhwaWebImportService {
                 sourceWorkId: effectiveSourceId,
                 chapterSlug: chapter.slug,
                 chapterNumber: chapter.number,
+                ...(chapter.coverRemoteUrl
+                  ? { coverUrl: chapter.coverRemoteUrl }
+                  : {}),
               },
             },
           });

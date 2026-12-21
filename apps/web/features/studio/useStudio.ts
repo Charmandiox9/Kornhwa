@@ -57,6 +57,7 @@ export function useStudio({
   const [modalCoverDrag, setModalCoverDrag] = useState(false);
   const [workCoverDrag, setWorkCoverDrag] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [uploadingChapterCover, setUploadingChapterCover] = useState(false);
   const [coverBust, setCoverBust] = useState<Record<string, number>>({});
   const [chapterUploadDrag, setChapterUploadDrag] = useState(false);
   const [draggingPageIndex, setDraggingPageIndex] = useState<number | null>(
@@ -87,6 +88,7 @@ export function useStudio({
   const input = useRef<HTMLInputElement>(null);
   const modalCoverInput = useRef<HTMLInputElement>(null);
   const workCoverInput = useRef<HTMLInputElement>(null);
+  const chapterCoverInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setPreview(false);
@@ -523,6 +525,123 @@ export function useStudio({
     }
   }
 
+  async function handleUpdateChapterCover(file: File | null) {
+    if (
+      !file ||
+      !chapter ||
+      !work ||
+      work.status === "WITHDRAWN" ||
+      uploadingChapterCover
+    )
+      return;
+    if (!isSupportedCoverFile(file)) {
+      const message = "La portada debe ser una imagen JPG, PNG o WebP.";
+      setError(message);
+      notify({
+        kind: "error",
+        title: "No se pudo actualizar la portada del capítulo",
+        message,
+      });
+      return;
+    }
+    setError("");
+    setNotice("");
+    setUploadingChapterCover(true);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      const result = await request<{ coverUrl?: string | null }>(
+        `/chapters/${encodeURIComponent(chapter.id)}/cover`,
+        { method: "POST", body },
+      );
+      const coverUrl =
+        result?.coverUrl ?? `/api/media/chapters/${chapter.id}/cover`;
+      setCoverBust((prev) => ({ ...prev, [chapter.id]: Date.now() }));
+      setWorks((current) =>
+        current.map((item) =>
+          item.id === work.id
+            ? {
+                ...item,
+                chapters: item.chapters.map((c) =>
+                  c.id === chapter.id ? { ...c, coverUrl } : c,
+                ),
+              }
+            : item,
+        ),
+      );
+      setNotice("Portada del capítulo actualizada.");
+      notify({
+        kind: "success",
+        title: "Portada del capítulo actualizada",
+        message: `Cap. ${chapter.number}${chapter.title ? ` · ${chapter.title}` : ""}`,
+      });
+    } catch (e) {
+      const message = (e as Error).message;
+      setError(message);
+      notify({
+        kind: "error",
+        title: "No se pudo actualizar la portada del capítulo",
+        message,
+      });
+    } finally {
+      setUploadingChapterCover(false);
+    }
+  }
+
+  async function handleRemoveChapterCover() {
+    if (
+      !chapter ||
+      !work ||
+      !chapter.coverUrl ||
+      uploadingChapterCover ||
+      work.status === "WITHDRAWN"
+    )
+      return;
+    setError("");
+    setNotice("");
+    setUploadingChapterCover(true);
+    try {
+      await request(`/chapters/${encodeURIComponent(chapter.id)}/cover`, {
+        method: "DELETE",
+      });
+      setCoverBust((prev) => {
+        const next = { ...prev };
+        delete next[chapter.id];
+        return next;
+      });
+      setWorks((current) =>
+        current.map((item) =>
+          item.id === work.id
+            ? {
+                ...item,
+                chapters: item.chapters.map((c) =>
+                  c.id === chapter.id ? { ...c, coverUrl: null } : c,
+                ),
+              }
+            : item,
+        ),
+      );
+      setNotice(
+        "Portada del capítulo eliminada. Se usará la portada de la obra.",
+      );
+      notify({
+        kind: "success",
+        title: "Portada del capítulo eliminada",
+        message: `Cap. ${chapter.number}: se usará la portada de la obra.`,
+      });
+    } catch (e) {
+      const message = (e as Error).message;
+      setError(message);
+      notify({
+        kind: "error",
+        title: "No se pudo quitar la portada del capítulo",
+        message,
+      });
+    } finally {
+      setUploadingChapterCover(false);
+    }
+  }
+
   async function submitWorkForm(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingForm) return;
@@ -880,6 +999,9 @@ export function useStudio({
   const workCoverSrc = work?.coverUrl
     ? appendCacheBust(work.coverUrl, coverBust[work.id])
     : null;
+  const chapterCoverSrc = chapter?.coverUrl
+    ? appendCacheBust(chapter.coverUrl, coverBust[chapter.id])
+    : null;
   const pages = draftPages ?? chapter?.pages ?? [];
   const editable =
     chapter?.revisionStatus === "READY" &&
@@ -932,6 +1054,7 @@ export function useStudio({
     workCoverDrag,
     setWorkCoverDrag,
     uploadingCover,
+    uploadingChapterCover,
     coverBust,
     chapterUploadDrag,
     setChapterUploadDrag,
@@ -953,6 +1076,7 @@ export function useStudio({
     input,
     modalCoverInput,
     workCoverInput,
+    chapterCoverInput,
     work,
     chapter,
     kpis,
@@ -974,6 +1098,8 @@ export function useStudio({
     closeFormModal,
     selectModalCover,
     handleUpdateWorkCover,
+    handleUpdateChapterCover,
+    handleRemoveChapterCover,
     submitWorkForm,
     createChapter,
     upload,
@@ -984,6 +1110,7 @@ export function useStudio({
     publish,
     confirmWithdraw,
     workCoverSrc,
+    chapterCoverSrc,
     pages,
     editable,
     canPublish,

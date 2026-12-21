@@ -30,6 +30,7 @@ export type ManhwaWebRawChapter = {
   chapter?: unknown;
   link?: unknown;
   versions?: unknown;
+  img?: unknown;
 };
 
 export type ManhwaWebRawWork = {
@@ -66,6 +67,7 @@ export type ManhwaWebChapterRef = {
   number: string;
   numeric: number;
   links: string[];
+  coverRemoteUrl: string | null;
 };
 
 export type MappedManhwaWebWork = {
@@ -313,6 +315,16 @@ function parseGenres(raw: unknown): string[] {
   return genres;
 }
 
+function chapterPreviewUrl(chapter: unknown): string | null {
+  if (!chapter || typeof chapter !== "object") return null;
+  const img = (chapter as ManhwaWebRawChapter).img;
+  if (!Array.isArray(img)) return null;
+  for (const candidate of img) {
+    if (isAllowedManhwaWebImageUrl(candidate)) return candidate;
+  }
+  return null;
+}
+
 function parseChapters(raw: unknown): {
   chapters: ManhwaWebChapterRef[];
   unavailableChapterCount: number;
@@ -325,11 +337,15 @@ function parseChapters(raw: unknown): {
     const parsed = parseChapterNumber((chapter as ManhwaWebRawChapter).chapter);
     if (!parsed) continue;
     const links = internalChapterLinks(chapter);
+    const coverRemoteUrl = chapterPreviewUrl(chapter);
     const key = numericKey(parsed.number);
     const existing = byNumber.get(key);
     if (existing) {
       for (const link of links) {
         if (!existing.links.includes(link)) existing.links.push(link);
+      }
+      if (!existing.coverRemoteUrl && coverRemoteUrl) {
+        existing.coverRemoteUrl = coverRemoteUrl;
       }
       continue;
     }
@@ -338,6 +354,7 @@ function parseChapters(raw: unknown): {
       number: parsed.text,
       numeric: parsed.number,
       links,
+      coverRemoteUrl,
     });
   }
   const chapters = [...byNumber.values()].sort((a, b) => a.numeric - b.numeric);

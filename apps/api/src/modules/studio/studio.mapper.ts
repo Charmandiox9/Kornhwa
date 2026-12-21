@@ -75,6 +75,7 @@ export function chapterDto(
     id: c.id,
     number: c.number.toString(),
     title: c.title,
+    coverUrl: c.coverObjectKey ? `/api/media/chapters/${c.id}/cover` : null,
     status: String(c.status),
     currentRevisionId: c.currentRevisionId,
     revisionId: r?.id ?? null,

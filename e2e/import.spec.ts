@@ -46,6 +46,7 @@ const importedWork = {
       id: "ch-1",
       number: "1",
       title: null,
+      coverUrl: null,
       status: "PROCESSING",
       currentRevisionId: null,
       revisionId: "rev-1",
@@ -58,6 +59,7 @@ const importedWork = {
       id: "ch-2",
       number: "2",
       title: null,
+      coverUrl: null,
       status: "PROCESSING",
       currentRevisionId: null,
       revisionId: "rev-2",
@@ -152,6 +154,7 @@ type MockState = {
   imported: boolean;
   failSearchOnce: boolean;
   failImportOnce: boolean;
+  chapterCoverUrl: string | null;
   refreshReports: RefreshItem[];
   lastImportBody: unknown;
 };
@@ -174,7 +177,41 @@ async function installMocks(page: Page, state: MockState) {
       });
     }
     if (path === "/api/studio/works" && method === "GET") {
-      return route.fulfill({ json: state.imported ? [importedWork] : [] });
+      const works = state.imported
+        ? [
+            {
+              ...importedWork,
+              chapters: importedWork.chapters.map((chapter) => ({
+                ...chapter,
+                coverUrl: state.chapterCoverUrl,
+              })),
+            },
+          ]
+        : [];
+      return route.fulfill({ json: works });
+    }
+    if (path === "/api/studio/chapters/ch-1/cover") {
+      if (method === "POST") {
+        state.chapterCoverUrl = "/api/media/chapters/ch-1/cover";
+        return route.fulfill({
+          status: 201,
+          json: { id: "ch-1", coverUrl: state.chapterCoverUrl },
+        });
+      }
+      if (method === "DELETE") {
+        state.chapterCoverUrl = null;
+        return route.fulfill({ json: { id: "ch-1", coverUrl: null } });
+      }
+    }
+    if (path === "/api/media/chapters/ch-1/cover" && method === "GET") {
+      if (!state.chapterCoverUrl) {
+        return route.fulfill({ status: 404, json: {} });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: coverPng,
+      });
     }
     if (path === "/api/studio/imports/manhwaweb/search" && method === "GET") {
       const q = url.searchParams.get("q") ?? "";
@@ -252,12 +289,17 @@ for (const width of [360, 768, 1440]) {
       imported: false,
       failSearchOnce: true,
       failImportOnce: true,
+      chapterCoverUrl: null,
       refreshReports: ["fail", fullReport, upToDateReport],
       lastImportBody: null,
     };
     await installMocks(page, state);
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/estudio");
+    const cookieButton = page.getByRole("button", { name: "Solo esenciales" });
+    if (await cookieButton.isVisible().catch(() => false)) {
+      await cookieButton.click();
+    }
 
     await expect(
       page.getByRole("heading", { name: "Publicaciones" }),
@@ -379,6 +421,57 @@ for (const width of [360, 768, 1440]) {
     await expect(
       page.locator(".pub-chapter-name").filter({ hasText: /^Cap\. 2$/ }),
     ).toBeVisible();
+
+    // Portada opcional del capítulo: subir, mostrar propia y quitar con fallback.
+    await page
+      .locator(".pub-chapter")
+      .filter({
+        has: page.locator(".pub-chapter-name", { hasText: /^Cap\. 1$/ }),
+      })
+      .click();
+    await expect(
+      page.getByText("Portada del capítulo", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Sin portada propia: se usa la portada de la obra.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await page
+      .locator('input[aria-label="Seleccionar portada del capítulo"]')
+      .setInputFiles({
+        name: "portada-capitulo.png",
+        mimeType: "image/png",
+        buffer: coverPng,
+      });
+    await expect(
+      page.getByText("Este capítulo tiene su propia portada.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByAltText("Portada del capítulo 1", { exact: true }),
+    ).toHaveAttribute("src", /\/api\/media\/chapters\/ch-1\/cover/);
+    const chapterCoverToast = sileoToast(
+      page,
+      "Portada del capítulo actualizada",
+    );
+    await expect(chapterCoverToast).toBeVisible();
+    await dismissSileoToast(page, chapterCoverToast);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    await page.getByRole("button", { name: "Quitar portada" }).click();
+    await expect(
+      page.getByText("Sin portada propia: se usa la portada de la obra.", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    const removeCoverToast = sileoToast(page, "Portada del capítulo eliminada");
+    await expect(removeCoverToast).toBeVisible();
+    await dismissSileoToast(page, removeCoverToast);
 
     // Actualizar obras: fallo, recuperación y reporte detallado.
     await page

@@ -174,6 +174,39 @@ try {
   assert.ok(
     (await call("studio/pages/" + original[0] + "/thumb")).length > 100,
   );
+  const chapterCoverForm = new FormData();
+  chapterCoverForm.append(
+    "file",
+    new Blob([samples[0]], { type: "image/webp" }),
+    "portada-capitulo.webp",
+  );
+  const chapterCover = await call(
+    chapter(id) + "/cover",
+    "POST",
+    chapterCoverForm,
+    201,
+  );
+  assert.equal(chapterCover.coverUrl, "/api/media/chapters/" + id + "/cover");
+  c = await call(chapter(id));
+  assert.equal(c.coverUrl, chapterCover.coverUrl);
+  const ownCover = await db.chapter.findUnique({
+    where: { id },
+    select: { coverObjectKey: true },
+  });
+  assert.ok(ownCover.coverObjectKey?.startsWith("covers/chapters/" + id + "/"));
+  const ownCoverRes = await api.get(c.coverUrl);
+  assert.equal(ownCoverRes.status(), 200);
+  assert.equal(ownCoverRes.headers()["content-type"], "image/webp");
+  assert.ok((await ownCoverRes.body()).length > 100);
+  const privateCoverContext = await browser.newContext({ baseURL: base });
+  try {
+    assert.equal(
+      (await privateCoverContext.request.get(c.coverUrl)).status(),
+      404,
+    );
+  } finally {
+    await privateCoverContext.close();
+  }
   const order = [original[2], original[0], original[1]];
   const replacement = new FormData();
   replacement.append(
@@ -213,6 +246,8 @@ try {
     .getByRole("button", { name: "Gestionar", exact: true })
     .click();
   await studio.getByAltText("Miniatura de página 1", { exact: true }).waitFor();
+  await studio.getByText("Portada del capítulo", { exact: true }).waitFor();
+  await studio.getByAltText("Portada del capítulo 1", { exact: true }).waitFor();
   for (const width of [1440, 768, 360]) {
     await studio.setViewportSize({ width, height: 900 });
     await studio.screenshot({ path: "test-results/studio-" + width + ".jpg" });
@@ -246,8 +281,41 @@ try {
     .locator(".lib-reader-pages img")
     .first()
     .evaluate((img) => img.decode());
+  const publicWork = await call("catalog/works/" + workId);
+  assert.equal(
+    publicWork.chapters.find((chapterItem) => chapterItem.id === id).coverUrl,
+    "/api/media/chapters/" + id + "/cover",
+  );
+  const publicCoverRes = await reader.request.get(
+    "/api/media/chapters/" + id + "/cover",
+  );
+  assert.equal(publicCoverRes.status(), 200);
+  assert.equal(publicCoverRes.headers()["content-type"], "image/webp");
+  await call(chapter(id) + "/cover", "DELETE", null, 200);
+  c = await call(chapter(id));
+  assert.equal(c.coverUrl, null);
+  assert.equal(
+    (
+      await db.chapter.findUnique({
+        where: { id },
+        select: { coverObjectKey: true },
+      })
+    ).coverObjectKey,
+    null,
+  );
+  const workWithoutChapterCover = await call("catalog/works/" + workId);
+  assert.equal(
+    workWithoutChapterCover.chapters.find(
+      (chapterItem) => chapterItem.id === id,
+    ).coverUrl,
+    null,
+  );
+  assert.equal(
+    (await api.get("/api/media/chapters/" + id + "/cover")).status(),
+    404,
+  );
   console.log(
-    "OK · autorización, duplicado, carga mixta, orden, miniaturas, conflicto, publicación y lectura",
+    "OK · autorización, duplicado, carga mixta, portada de capítulo, orden, miniaturas, conflicto, publicación y lectura",
   );
   await call(chapter(id) + "/revisions", "POST", {}, 201);
   await upload(id, [
@@ -294,6 +362,12 @@ try {
     })) {
       keys.add(p.objectKey);
       keys.add(p.objectKey + ".thumb.webp");
+    }
+    for (const chapterCover of await db.chapter.findMany({
+      where: { workId },
+      select: { coverObjectKey: true },
+    })) {
+      if (chapterCover.coverObjectKey) keys.add(chapterCover.coverObjectKey);
     }
 
     for (const Key of keys)

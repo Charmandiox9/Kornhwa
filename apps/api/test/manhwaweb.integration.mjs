@@ -28,8 +28,7 @@ const headers = { origin: base, "X-Kornhwa": "studio" };
 const workIds = [];
 let userId;
 const SOURCE_BY_SOURCE = "es-dificil-enamorarse-en-el-campo_1786849749749";
-const SOURCE_BY_TITLE =
-  "un-gacha-de-ayudantes-y-me-salio-la-peor_1775223408043";
+const SOURCE_BY_TITLE = "puedo-besarte_1795652400938";
 
 async function call(path, method = "GET", body, status = 200) {
   const res = await api.fetch("/api/" + path, {
@@ -81,7 +80,7 @@ try {
 
   // Un lector sin rol de publicador no puede usar la importación.
   await call(
-    "studio/imports/manhwaweb/search?q=gacha&page=0",
+    "studio/imports/manhwaweb/search?q=puedo%20besarte&page=0",
     "GET",
     null,
     403,
@@ -91,7 +90,7 @@ try {
   // Búsqueda y proxy de portada.
   const search = await call(
     "studio/imports/manhwaweb/search?q=" +
-      encodeURIComponent("gacha de ayudantes") +
+      encodeURIComponent("puedo besarte") +
       "&page=0",
   );
   assert.ok(Array.isArray(search.items) && search.items.length > 0);
@@ -216,13 +215,41 @@ try {
   assert.equal(job.payload.kind, "remote-images");
   assert.equal(job.payload.source, "manhwaweb");
   assert.match(job.payload.chapterSlug, /-1_01$/);
+  assert.equal(
+    job.payload.coverUrl,
+    undefined,
+    "La obra sin previews no debe enviar coverUrl",
+  );
 
   // El worker descarga las imágenes, las procesa y publica páginas privadas.
   const firstChapter = await waitChapter(stored.chapters[0].id);
   assert.equal(firstChapter.revisionStatus, "READY");
   assert.ok(firstChapter.pages.length > 0, "El capítulo no generó páginas");
+  assert.equal(
+    firstChapter.coverUrl,
+    `/api/media/chapters/${firstChapter.id}/cover`,
+  );
+  const firstStoredChapter = await db.chapter.findUnique({
+    where: { id: firstChapter.id },
+    select: { coverObjectKey: true },
+  });
+  assert.match(
+    firstStoredChapter.coverObjectKey ?? "",
+    new RegExp(`^covers/chapters/${firstChapter.id}/.+\\.webp$`),
+  );
+  const firstCoverRes = await api.get(firstChapter.coverUrl);
+  assert.equal(firstCoverRes.status(), 200);
+  assert.match(firstCoverRes.headers()["content-type"], /^image\//);
+  assert.ok((await firstCoverRes.body()).length > 100);
+  const anon = await browser.newContext({ baseURL: base });
+  try {
+    const anonRes = await anon.request.get(firstChapter.coverUrl);
+    assert.equal(anonRes.status(), 404);
+  } finally {
+    await anon.close();
+  }
   console.log(
-    `OK · importación, portada, deduplicación y capítulo 1 procesado (${firstChapter.pages.length} páginas)`,
+    `OK · importación, portada de obra y de capítulo (primera página), deduplicación y capítulo 1 procesado (${firstChapter.pages.length} páginas)`,
   );
 
   // Obra manual sin coincidencia en ManhwaWeb.
@@ -289,8 +316,34 @@ try {
   const manualChapter = await waitChapter(linkedManual.chapters[0].id);
   assert.ok(secondChapter.pages.length > 0);
   assert.ok(manualChapter.pages.length > 0);
+  assert.equal(
+    secondChapter.coverUrl,
+    `/api/media/chapters/${secondChapter.id}/cover`,
+  );
+  assert.equal(
+    manualChapter.coverUrl,
+    `/api/media/chapters/${manualChapter.id}/cover`,
+  );
+  const manualJob = await db.job.findFirst({
+    where: { revisionId: linkedManual.chapters[0].revisions[0].id },
+  });
+  assert.match(
+    manualJob?.payload?.coverUrl ?? "",
+    /puedo-besarte_1795652400938\/chapter_1\/preview_1\.webp$/,
+  );
+  const manualStoredChapter = await db.chapter.findUnique({
+    where: { id: manualChapter.id },
+    select: { coverObjectKey: true },
+  });
+  assert.match(
+    manualStoredChapter.coverObjectKey ?? "",
+    new RegExp(`^covers/chapters/${manualChapter.id}/.+\\.webp$`),
+  );
+  const manualCoverRes = await api.get(manualChapter.coverUrl);
+  assert.equal(manualCoverRes.status(), 200);
+  assert.match(manualCoverRes.headers()["content-type"], /^image\//);
   console.log(
-    `OK · actualización por source y por título (${secondChapter.pages.length} y ${manualChapter.pages.length} páginas)`,
+    `OK · actualización por source y por título (${secondChapter.pages.length} y ${manualChapter.pages.length} páginas) con portadas de capítulo (preview de ManhwaWeb)`,
   );
 
   // Segunda actualización: todo al día e idempotente.
@@ -326,6 +379,12 @@ try {
         select: { coverObjectKey: true },
       })
     : [];
+  const chapterCovers = workIds.length
+    ? await db.chapter.findMany({
+        where: { workId: { in: workIds } },
+        select: { coverObjectKey: true },
+      })
+    : [];
   const pages = workIds.length
     ? await db.page.findMany({
         where: { revision: { chapter: { workId: { in: workIds } } } },
@@ -335,6 +394,8 @@ try {
   const keys = new Set();
   for (const work of coverKeys)
     if (work.coverObjectKey) keys.add(work.coverObjectKey);
+  for (const chapter of chapterCovers)
+    if (chapter.coverObjectKey) keys.add(chapter.coverObjectKey);
   for (const page of pages) {
     keys.add(page.objectKey);
     keys.add(page.objectKey + ".thumb.webp");

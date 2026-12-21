@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   downloadManhwaWebChapter,
+  downloadManhwaWebCover,
   fetchManhwaWebChapterImages,
   isAllowedManhwaWebImageUrl,
   SourceImportError,
@@ -141,6 +142,53 @@ test("descarga las imágenes en orden y con las cabeceras de Referer", async () 
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test("descarga la portada del capítulo validando formato y host", async () => {
+  const fetchImpl = mockFetch((url, init) => {
+    assert.equal(url, "https://img2mw.xyz/chapter/preview_1.webp");
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.get("referer"), "https://manhwaweb.com/");
+    return new Response(new Uint8Array([9, 8, 7, 6]), {
+      status: 200,
+      headers: { "content-type": "image/webp" },
+    });
+  });
+  const cover = await downloadManhwaWebCover(
+    "https://img2mw.xyz/chapter/preview_1.webp",
+    fetchImpl,
+  );
+  assert.equal(cover.ext, ".webp");
+  assert.equal(cover.contentType, "image/webp");
+  assert.deepEqual([...cover.bytes], [9, 8, 7, 6]);
+
+  await assert.rejects(
+    downloadManhwaWebCover("https://evil.example/preview.webp", fetchImpl),
+    (error: unknown) =>
+      error instanceof SourceImportError && error.code === "INVALID",
+  );
+  await assert.rejects(
+    downloadManhwaWebCover(
+      "https://img2mw.xyz/chapter/preview_1.webp",
+      mockFetch(
+        () =>
+          new Response("<html></html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    ),
+    (error: unknown) =>
+      error instanceof SourceImportError && error.code === "INVALID",
+  );
+  await assert.rejects(
+    downloadManhwaWebCover(
+      "https://img2mw.xyz/chapter/preview_1.webp",
+      mockFetch(() => new Response("no", { status: 404 })),
+    ),
+    (error: unknown) =>
+      error instanceof SourceImportError && error.code === "INVALID",
+  );
 });
 
 test("falla la descarga de imagen con 404 terminal y 503 reintentable", async () => {
