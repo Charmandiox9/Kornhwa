@@ -1,0 +1,6 @@
+{
+  "preset": "ts-jest",
+  "testRegex": ".spec.ts$",
+  "rootDir": "src",
+  "testEnvironment": "node"
+}
