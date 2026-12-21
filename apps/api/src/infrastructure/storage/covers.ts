@@ -45,6 +45,41 @@ export async function openCover(key: string): Promise<StreamableFile> {
   }
 }
 
+export async function saveCoverBuffer(
+  workId: string,
+  buffer: Buffer,
+): Promise<{ key: string; mimeType: string }> {
+  if (!buffer.length) {
+    throw new BadRequestException("La portada está vacía.");
+  }
+  if (buffer.length > maxCover) {
+    throw new PayloadTooLargeException("La portada supera el máximo de 10 MB.");
+  }
+  const detected = detectImageFormat(buffer);
+  if (!detected) {
+    throw new BadRequestException(
+      "Formato de portada no válido. Usa JPEG, PNG o WebP.",
+    );
+  }
+  const key = `covers/${workId}/${randomUUID()}.${detected.ext}`;
+  try {
+    await ensureBucket();
+    await storage().send(
+      new PutObjectCommand({
+        Bucket,
+        Key: key,
+        Body: buffer,
+        ContentType: detected.mimeType,
+      }),
+    );
+    return { key, mimeType: detected.mimeType };
+  } catch {
+    throw new ServiceUnavailableException(
+      "No se pudo guardar la portada. Vuelve a intentarlo.",
+    );
+  }
+}
+
 export async function saveCover(
   workId: string,
   req: IncomingMessage,
@@ -141,26 +176,5 @@ export async function saveCover(
   if (invalid) throw invalid;
   if (!fileBuffer)
     throw new BadRequestException("Selecciona una imagen de portada.");
-  const detected = detectImageFormat(fileBuffer);
-  if (!detected)
-    throw new BadRequestException(
-      "Formato de portada no válido. Usa JPEG, PNG o WebP.",
-    );
-  const key = `covers/${workId}/${randomUUID()}.${detected.ext}`;
-  try {
-    await ensureBucket();
-    await storage().send(
-      new PutObjectCommand({
-        Bucket,
-        Key: key,
-        Body: fileBuffer,
-        ContentType: detected.mimeType,
-      }),
-    );
-    return { key, mimeType: detected.mimeType };
-  } catch {
-    throw new ServiceUnavailableException(
-      "No se pudo guardar la portada. Vuelve a intentarlo.",
-    );
-  }
+  return saveCoverBuffer(workId, fileBuffer);
 }

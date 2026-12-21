@@ -6,6 +6,7 @@ Plataforma autohospedable en español para leer y publicar manga, manhwa, manhua
 
 - **Identidad y cuentas** (`#registro`, `#ingresar`, `#recuperar`, `#restablecer`, `#perfil`): correo y contraseña con Better Auth, verificación por correo (Mailpit en local), recuperación de contraseña, sesiones, edición de nombre (`PATCH /api/me`) y roles (`READER`, `PUBLISHER`, `ADMIN`).
 - **Estudio editorial** (`#estudio`): creación de obras y capítulos, subida de imágenes o PDF, procesamiento asíncrono con BullMQ + Sharp + PDF.js, reordenamiento y reemplazo de páginas, advertencias de duplicados/páginas uniformes, correcciones sin ocultar la revisión publicada y retiro de capítulos/obras.
+- **Importación desde ManhwaWeb** (`#estudio`): botón **Importar** para buscar obras, elegir capítulos y traer ficha, portada e imágenes como borradores procesados por el worker; botón **Actualizar obras** para revisar las obras del Estudio (vinculadas o con el mismo título que en ManhwaWeb) y agregar los capítulos nuevos. Incluye notificaciones toast, reporte de resultados y deduplicación por fuente (`Work.source` / `Work.sourceId`). Ver [Importación ManhwaWeb](docs/IMPORTACION-MANHWAWEB.md).
 - **Catálogo, lector y colección** (`#inicio`, `#biblioteca`, `#ultimos`, `#serie/{id}`, `#publicado/{id}`, `#mis-manhwas`): filtros combinados por búsqueda, tipo, género y estado; lector continuo y por páginas con teclado (`ArrowLeft`/`ArrowRight`/`Escape`) y navegación entre capítulos; colección persistente (`Siguiendo`, `Pendiente`, `Terminado`, `En pausa`, `Abandonado`), progreso optimista con `Page.stableId` y control de conflictos `409`, y marcado de capítulos leídos.
 - **Descargas ZIP** (`/api/downloads/chapters/:chapterId`): generación en modo STORE para obras con `downloadsEnabled: true`, con sesión verificada y validación por solicitud.
 - **Administración** (`#admin`): pestañas de **Usuarios y roles**, **Asignaciones** y **Auditoría** (`AuditEvent`), exclusivas para `ADMIN`.
@@ -53,18 +54,19 @@ pnpm exec playwright install chromium --only-shell
 pnpm test:auth
 pnpm test:media
 pnpm test:studio
+pnpm test:manhwaweb
 pnpm test:library
 pnpm test:phase5
 pnpm test:web
 pnpm --filter @kornhwa/worker bench
 ```
 
-Las pruebas de integración (`test:auth`, `test:media`, `test:studio`, `test:library`, `test:phase5`) requieren Compose, API, worker y web en ejecución.
+Las pruebas de integración (`test:auth`, `test:media`, `test:studio`, `test:library`, `test:phase5`) requieren Compose, API, worker y web en ejecución. `test:manhwaweb` requiere además acceso a internet porque contrasta el flujo real contra la API pública de ManhwaWeb.
 
 ## Documentación
 
 - [Definición del sistema](docs/SISTEMA.md) · [Plan de trabajo y auditorías](docs/PLAN.md)
 - [Infraestructura](docs/INFRAESTRUCTURA.md) · [Media / Nginx](docs/MEDIA.md) · [Datos (Prisma)](docs/DATOS.md) · [Identidad](docs/IDENTIDAD.md)
-- [Procesamiento](docs/PROCESAMIENTO.md) · [Ensayo S3](docs/PRUEBA-S3.md)
+- [Procesamiento](docs/PROCESAMIENTO.md) · [Ensayo S3](docs/PRUEBA-S3.md) · [Importación ManhwaWeb](docs/IMPORTACION-MANHWAWEB.md)
 - Contratos por fase: [Fase 3](docs/FASE3.md) · [Fase 4](docs/FASE4.md) · [Fase 5](docs/FASE5.md)
 - [Auditoría previa al lanzamiento (Fase 6)](docs/AUDITORIA-FASE6.md)

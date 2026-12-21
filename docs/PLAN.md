@@ -14,6 +14,13 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 12   | Historial, listas, recomendaciones, tendencias y administración  | 8 y 9, integración con 10 y 11   |
 | 13   | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas                |
 
+## Importación y actualización desde ManhwaWeb (implementado y verificado en local)
+
+- **Producto y datos.** Botones **Importar** y **Actualizar obras** en `/estudio`; migración aditiva `20261221120000_work_source` (`Work.source`, `Work.sourceId`, único por conjunto) para deduplicar y vincular obras. Detalle en [IMPORTACION-MANHWAWEB.md](IMPORTACION-MANHWAWEB.md).
+- **API y worker.** Nuevos endpoints `studio/imports/manhwaweb/{search,works/:id,image,refresh}` y payload remoto `remote-images` procesado por el worker (descarga con `Referer`, allowlist de hosts, límites y reintentos). «Actualizar obras» vincula por fuente o por título normalizado y agrega solo capítulos nuevos.
+- **UI.** Modales de importación y reporte, toasts accesibles (éxito, aviso, error, información, con pausa y cierre), estados de carga/vacío/error con reintento y adaptación a 360/768/1440 px.
+- **Evidencia local.** Typecheck, 16 pruebas API, 11 pruebas worker, build, `e2e/import.spec.ts` (3/3), `pnpm test:manhwaweb` (flujo real contra ManhwaWeb con worker), `pnpm test:studio`, `test:media`, `test:auth`, `test:phase5` y prueba de navegador real con capturas. Observación: `test:library` y `e2e/prototype.spec.ts` fallan por aserciones que aún esperan los enlaces hash anteriores a la migración de rutas en curso; no están relacionadas con esta funcionalidad.
+
 ## Auditoría de fase 13 (validación local parcial · VM pendiente)
 
 - **Validación de configuración.** `docker compose -f compose.prod.yaml config --quiet` validó correctamente con variables de prueba (`exit 0`).

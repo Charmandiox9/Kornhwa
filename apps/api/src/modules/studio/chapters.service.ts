@@ -560,9 +560,22 @@ export class ChaptersService {
       );
     const payload = old.payload as {
       files?: { key: string; name: string }[];
-      kind?: "pdf" | "images";
-    };
-    if (!payload.files?.length || !payload.kind)
+      kind?: string;
+      source?: string;
+      chapterSlug?: string;
+    } | null;
+    const remoteImport = Boolean(
+      payload?.kind === "remote-images" &&
+      payload.source === "manhwaweb" &&
+      typeof payload.chapterSlug === "string" &&
+      payload.chapterSlug.length > 0 &&
+      payload.chapterSlug.length <= 300,
+    );
+    const uploadedBatch = Boolean(
+      payload?.files?.length &&
+      (payload.kind === "pdf" || payload.kind === "images"),
+    );
+    if (!remoteImport && !uploadedBatch)
       throw new ConflictException("No se puede recuperar el lote fallido.");
     return this.db.$transaction(async (tx) => {
       const changed = await tx.chapterRevision.updateMany({
@@ -579,7 +592,7 @@ export class ChaptersService {
           workId: c.workId,
           chapterId: id,
           revisionId: r.id,
-          payload,
+          payload: old.payload as Prisma.InputJsonValue,
         },
       });
       if (!c.currentRevisionId)

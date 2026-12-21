@@ -144,6 +144,8 @@ model Work {
   status           WorkStatus @default(DRAFT)
   coverObjectKey   String?
   downloadsEnabled Boolean  @default(false)
+  source           String?  @db.VarChar(40)
+  sourceId         String?  @db.VarChar(200)
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   assignments      WorkAssignment[]
@@ -152,6 +154,7 @@ model Work {
   chapters         Chapter[]
   collections      Collection[]
   progress         ReadingProgress[]
+  @@unique([source, sourceId])
   @@index([status, updatedAt(sort: Desc)])
   @@index([type, status])
 }

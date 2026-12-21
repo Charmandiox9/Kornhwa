@@ -1,7 +1,16 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Page, Chapter, Work, WithdrawTarget } from "./types";
+import {
+  Page,
+  Chapter,
+  Work,
+  WithdrawTarget,
+  WorksRefreshReport,
+  ManhwaWebImportResult,
+  ToastItem,
+  StudioToastInput,
+} from "./types";
 import {
   DEMOGRAPHY_OPTIONS,
   terminal,
@@ -35,6 +44,13 @@ export function useStudio({
   >(null);
   const [editingWork, setEditingWork] = useState<Work | null>(null);
   const [savingForm, setSavingForm] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [updatingWorks, setUpdatingWorks] = useState(false);
+  const [updateReport, setUpdateReport] = useState<WorksRefreshReport | null>(
+    null,
+  );
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const toastIdRef = useRef(0);
   const [draftPages, setDraftPages] = useState<Page[] | null>(null);
   const [modalCoverFile, setModalCoverFile] = useState<File | null>(null);
   const [modalCoverPreview, setModalCoverPreview] = useState<string | null>(
@@ -271,6 +287,156 @@ export function useStudio({
     setModalCoverPreview(null);
     setModalCoverDrag(false);
     setForm("edit-work");
+  }
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((current) => current.filter((toast) => toast.id !== id));
+  }, []);
+
+  const notify = useCallback((toast: StudioToastInput) => {
+    toastIdRef.current += 1;
+    const id = toastIdRef.current;
+    setToasts((current) => [...current.slice(-3), { ...toast, id }]);
+  }, []);
+
+  function openImportModal() {
+    setError("");
+    setNotice("");
+    setImportOpen(true);
+  }
+
+  function closeImportModal() {
+    setImportOpen(false);
+  }
+
+  function openExistingWorkFromImport(targetWorkId: string) {
+    setImportOpen(false);
+    setWorkId(targetWorkId);
+    setChapterId("");
+    setError("");
+    setNotice("");
+  }
+
+  async function handleImportedWork(result: ManhwaWebImportResult) {
+    setImportOpen(false);
+    setWorkId(result.workId);
+    setChapterId("");
+    setError("");
+    const chaptersLabel =
+      result.chaptersQueued === 1
+        ? "1 capítulo"
+        : `${result.chaptersQueued} capítulos`;
+    const warningList = result.warnings ?? [];
+    const warningsText = warningList.length ? ` ${warningList.join(" ")}` : "";
+    setNotice(
+      `Obra «${result.title}» importada: ${chaptersLabel} en cola de procesamiento.${warningsText}`,
+    );
+    notify({
+      kind: warningList.length ? "warning" : "success",
+      title: warningList.length
+        ? "Obra importada con avisos"
+        : "Obra importada",
+      message: `«${result.title}»: ${chaptersLabel} en cola de procesamiento.${warningsText}`,
+    });
+    try {
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+      notify({
+        kind: "error",
+        title: "No se pudo refrescar el catálogo del Estudio",
+        message: (e as Error).message,
+      });
+    }
+  }
+
+  async function refreshFromSource() {
+    if (updatingWorks) return;
+    setError("");
+    setNotice("");
+    setUpdatingWorks(true);
+    try {
+      const report = await request<WorksRefreshReport>(
+        "/imports/manhwaweb/refresh",
+        { method: "POST", body: "{}" },
+      );
+      setUpdateReport(report);
+      const updatedCount = report.updated.length;
+      const issues = report.skipped.length + report.errors.length;
+      if (report.checked === 0) {
+        notify({
+          kind: "info",
+          title: "No hay obras para actualizar",
+          message: "Crea o importa una obra antes de actualizar.",
+        });
+      } else if (updatedCount > 0) {
+        const chaptersLabel =
+          report.chaptersQueued === 1
+            ? "1 capítulo nuevo"
+            : `${report.chaptersQueued} capítulos nuevos`;
+        notify({
+          kind: "success",
+          title: "Obras actualizadas",
+          message: `${updatedCount} ${
+            updatedCount === 1 ? "obra actualizada" : "obras actualizadas"
+          } · ${chaptersLabel} en cola.${
+            issues
+              ? ` ${issues} ${issues === 1 ? "aviso" : "avisos"} en el reporte.`
+              : ""
+          }`,
+        });
+      } else if (report.errors.length > 0) {
+        notify({
+          kind: "error",
+          title: "No se pudieron actualizar todas las obras",
+          message: `${report.errors.length} ${
+            report.errors.length === 1 ? "obra con error" : "obras con error"
+          }. Revisa el reporte para ver el detalle.`,
+        });
+      } else if (report.skipped.length > 0) {
+        notify({
+          kind: "warning",
+          title: "Revisión completada sin coincidencias",
+          message: `${report.skipped.length} ${
+            report.skipped.length === 1
+              ? "obra sin coincidencia"
+              : "obras sin coincidencia"
+          } en ManhwaWeb. Revisa el reporte.`,
+        });
+      } else {
+        notify({
+          kind: "info",
+          title: "Todo al día",
+          message: `Se revisaron ${report.checked} ${
+            report.checked === 1 ? "obra" : "obras"
+          } y no hay capítulos nuevos.`,
+        });
+      }
+      try {
+        await refresh();
+      } catch (e) {
+        setError((e as Error).message);
+        notify({
+          kind: "error",
+          title: "No se pudo refrescar el catálogo del Estudio",
+          message: (e as Error).message,
+        });
+      }
+    } catch (e) {
+      const message = (e as Error).message;
+      setError(message);
+      notify({
+        kind: "error",
+        title: "No se pudieron actualizar las obras",
+        message,
+      });
+    } finally {
+      setUpdatingWorks(false);
+    }
+  }
+
+  function closeUpdateReport() {
+    setUpdateReport(null);
   }
 
   function openCreateChapterModal(targetWork?: Work) {
@@ -753,6 +919,12 @@ export function useStudio({
     form,
     editingWork,
     savingForm,
+    importOpen,
+    updatingWorks,
+    updateReport,
+    toasts,
+    dismissToast,
+    notify,
     draftPages,
     setDraftPages,
     modalCoverPreview,
@@ -792,6 +964,12 @@ export function useStudio({
     openWorkWorkspace,
     openCreateWorkModal,
     openEditWorkModal,
+    openImportModal,
+    closeImportModal,
+    openExistingWorkFromImport,
+    handleImportedWork,
+    refreshFromSource,
+    closeUpdateReport,
     openCreateChapterModal,
     action,
     closeFormModal,

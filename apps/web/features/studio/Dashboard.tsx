@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BookOpen,
+  Download,
   Image as ImageIcon,
   LayoutGrid,
   LoaderCircle,
@@ -42,6 +43,7 @@ export function Dashboard({ model }: { model: PublisherModel }) {
     openWorkWorkspace,
     openCreateWorkModal,
     openEditWorkModal,
+    openImportModal,
   } = model;
   return (
     <div className="pub-dashboard grid gap-4 min-w-0">
@@ -52,16 +54,27 @@ export function Dashboard({ model }: { model: PublisherModel }) {
           </div>
           <h2>Aún no hay obras en tu estudio</h2>
           <p>
-            Crea tu primera obra con su ficha completa y portada, luego importa
-            capítulos desde PDF, imágenes o archivos .cbz / .zip.
+            Crea tu primera obra con su ficha completa y portada, o importa una
+            obra y sus capítulos desde ManhwaWeb. También puedes subir capítulos
+            desde PDF, imágenes o archivos .cbz / .zip.
           </p>
-          <button
-            type="button"
-            className="pub-primary"
-            onClick={openCreateWorkModal}
-          >
-            <Plus size={18} /> Nueva obra
-          </button>
+          <div className="pub-empty-actions flex flex-wrap justify-center gap-2.5">
+            <button
+              type="button"
+              className="pub-primary"
+              onClick={openCreateWorkModal}
+            >
+              <Plus size={18} /> Nueva obra
+            </button>
+            <button
+              type="button"
+              className="pub-secondary"
+              onClick={openImportModal}
+            >
+              <Download size={16} aria-hidden="true" />
+              Importar desde ManhwaWeb
+            </button>
+          </div>
         </div>
       ) : (
         <>

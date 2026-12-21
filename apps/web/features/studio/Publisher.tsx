@@ -1,10 +1,12 @@
 "use client";
 import {
   ArrowLeft,
+  Download,
   Image as ImageIcon,
   LoaderCircle,
   Pencil,
   Plus,
+  RefreshCw,
   X,
 } from "lucide-react";
 import {
@@ -17,6 +19,9 @@ import { Dashboard } from "./Dashboard";
 import { WorkOverview } from "./WorkOverview";
 import { PageEditor } from "./PageEditor";
 import { EditorialForm } from "./EditorialForm";
+import { ImportWorkModal } from "./ImportWorkModal";
+import { UpdateReportModal } from "./UpdateReportModal";
+import { ToastStack } from "./ToastStack";
 import { StudioSummary } from "./StudioSummary";
 
 export default function Publisher(props: Parameters<typeof useStudio>[0]) {
@@ -41,6 +46,18 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     chapter,
     openCreateWorkModal,
     openEditWorkModal,
+    openImportModal,
+    closeImportModal,
+    openExistingWorkFromImport,
+    handleImportedWork,
+    refreshFromSource,
+    closeUpdateReport,
+    importOpen,
+    updatingWorks,
+    updateReport,
+    toasts,
+    dismissToast,
+    notify,
     openCreateChapterModal,
     publish,
     confirmWithdraw,
@@ -58,6 +75,27 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           </p>
         </div>
         <div className="pub-head-actions flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            className="pub-secondary"
+            disabled={updatingWorks}
+            onClick={() => void refreshFromSource()}
+          >
+            {updatingWorks ? (
+              <LoaderCircle size={16} className="pub-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={16} aria-hidden="true" />
+            )}
+            {updatingWorks ? "Actualizando…" : "Actualizar obras"}
+          </button>
+          <button
+            type="button"
+            className="pub-secondary"
+            onClick={openImportModal}
+          >
+            <Download size={16} aria-hidden="true" />
+            Importar
+          </button>
           <button
             type="button"
             className="pub-primary"
@@ -241,6 +279,19 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
 
       {form && <EditorialForm model={model} />}
 
+      {importOpen && (
+        <ImportWorkModal
+          onClose={closeImportModal}
+          onImported={handleImportedWork}
+          onOpenExisting={openExistingWorkFromImport}
+          onNotify={notify}
+        />
+      )}
+
+      {updateReport && (
+        <UpdateReportModal report={updateReport} onClose={closeUpdateReport} />
+      )}
+
       {confirm && (
         <div className="pub-modal-backdrop">
           <section className="pub-modal" role="dialog" aria-modal="true">
@@ -268,6 +319,8 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           </section>
         </div>
       )}
+
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       {withdrawTarget && (
         <div className="pub-modal-backdrop">

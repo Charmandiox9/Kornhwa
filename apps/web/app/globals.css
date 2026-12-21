@@ -8,6 +8,7 @@
 @import "../features/reader/reader.css" layer(components);
 @import "../features/studio/dashboard.css" layer(components);
 @import "../features/studio/editor.css" layer(components);
+@import "../features/studio/import.css" layer(components);
 @import "../features/admin/admin.css" layer(components);
 @source "../features";
 @source "../components";

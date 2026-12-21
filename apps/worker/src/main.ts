@@ -11,13 +11,24 @@ import {
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import { processImages, processPdf } from "./index.js";
+import { downloadManhwaWebChapter, isValidChapterSlug } from "./manhwaweb.js";
 
 type InputFile = { key: string; name: string };
-type Payload = {
-  files: InputFile[];
+type UploadedPayload = {
   kind: "pdf" | "images";
+  files: InputFile[];
   replacePageId?: string;
+  progress?: unknown;
 };
+type RemotePayload = {
+  kind: "remote-images";
+  source: "manhwaweb";
+  chapterSlug: string;
+  sourceWorkId?: string;
+  chapterNumber?: string;
+  progress?: unknown;
+};
+type Payload = UploadedPayload | RemotePayload;
 const required = (key: string): string => {
   const value = process.env[key];
   if (!value) throw new Error(`Falta configurar ${key}.`);
@@ -108,19 +119,34 @@ const sha = (bytes: Buffer): string =>
   createHash("sha256").update(bytes).digest("hex");
 function validPayload(value: unknown): value is Payload {
   if (!value || typeof value !== "object") return false;
-  const p = value as Partial<Payload>;
+  const p = value as Record<string, unknown>;
+  if (p.kind === "remote-images") {
+    return (
+      p.source === "manhwaweb" &&
+      isValidChapterSlug(p.chapterSlug) &&
+      p.replacePageId === undefined
+    );
+  }
+  if (p.kind !== "pdf" && p.kind !== "images") return false;
+  const files = p.files;
+  if (
+    !Array.isArray(files) ||
+    files.length === 0 ||
+    !files.every(
+      (f) =>
+        !!f &&
+        typeof (f as { key?: unknown }).key === "string" &&
+        typeof (f as { name?: unknown }).name === "string",
+    )
+  ) {
+    return false;
+  }
   return (
-    (p.kind === "pdf" || p.kind === "images") &&
-    Array.isArray(p.files) &&
-    p.files.length > 0 &&
-    p.files.every(
-      (f) => !!f && typeof f.key === "string" && typeof f.name === "string",
-    ) &&
-    (p.replacePageId === undefined ||
-      (typeof p.replacePageId === "string" &&
-        p.replacePageId.length > 0 &&
-        p.kind === "images" &&
-        p.files.length === 1))
+    p.replacePageId === undefined ||
+    (typeof p.replacePageId === "string" &&
+      p.replacePageId.length > 0 &&
+      p.kind === "images" &&
+      files.length === 1)
   );
 }
 
@@ -135,7 +161,9 @@ async function processJob(id: string): Promise<void> {
     !validPayload(job.payload)
   )
     return;
-  const payload = job.payload;
+  const stored: Payload = job.payload;
+  const replacePageId =
+    stored.kind === "remote-images" ? undefined : stored.replacePageId;
   const chapter = await db.chapter.findUnique({
     where: { id: job.chapterId },
     include: { work: { include: { assignments: true } } },
@@ -163,11 +191,11 @@ async function processJob(id: string): Promise<void> {
       await tx.chapterRevision.updateMany({
         where: { id: revision.id, status: "PROCESSING" },
         data: {
-          status: payload.replacePageId ? "READY" : "FAILED",
+          status: replacePageId ? "READY" : "FAILED",
           version: { increment: 1 },
         },
       });
-      if (!payload.replacePageId && !chapter.currentRevisionId)
+      if (!replacePageId && !chapter.currentRevisionId)
         await tx.chapter.updateMany({
           where: { id: chapter.id, status: "PROCESSING" },
           data: { status: "FAILED" },
@@ -192,22 +220,22 @@ async function processJob(id: string): Promise<void> {
       await tx.chapterRevision.updateMany({
         where: { id: revision.id, status: "PROCESSING" },
         data: {
-          status: payload.replacePageId ? "READY" : "FAILED",
+          status: replacePageId ? "READY" : "FAILED",
           version: { increment: 1 },
         },
       });
     });
     return;
   }
-  const replacementTarget = payload.replacePageId
+  const replacementTarget = replacePageId
     ? await db.page.findFirst({
         where: {
-          id: payload.replacePageId,
+          id: replacePageId,
           revisionId: revision.id,
         },
       })
     : null;
-  if (payload.replacePageId && !replacementTarget) {
+  if (replacePageId && !replacementTarget) {
     await db.$transaction(async (tx) => {
       await tx.job.updateMany({
         where: { id, status: { in: ["QUEUED", "RUNNING"] } },
@@ -258,24 +286,38 @@ async function processJob(id: string): Promise<void> {
   const temp = await mkdtemp(path.join(os.tmpdir(), "kornhwa-"));
   try {
     const inputs: string[] = [];
-    const orderedFiles = [...payload.files].sort((a, b) =>
-      new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare(
-        a.name,
-        b.name,
-      ),
-    );
-    for (let i = 0; i < orderedFiles.length; i++) {
-      const file = orderedFiles[i]!;
-      const bytes = await data(
-        (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: file.key })))
-          .Body,
+    let orderedNames: string[];
+    if (stored.kind === "remote-images") {
+      const downloaded = await downloadManhwaWebChapter(
+        stored.chapterSlug,
+        temp,
       );
-      const target = path.join(temp, `${String(i).padStart(4, "0")}.input`);
-      await writeFile(target, bytes, { flag: "wx" });
-      inputs.push(target);
+      orderedNames = downloaded.map((file) => file.name);
+      inputs.push(...downloaded.map((file) => file.path));
+    } else {
+      const orderedFiles = [...stored.files].sort((a, b) =>
+        new Intl.Collator("es", { numeric: true, sensitivity: "base" }).compare(
+          a.name,
+          b.name,
+        ),
+      );
+      orderedNames = orderedFiles.map((file) => file.name);
+      for (let i = 0; i < orderedFiles.length; i++) {
+        const file = orderedFiles[i]!;
+        const bytes = await data(
+          (
+            await s3.send(
+              new GetObjectCommand({ Bucket: bucket, Key: file.key }),
+            )
+          ).Body,
+        );
+        const target = path.join(temp, `${String(i).padStart(4, "0")}.input`);
+        await writeFile(target, bytes, { flag: "wx" });
+        inputs.push(target);
+      }
     }
     const result =
-      payload.kind === "pdf"
+      stored.kind === "pdf"
         ? await processPdf(inputs[0]!, path.join(temp, "out"))
         : await processImages(inputs, path.join(temp, "out"));
     const now = await db.chapterRevision.findFirst({
@@ -295,7 +337,7 @@ async function processJob(id: string): Promise<void> {
       )
     )
       throw new Error("REVOKED");
-    const prior = payload.replacePageId
+    const prior = replacePageId
       ? await db.page.findMany({ where: { revisionId: revision.id } })
       : chapter.currentRevisionId
         ? await db.page.findMany({
@@ -335,7 +377,7 @@ async function processJob(id: string): Promise<void> {
       .updateMany({
         where: { id, status: "RUNNING", attempts: claimedAttempt },
         data: {
-          payload: { ...payload, progress: { done: 0, total: totalPages } },
+          payload: { ...stored, progress: { done: 0, total: totalPages } },
         },
       })
       .catch(() => undefined);
@@ -343,7 +385,7 @@ async function processJob(id: string): Promise<void> {
       const p = result.pages[idx]!;
       const image = await readFile(p.image);
       const thumb = await readFile(p.thumbnail);
-      const key = payload.replacePageId
+      const key = replacePageId
         ? `revisions/${revision.id}/replacements/${id}/${p.index}.webp`
         : `revisions/${revision.id}/pages/${p.index}.webp`;
       await s3.send(
@@ -374,15 +416,15 @@ async function processJob(id: string): Promise<void> {
         ...(duplicate ? ["Esta página repite una página anterior."] : []),
         ...(uniform ? ["Esta página parece vacía o de color uniforme."] : []),
       ];
-      const candidate = payload.replacePageId
+      const candidate = replacePageId
         ? replacementTarget?.stableId
         : priorHashes.get(sha(image));
       const stableId =
         candidate && !usedStableIds.has(candidate) ? candidate : undefined;
       if (stableId) usedStableIds.add(stableId);
       const originalName =
-        payload.kind === "images"
-          ? orderedFiles[payload.replacePageId ? 0 : idx]?.name
+        stored.kind !== "pdf"
+          ? orderedNames[replacePageId ? 0 : idx]
           : `Página ${p.index}`;
       created.push({
         ...(stableId ? { stableId } : {}),
@@ -401,7 +443,7 @@ async function processJob(id: string): Promise<void> {
           where: { id, status: "RUNNING", attempts: claimedAttempt },
           data: {
             payload: {
-              ...payload,
+              ...stored,
               progress: { done: idx + 1, total: totalPages },
             },
           },
@@ -430,7 +472,7 @@ async function processJob(id: string): Promise<void> {
         data: {
           status: "READY",
           version: { increment: 1 },
-          ...(payload.replacePageId ? {} : { pageCount: created.length }),
+          ...(replacePageId ? {} : { pageCount: created.length }),
         },
       });
       const jobCas = await tx.job.updateMany({

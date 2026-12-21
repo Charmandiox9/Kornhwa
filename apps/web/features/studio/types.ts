@@ -52,3 +52,83 @@ export type LiveStatusTone =
 
 export type WithdrawTarget =
   { kind: "work"; work: Work } | { kind: "chapter"; chapter: Chapter } | null;
+
+export type ManhwaWebSearchItem = {
+  sourceId: string;
+  title: string;
+  alternativeTitle: string | null;
+  coverUrl: string | null;
+  type: string;
+  statusLabel: string | null;
+  chapterCount: number | null;
+  alreadyImported: boolean;
+  existingWorkId: string | null;
+};
+
+export type ManhwaWebSearchResponse = {
+  items: ManhwaWebSearchItem[];
+  page: number;
+  hasMore: boolean;
+};
+
+export type ManhwaWebChapterOption = {
+  number: string;
+  title: string | null;
+  versions: number;
+};
+
+export type ManhwaWebWorkPreview = {
+  sourceId: string;
+  title: string;
+  alternativeTitle: string | null;
+  synopsis: string;
+  author: string;
+  artist: string | null;
+  type: string;
+  demography: string | null;
+  contentRating: string | null;
+  statusLabel: string | null;
+  genres: string[];
+  aliases: string[];
+  coverUrl: string | null;
+  chapters: ManhwaWebChapterOption[];
+  unavailableChapterCount: number;
+  alreadyImported: boolean;
+  existingWorkId: string | null;
+};
+
+export type ManhwaWebImportResult = {
+  workId: string;
+  title: string;
+  chaptersQueued: number;
+  chapterNumbers: string[];
+  coverImported: boolean;
+  warnings: string[];
+};
+
+export type ToastKind = "success" | "error" | "info" | "warning";
+
+export type ToastItem = {
+  id: number;
+  kind: ToastKind;
+  title: string;
+  message?: string;
+};
+
+export type StudioToastInput = Omit<ToastItem, "id">;
+
+export type WorksRefreshReport = {
+  checked: number;
+  matched: number;
+  upToDate: number;
+  chaptersQueued: number;
+  updated: Array<{
+    workId: string;
+    title: string;
+    sourceId: string;
+    matchedBy: "source" | "title";
+    addedChapters: string[];
+  }>;
+  skipped: Array<{ workId: string; title: string; reason: string }>;
+  errors: Array<{ workId: string; title: string; reason: string }>;
+};

@@ -27,6 +27,8 @@ El controlador delega en [WorksService](src/modules/studio/works.service.ts) y [
 
 La recepción multipart está en `uploads.ts`, la extracción de ZIP y CBZ en `archive.ts`, las validaciones de metadatos en `work.validation.ts` y la transformación de respuestas en `studio.mapper.ts`.
 
+La importación y actualización desde ManhwaWeb vive en `manhwaweb-import.controller.ts`, `manhwaweb-import.service.ts`, `manhwaweb.client.ts` y `manhwaweb.mapper.ts`. Expone `GET /api/studio/imports/manhwaweb/search`, `GET /api/studio/imports/manhwaweb/works/:id`, `GET /api/studio/imports/manhwaweb/image?url=...`, `POST /api/studio/imports/manhwaweb` y `POST /api/studio/imports/manhwaweb/refresh`. El worker descarga las imágenes remotas con el payload `remote-images` (ver `apps/worker/src/manhwaweb.ts`). La prueba de integración con red real es `test/manhwaweb.integration.mjs` (`pnpm test:manhwaweb`).
+
 ## Comprobaciones
 
 Desde la raíz del repositorio, con las dependencias instaladas y el cliente Prisma generado, ejecutar `pnpm --filter @kornhwa/api typecheck`, `pnpm --filter @kornhwa/api test` y `pnpm --filter @kornhwa/api build`. La compilación limpia `dist` y conserva el punto de entrada `dist/main.js`.

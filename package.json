@@ -8,6 +8,7 @@
     "start:api": "node --env-file-if-exists=.env apps/api/dist/main.js",
     "start:worker": "node --env-file-if-exists=.env apps/worker/dist/src/main.js",
     "test:studio": "node --env-file-if-exists=.env apps/api/test/studio.integration.mjs",
+    "test:manhwaweb": "node --env-file-if-exists=.env apps/api/test/manhwaweb.integration.mjs",
     "test:library": "node --env-file-if-exists=.env apps/api/test/library.integration.mjs",
     "test:phase5": "node --env-file-if-exists=.env apps/api/test/admin-downloads.integration.mjs",
     "test:auth": "node --env-file-if-exists=.env e2e/auth.integration.mjs",
