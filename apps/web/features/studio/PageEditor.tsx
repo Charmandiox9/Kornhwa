@@ -22,6 +22,7 @@ import {
 } from "@/features/reader/useReaderPrefs";
 import { stateLabel, formatPagesCount } from "./presentation";
 import { RevisionHistory } from "./RevisionHistory";
+import { PageLightbox } from "./PageLightbox";
 import { type PublisherModel } from "./useStudio";
 
 export function PageEditor({ model }: { model: PublisherModel }) {
@@ -58,6 +59,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const { prefs: readerPrefs } = useReaderPrefs();
 
   useEffect(() => {
@@ -469,12 +471,19 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 setDragOverPageIndex(null);
               }}
             >
-              <img
-                draggable={false}
-                src={"/api/studio/pages/" + p.id + "/thumb"}
-                alt={"Miniatura de página " + (i + 1)}
-                loading="lazy"
-              />
+              <button
+                type="button"
+                className="block w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-accent"
+                aria-label={`Ampliar página ${i + 1}${p.originalName ? ` (${p.originalName})` : ""}`}
+                onClick={() => setLightboxIndex(i)}
+              >
+                <img
+                  draggable={false}
+                  src={"/api/studio/pages/" + p.id + "/thumb"}
+                  alt={"Miniatura de página " + (i + 1)}
+                  loading="lazy"
+                />
+              </button>
               <span className="pub-page-number">{i + 1}</span>
               {p.originalName && (
                 <span
@@ -596,6 +605,14 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           await model.refresh();
         }}
       />
+      {lightboxIndex !== null && (
+        <PageLightbox
+          pages={pages}
+          version={chapter.version}
+          initialIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
+        />
+      )}
     </>
   );
 }
