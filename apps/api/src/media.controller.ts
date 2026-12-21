@@ -11,6 +11,7 @@ import {
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { Readable } from "node:stream";
 import { DatabaseService } from "./database.service";
+import { openCover } from "./studio-storage";
 
 @Controller("media")
 export class MediaController {
@@ -55,6 +56,27 @@ export class MediaController {
   async access(@Param("id") id: string) {
     if (!(await this.published(id))) throw new ForbiddenException();
     return { allowed: true };
+  }
+
+  @Get("covers/:workId")
+  @Header("X-Content-Type-Options", "nosniff")
+  @Header("Cache-Control", "public, max-age=3600")
+  async cover(@Param("workId") workId: string) {
+    if (!/^[a-zA-Z0-9_-]{1,100}$/.test(workId)) {
+      throw new NotFoundException();
+    }
+    const work = await this.db.work.findUnique({
+      where: { id: workId },
+      select: { status: true, coverObjectKey: true },
+    });
+    if (
+      !work ||
+      !work.coverObjectKey ||
+      ["DRAFT", "WITHDRAWN"].includes(work.status)
+    ) {
+      throw new NotFoundException();
+    }
+    return openCover(work.coverObjectKey);
   }
 
   @Get("pages/:id")

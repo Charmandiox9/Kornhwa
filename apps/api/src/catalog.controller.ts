@@ -44,10 +44,17 @@ const workSummarySelect = {
   id: true,
   title: true,
   author: true,
+  artist: true,
+  demography: true,
+  category: true,
+  contentRating: true,
+  releaseYear: true,
   synopsis: true,
   type: true,
   status: true,
+  coverObjectKey: true,
   downloadsEnabled: true,
+  aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
   genres: { select: { genre: { select: { name: true } } } },
   chapters: {
     where: published,
@@ -78,18 +85,29 @@ const normalizeQuery = (value: string | undefined): string | undefined => {
   return trimmed.length > 0 ? trimmed : undefined;
 };
 
-const toWorkSummary = ({ genres, chapters, ...work }: WorkSummaryRow) => {
+const toWorkSummary = ({
+  genres,
+  aliases,
+  chapters,
+  coverObjectKey,
+  ...work
+}: WorkSummaryRow) => {
   const live = chapters.filter(
     (c) =>
       c.currentRevision?.chapterId === c.id && c.currentRevision.pages.length,
   );
   if (!live.length) return null;
+  const firstPublishedPageId = live[0].currentRevision!.pages[0].id;
   return {
     ...work,
     type: String(work.type),
     status: String(work.status),
     genres: genres.map((g) => g.genre.name),
-    cover: live[0].currentRevision!.pages[0].id,
+    aliases: aliases.map((a) => a.value),
+    cover: firstPublishedPageId,
+    coverUrl: coverObjectKey
+      ? `/api/media/covers/${work.id}`
+      : `/media/pages/${firstPublishedPageId}`,
     chapters: live.map(({ currentRevision, ...c }) => ({
       id: c.id,
       title: c.title,
@@ -111,6 +129,7 @@ export class CatalogController {
     @Query("type") type?: string,
     @Query("genre") genre?: string,
     @Query("status") status?: string,
+    @Query("demography") demography?: string,
   ) {
     const where: Prisma.WorkWhereInput = {
       ...visible,
@@ -119,9 +138,15 @@ export class CatalogController {
 
     const queryText = normalizeQuery(q);
     if (queryText) {
+      const normalizedQuery = queryText
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
       where.OR = [
         { title: { contains: queryText, mode: "insensitive" } },
         { author: { contains: queryText, mode: "insensitive" } },
+        { artist: { contains: queryText, mode: "insensitive" } },
+        { aliases: { some: { normalized: { contains: normalizedQuery } } } },
       ];
     }
 
@@ -147,6 +172,11 @@ export class CatalogController {
     const workGenre = normalizeQuery(genre);
     if (workGenre) {
       where.genres = { some: { genre: { name: workGenre } } };
+    }
+
+    const workDemography = normalizeQuery(demography);
+    if (workDemography) {
+      where.demography = { equals: workDemography, mode: "insensitive" };
     }
 
     const rows = await this.db.work.findMany({

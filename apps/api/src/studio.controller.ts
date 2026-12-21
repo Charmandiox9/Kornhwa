@@ -19,7 +19,12 @@ import type { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
 import { auth } from "./auth";
 import { DatabaseService } from "./database.service";
-import { receiveFiles, openPage, discardFiles } from "./studio-storage";
+import {
+  receiveFiles,
+  openPage,
+  discardFiles,
+  saveCover,
+} from "./studio-storage";
 
 type ReqWithHeaders = IncomingMessage & {
   headers: Record<string, string | string[] | undefined>;
@@ -27,6 +32,20 @@ type ReqWithHeaders = IncomingMessage & {
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const text = (v: unknown, max: number): v is string =>
   typeof v === "string" && v.trim().length > 0 && v.length <= max;
+const optionalText = (v: unknown, max: number): string | null => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string" || v.length > max) {
+    throw new BadRequestException("Revisa los datos de la obra.");
+  }
+  const trimmed = v.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+const normalizeAlias = (value: string): string =>
+  value
+    .trim()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
 function matchesExpectedOrigin(
   origin: unknown,
@@ -171,6 +190,7 @@ export class StudioController {
     const rows = await this.db.work.findMany({
       where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
       include: {
+        aliases: { orderBy: { value: "asc" }, select: { value: true } },
         genres: { include: { genre: true } },
         chapters: {
           orderBy: { editorialOrder: "asc" },
@@ -202,9 +222,16 @@ export class StudioController {
       title: w.title,
       synopsis: w.synopsis,
       author: w.author,
+      artist: w.artist,
+      demography: w.demography,
+      category: w.category,
+      contentRating: w.contentRating,
+      releaseYear: w.releaseYear,
+      coverUrl: w.coverObjectKey ? `/api/media/covers/${w.id}` : null,
       type: w.type,
       status: w.status,
       downloadsEnabled: w.downloadsEnabled,
+      aliases: w.aliases.map((a) => a.value),
       genres: w.genres.map((g) => g.genre.name),
       chapters: w.chapters.map((c) =>
         this.dto(c, latest.get(c.revisions[0]?.id) ?? null),
@@ -218,8 +245,14 @@ export class StudioController {
       title: string;
       synopsis: string;
       author: string;
+      artist?: string | null;
+      demography?: string | null;
+      category?: string | null;
+      contentRating?: string | null;
+      releaseYear?: number | null;
       type: "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
       genres: string[];
+      aliases?: string[];
       downloadsEnabled: boolean;
     },
   ) {
@@ -236,6 +269,41 @@ export class StudioController {
       typeof b.downloadsEnabled !== "boolean"
     )
       throw new BadRequestException("Revisa los datos de la obra.");
+    const artist = optionalText(b.artist, 200);
+    const demography = optionalText(b.demography, 60);
+    const category = optionalText(b.category, 60);
+    const contentRating = optionalText(b.contentRating, 60);
+    let releaseYear: number | null = null;
+    if (b.releaseYear !== undefined && b.releaseYear !== null) {
+      if (
+        typeof b.releaseYear !== "number" ||
+        !Number.isInteger(b.releaseYear) ||
+        b.releaseYear < 1900 ||
+        b.releaseYear > 2100
+      ) {
+        throw new BadRequestException(
+          "El año de publicación debe ser un entero entre 1900 y 2100.",
+        );
+      }
+      releaseYear = b.releaseYear;
+    }
+    const aliasMap = new Map<string, string>();
+    if (b.aliases !== undefined) {
+      if (
+        !Array.isArray(b.aliases) ||
+        b.aliases.length > 50 ||
+        b.aliases.some((a: unknown) => typeof a !== "string" || a.length > 200)
+      ) {
+        throw new BadRequestException("Revisa los nombres asociados.");
+      }
+      for (const raw of b.aliases) {
+        const trimmed = raw.trim();
+        const normalized = normalizeAlias(trimmed);
+        if (normalized && !aliasMap.has(normalized)) {
+          aliasMap.set(normalized, trimmed);
+        }
+      }
+    }
     const slug = `${b.title
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -250,9 +318,26 @@ export class StudioController {
           title: b.title.trim(),
           synopsis: b.synopsis,
           author: b.author.trim(),
+          artist,
+          demography,
+          category,
+          contentRating,
+          releaseYear,
           type: b.type,
           downloadsEnabled: b.downloadsEnabled,
           assignments: { create: { userId: u.id } },
+          ...(aliasMap.size
+            ? {
+                aliases: {
+                  create: [...aliasMap.entries()].map(
+                    ([normalized, value]) => ({
+                      value,
+                      normalized,
+                    }),
+                  ),
+                },
+              }
+            : {}),
         },
       });
       for (const raw of [
@@ -278,6 +363,52 @@ export class StudioController {
       return w;
     });
     return { id: result.id };
+  }
+
+  @Post("works/:id/cover")
+  async uploadCover(@Req() req: ReqWithHeaders, @Param("id") id: string) {
+    const u = await this.user(req, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    await this.assigned(id, u.id, u.admin);
+    await this.db.$transaction((tx) => this.authorizeWrite(tx, id, u.id));
+    const saved = await saveCover(id, req);
+    let previousKey: string | null = null;
+    try {
+      previousKey = await this.db.$transaction(async (tx) => {
+        await this.authorizeWrite(tx, id, u.id);
+        const current = await tx.work.findUnique({
+          where: { id },
+          select: { coverObjectKey: true },
+        });
+        await tx.work.update({
+          where: { id },
+          data: { coverObjectKey: saved.key },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "WORK_COVER_UPDATED",
+            subjectType: "Work",
+            subjectId: id,
+            metadata: { key: saved.key },
+          },
+        });
+        return current?.coverObjectKey ?? null;
+      });
+    } catch (error) {
+      await discardFiles([{ key: saved.key }]);
+      throw error;
+    }
+    if (
+      previousKey &&
+      previousKey !== saved.key &&
+      previousKey.startsWith("covers/")
+    ) {
+      await discardFiles([{ key: previousKey }]);
+    }
+    return { id, coverUrl: `/api/media/covers/${id}` };
   }
 
   @Get("chapters/:id") @Header("Cache-Control", "no-store") async getChapter(
