@@ -1,0 +1,7 @@
+-- AlterTable
+ALTER TABLE "Work"
+  ADD COLUMN IF NOT EXISTS "artist" TEXT,
+  ADD COLUMN IF NOT EXISTS "demography" TEXT,
+  ADD COLUMN IF NOT EXISTS "category" TEXT,
+  ADD COLUMN IF NOT EXISTS "contentRating" TEXT,
+  ADD COLUMN IF NOT EXISTS "releaseYear" INTEGER;

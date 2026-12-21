@@ -134,6 +134,11 @@ model Work {
   title            String
   synopsis         String   @db.Text
   author           String?
+  artist           String?
+  demography       String?
+  category         String?
+  contentRating    String?
+  releaseYear      Int?
   language         String   @default("es") @db.VarChar(10)
   type             WorkType
   status           WorkStatus @default(DRAFT)
