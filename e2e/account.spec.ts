@@ -29,6 +29,16 @@ test("Cuenta verificada, perfil y recuperación desde el navegador", async ({
   }
   const submit = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "kornhwa:cookie-consent:v1",
+      JSON.stringify({
+        essential: true,
+        preferences: false,
+        decidedAt: new Date().toISOString(),
+      }),
+    );
+  });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#registro");
   await page.getByLabel("Nombre").fill("Lector de prueba");
