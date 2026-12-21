@@ -106,6 +106,27 @@ function retryDelayMs(attempt: number): number {
   return Math.min(JOB_RETRY_MAX_MS, JOB_RETRY_BASE_MS * 2 ** exponent);
 }
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const current = nextIndex;
+        nextIndex += 1;
+        if (current >= items.length) break;
+        results[current] = await fn(items[current]!, current);
+      }
+    }),
+  );
+  return results;
+}
+
 const data = async (body: unknown): Promise<Buffer> => {
   if (!body || typeof body !== "object" || !("transformToByteArray" in body))
     throw new Error("S3_EMPTY_BODY");
@@ -302,19 +323,23 @@ async function processJob(id: string): Promise<void> {
         ),
       );
       orderedNames = orderedFiles.map((file) => file.name);
-      for (let i = 0; i < orderedFiles.length; i++) {
-        const file = orderedFiles[i]!;
-        const bytes = await data(
-          (
-            await s3.send(
-              new GetObjectCommand({ Bucket: bucket, Key: file.key }),
-            )
-          ).Body,
-        );
-        const target = path.join(temp, `${String(i).padStart(4, "0")}.input`);
-        await writeFile(target, bytes, { flag: "wx" });
-        inputs.push(target);
-      }
+      const downloadedInputs = await mapWithConcurrency(
+        orderedFiles,
+        4,
+        async (file, i) => {
+          const bytes = await data(
+            (
+              await s3.send(
+                new GetObjectCommand({ Bucket: bucket, Key: file.key }),
+              )
+            ).Body,
+          );
+          const target = path.join(temp, `${String(i).padStart(4, "0")}.input`);
+          await writeFile(target, bytes, { flag: "wx" });
+          return target;
+        },
+      );
+      inputs.push(...downloadedInputs);
     }
     const result =
       stored.kind === "pdf"
@@ -381,44 +406,72 @@ async function processJob(id: string): Promise<void> {
         },
       })
       .catch(() => undefined);
-    for (let idx = 0; idx < result.pages.length; idx += 1) {
-      const p = result.pages[idx]!;
-      const image = await readFile(p.image);
-      const thumb = await readFile(p.thumbnail);
-      const key = replacePageId
-        ? `revisions/${revision.id}/replacements/${id}/${p.index}.webp`
-        : `revisions/${revision.id}/pages/${p.index}.webp`;
-      await s3.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: key,
-          Body: image,
-          ContentType: "image/webp",
-        }),
-      );
-      await s3.send(
-        new PutObjectCommand({
-          Bucket: bucket,
-          Key: `${key}.thumb.webp`,
-          Body: thumb,
-          ContentType: "image/webp",
-        }),
-      );
-      const meta = await sharp(image).metadata();
-      const digest = sha(image);
+    let doneCount = 0;
+    const prepared = await mapWithConcurrency(
+      result.pages,
+      4,
+      async (p, idx) => {
+        const [image, thumb] = await Promise.all([
+          readFile(p.image),
+          readFile(p.thumbnail),
+        ]);
+        const key = replacePageId
+          ? `revisions/${revision.id}/replacements/${id}/${p.index}.webp`
+          : `revisions/${revision.id}/pages/${p.index}.webp`;
+        const [, , stats, fallbackMeta] = await Promise.all([
+          s3.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: key,
+              Body: image,
+              ContentType: "image/webp",
+            }),
+          ),
+          s3.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: `${key}.thumb.webp`,
+              Body: thumb,
+              ContentType: "image/webp",
+            }),
+          ),
+          sharp(image).stats(),
+          p.width && p.height ? Promise.resolve(null) : sharp(image).metadata(),
+        ]);
+        const width = p.width ?? fallbackMeta?.width ?? 0;
+        const height = p.height ?? fallbackMeta?.height ?? 0;
+        const digest = sha(image);
+        const uniform = stats.channels
+          .slice(0, 3)
+          .every((channel) => channel.stdev < 2);
+        doneCount += 1;
+        if (doneCount === totalPages || doneCount % 3 === 0) {
+          await db.job
+            .updateMany({
+              where: { id, status: "RUNNING", attempts: claimedAttempt },
+              data: {
+                payload: {
+                  ...stored,
+                  progress: { done: doneCount, total: totalPages },
+                },
+              },
+            })
+            .catch(() => undefined);
+        }
+        return { p, idx, key, image, width, height, digest, uniform };
+      },
+    );
+    for (const item of prepared) {
+      const { p, idx, key, image, width, height, digest, uniform } = item;
       const duplicate = seenContent.has(digest);
       seenContent.add(digest);
-      const stats = await sharp(image).stats();
-      const uniform = stats.channels
-        .slice(0, 3)
-        .every((channel) => channel.stdev < 2);
       const warnings = [
         ...(duplicate ? ["Esta página repite una página anterior."] : []),
         ...(uniform ? ["Esta página parece vacía o de color uniforme."] : []),
       ];
       const candidate = replacePageId
         ? replacementTarget?.stableId
-        : priorHashes.get(sha(image));
+        : priorHashes.get(digest);
       const stableId =
         candidate && !usedStableIds.has(candidate) ? candidate : undefined;
       if (stableId) usedStableIds.add(stableId);
@@ -433,22 +486,11 @@ async function processJob(id: string): Promise<void> {
         revisionId: revision.id,
         position: replacementTarget?.position ?? p.index,
         objectKey: key,
-        width: meta.width!,
-        height: meta.height!,
+        width,
+        height,
         bytes: BigInt(image.byteLength),
         mimeType: "image/webp",
       });
-      await db.job
-        .updateMany({
-          where: { id, status: "RUNNING", attempts: claimedAttempt },
-          data: {
-            payload: {
-              ...stored,
-              progress: { done: idx + 1, total: totalPages },
-            },
-          },
-        })
-        .catch(() => undefined);
     }
     await db.$transaction(async (tx) => {
       const allowed = await tx.userRole.findMany({

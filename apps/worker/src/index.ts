@@ -24,6 +24,8 @@ export type ProcessResult = {
     image: string;
     thumbnail: string;
     bytes: number;
+    width?: number;
+    height?: number;
   }>;
 };
 export class ProcessingError extends Error {
@@ -42,6 +44,27 @@ const natural = new Intl.Collator(undefined, {
 function checkedName(file: string): string {
   return path.basename(file).replace(/[^\p{L}\p{N}._-]/gu, "_");
 }
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const current = nextIndex;
+        nextIndex += 1;
+        if (current >= items.length) break;
+        results[current] = await fn(items[current]!, current);
+      }
+    }),
+  );
+  return results;
+}
+
 async function outputPair(
   bytes: Buffer,
   outputDir: string,
@@ -53,19 +76,26 @@ async function outputPair(
     outputDir,
     `${String(index).padStart(4, "0")}.thumb.webp`,
   );
-  const info = await sharp(bytes, {
+  const rotated = sharp(bytes, {
     limitInputPixels: limits.maxPixels,
     failOn: "error",
-  })
-    .rotate()
-    .webp({ quality: 82 })
-    .toFile(image);
-  await sharp(bytes, { limitInputPixels: limits.maxPixels, failOn: "error" })
-    .rotate()
-    .resize({ width: limits.thumbnailWidth, withoutEnlargement: true })
-    .webp({ quality: 72 })
-    .toFile(thumbnail);
-  return { index, image, thumbnail, bytes: info.size };
+  }).rotate();
+  const [info] = await Promise.all([
+    rotated.clone().webp({ quality: 82 }).toFile(image),
+    rotated
+      .clone()
+      .resize({ width: limits.thumbnailWidth, withoutEnlargement: true })
+      .webp({ quality: 72 })
+      .toFile(thumbnail),
+  ]);
+  return {
+    index,
+    image,
+    thumbnail,
+    bytes: info.size,
+    width: info.width,
+    height: info.height,
+  };
 }
 export async function processImages(
   files: string[],
@@ -81,7 +111,6 @@ export async function processImages(
     throw new ProcessingError("LIMIT", "El lote supera el límite de páginas.");
   await mkdir(outputDir, { recursive: true });
   let total = 0;
-  const pages = [];
   for (let i = 0; i < ordered.length; i++) {
     const file = ordered[i]!;
     const size = (await stat(file)).size;
@@ -91,6 +120,8 @@ export async function processImages(
         "LIMIT",
         `Archivo fuera del límite: ${checkedName(file)}`,
       );
+  }
+  const pages = await mapWithConcurrency(ordered, 4, async (file, i) => {
     try {
       const bytes = await readFile(file);
       const format = (
@@ -105,7 +136,7 @@ export async function processImages(
           `Formato no admitido: ${checkedName(file)}. Usa JPEG, PNG o WebP.`,
         );
       }
-      pages.push(await outputPair(bytes, outputDir, i + 1, limits));
+      return await outputPair(bytes, outputDir, i + 1, limits);
     } catch (error) {
       if (error instanceof ProcessingError) throw error;
       throw new ProcessingError(
@@ -113,7 +144,7 @@ export async function processImages(
         `Imagen ilegible: ${checkedName(file)}`,
       );
     }
-  }
+  });
   return { pages };
 }
 export async function processPdf(
