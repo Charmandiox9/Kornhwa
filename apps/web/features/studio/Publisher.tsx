@@ -1,12 +1,15 @@
 "use client";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUpDown,
   Download,
   Image as ImageIcon,
   LoaderCircle,
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   X,
 } from "lucide-react";
 import {
@@ -60,6 +63,21 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     confirmWithdraw,
     workCoverSrc,
   } = model;
+  const [chapterQuery, setChapterQuery] = useState("");
+  const [chapterOrder, setChapterOrder] = useState<"asc" | "desc">("asc");
+  const visibleChapters = useMemo(() => {
+    if (!work) return [];
+    const base =
+      chapterOrder === "desc" ? [...work.chapters].reverse() : work.chapters;
+    const q = chapterQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (c) =>
+        c.number.toLowerCase().includes(q) ||
+        (c.title ?? "").toLowerCase().includes(q),
+    );
+  }, [work, chapterQuery, chapterOrder]);
+
   return (
     <section className="publisher">
       <header className="pub-head">
@@ -171,7 +189,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           </div>
 
           <div className="pub-layout">
-            <aside className="pub-sidebar">
+            <aside className="pub-sidebar lg:sticky lg:top-20 lg:self-start">
               <div className="pub-sidebar-work">
                 <div className="pub-sidebar-thumb">
                   {workCoverSrc ? (
@@ -215,9 +233,69 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                 </button>
               </div>
 
-              <div className="pub-chapter-list grid gap-1.5">
-                {work.chapters.map((c) => {
+              {work.chapters.length > 5 && (
+                <div className="mb-2 flex items-center gap-1.5">
+                  <label className="flex min-h-9 flex-1 items-center gap-1.5 rounded-[9px] border border-white/15 bg-[#111018] px-2.5 text-[12px]">
+                    <Search
+                      size={13}
+                      className="text-[#9e99b0]"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      aria-label="Filtrar capítulos del estudio"
+                      placeholder="Buscar cap…"
+                      value={chapterQuery}
+                      onChange={(e) => setChapterQuery(e.target.value)}
+                      className="w-full min-w-0 bg-transparent text-[#f4f1fc] outline-none placeholder:text-[#7f7a92]"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="flex size-9 flex-none items-center justify-center rounded-[9px] border border-white/15 bg-[#1b1a23] text-[#d6d3e2] hover:border-accent hover:text-accent"
+                    aria-label={
+                      chapterOrder === "asc"
+                        ? "Ordenar de más reciente a más antiguo"
+                        : "Ordenar de más antiguo a más reciente"
+                    }
+                    title={
+                      chapterOrder === "asc"
+                        ? "Orden: 1 → N (clic para invertir)"
+                        : "Orden: N → 1 (clic para invertir)"
+                    }
+                    onClick={() =>
+                      setChapterOrder((prev) =>
+                        prev === "asc" ? "desc" : "asc",
+                      )
+                    }
+                  >
+                    <ArrowUpDown size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
+              <div className="pub-chapter-list grid max-h-[56vh] gap-1.5 overflow-y-auto pr-1">
+                {visibleChapters.map((c) => {
                   const live = getChapterLiveStatus(c);
+                  const [chapterQuery, setChapterQuery] = useState("");
+                  const [chapterOrder, setChapterOrder] = useState<
+                    "asc" | "desc"
+                  >("asc");
+                  const visibleChapters = useMemo(() => {
+                    if (!work) return [];
+                    const base =
+                      chapterOrder === "desc"
+                        ? [...work.chapters].reverse()
+                        : work.chapters;
+                    const q = chapterQuery.trim().toLowerCase();
+                    if (!q) return base;
+                    return base.filter(
+                      (c) =>
+                        c.number.toLowerCase().includes(q) ||
+                        (c.title ?? "").toLowerCase().includes(q),
+                    );
+                  }, [work, chapterQuery, chapterOrder]);
+
                   return (
                     <button
                       type="button"
@@ -258,6 +336,11 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                 {work.chapters.length === 0 && (
                   <p className="pub-muted">
                     Aún no hay capítulos. Usa + para subir el primero.
+                  </p>
+                )}
+                {work.chapters.length > 0 && visibleChapters.length === 0 && (
+                  <p className="pub-muted">
+                    Sin capítulos que coincidan con «{chapterQuery}».
                   </p>
                 )}
               </div>
