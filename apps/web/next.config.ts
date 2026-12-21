@@ -1,6 +1,10 @@
+import path from "node:path";
+
 const api = process.env.API_ORIGIN || "http://127.0.0.1:4000";
 const media = process.env.MEDIA_ORIGIN;
 export default {
+  output: "standalone",
+  outputFileTracingRoot: path.join(__dirname, "../../"),
   devIndicators: false,
   async rewrites() {
     return [

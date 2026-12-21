@@ -45,4 +45,4 @@ COPY --chown=node:node scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
 USER node
 EXPOSE 4000
 
-CMD ["node", "apps/api/dist/main.js"]
+CMD ["sh", "-c", "pnpm --filter @kornhwa/database exec prisma migrate deploy && exec node apps/api/dist/main.js"]
