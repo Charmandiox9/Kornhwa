@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
+  CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   GetObjectCommand,
@@ -54,6 +55,15 @@ export async function discardFiles(files: { key: string }[]) {
     await storage()
       .send(new DeleteObjectCommand({ Bucket, Key: key }))
       .catch(() => console.error("No se pudo retirar un original temporal."));
+}
+export async function copyObject(sourceKey: string, destinationKey: string) {
+  await storage().send(
+    new CopyObjectCommand({
+      Bucket,
+      CopySource: `${Bucket}/${sourceKey.split("/").map(encodeURIComponent).join("/")}`,
+      Key: destinationKey,
+    }),
+  );
 }
 export async function openPage(key: string): Promise<StreamableFile> {
   try {

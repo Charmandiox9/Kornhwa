@@ -25,7 +25,9 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
   - `pnpm test:studio`: **OK** (autorización, duplicado, orden por teclado, publicación, corrección, `stableId`, retirada y PDF).
   - `pnpm test:auth`: **OK** (registro, verificación, permisos, recuperación y nueva contraseña).
   - `node --env-file-if-exists=.env scripts/inventory-orphans.mjs`: **OK** (`exit 0`, modo `dry-run`).
-- **Pendiente de fase 11.** Importación masiva de múltiples capítulos (`11A`), publicación programada en UTC (`11C`), historial/restauración de versiones (`11D`) y vista previa con el lector de `10A`.
+- **11A · Lote de capítulos (API).** Se añadió `POST /api/studio/works/:workId/chapters/batch` (1 a 50 borradores por solicitud, validación estricta de números/títulos/duplicados internos, creación transaccional, conflictos omitidos y evento de auditoría `CHAPTERS_BATCH_CREATED`).
+- **11D · Historial y restauración de revisiones (API).** Se añadieron `GET /api/studio/chapters/:id/revisions` (listado con autor, estado, conteo y marca de revisión vigente) y `POST /api/studio/chapters/:id/revisions/:revisionId/restore` (clona objetos S3 y miniaturas a nuevas claves únicas para respetar `@unique(objectKey)`, crea un nuevo borrador `READY` sin alterar la publicación activa, limpia objetos en caso de fallo y registra `REVISION_RESTORED`).
+- **Pendiente de fase 11.** UI de carga agrupada (`11A`), historial visual en el Estudio (`11D`), publicación programada en UTC con migración y dispatcher (`11C`) y vista previa con el lector de `10A`.
 
 ## Auditoría de fase 10 (parcial · código y compilación)
 

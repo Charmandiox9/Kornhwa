@@ -43,6 +43,10 @@ export type UpdateWorkDto = {
 
 export type CreateChapterDto = { number: string; title: string | null };
 
+export type CreateChaptersBatchDto = {
+  chapters: Array<{ number: string; title: string | null }>;
+};
+
 export type ReorderDto = {
   revisionId: string;
   version: number;

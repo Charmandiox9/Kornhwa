@@ -1,5 +1,10 @@
 import type { Prisma } from "@kornhwa/database";
-import { CreateChapterDto, ReorderDto, PublishDto } from "./studio.dto";
+import {
+  CreateChapterDto,
+  CreateChaptersBatchDto,
+  ReorderDto,
+  PublishDto,
+} from "./studio.dto";
 import {
   Injectable,
   BadRequestException,
@@ -10,6 +15,7 @@ import type { IncomingMessage } from "node:http";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 import { receiveFiles } from "./uploads";
 import {
+  copyObject,
   openPage,
   discardFiles,
 } from "../../infrastructure/storage/object-storage";
@@ -115,6 +121,273 @@ export class ChaptersService {
       if ((e as { code?: string })?.code === "P2002")
         throw new ConflictException("Ya existe ese número de capítulo.");
       throw e;
+    }
+  }
+  async createChaptersBatch(
+    req: IncomingMessage,
+    workId: string,
+    b: CreateChaptersBatchDto,
+  ) {
+    const u = await this.access.user(req, true);
+    await this.access.assigned(workId, u.id, u.admin);
+    if (
+      !Array.isArray(b?.chapters) ||
+      b.chapters.length === 0 ||
+      b.chapters.length > 50
+    ) {
+      throw new BadRequestException(
+        "Indica entre 1 y 50 capítulos para crear en lote.",
+      );
+    }
+    const normalized: Array<{
+      numberText: string;
+      number: number;
+      title: string | null;
+    }> = [];
+    const seen = new Set<number>();
+    for (const item of b.chapters) {
+      if (
+        typeof item?.number !== "string" ||
+        !/^\d{1,7}(\.\d{1,3})?$/.test(item.number) ||
+        !(
+          item.title === null ||
+          item.title === undefined ||
+          (typeof item.title === "string" && item.title.length <= 200)
+        )
+      ) {
+        throw new BadRequestException("Número o título de capítulo no válido.");
+      }
+      const num = Number(item.number);
+      if (!Number.isFinite(num) || num < 0) {
+        throw new BadRequestException("Número de capítulo no válido.");
+      }
+      if (seen.has(num)) {
+        throw new BadRequestException(
+          `El capítulo ${item.number} está repetido en el lote.`,
+        );
+      }
+      seen.add(num);
+      normalized.push({
+        numberText: item.number,
+        number: num,
+        title: item.title?.trim() || null,
+      });
+    }
+
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, workId, u.id);
+      const existing = await tx.chapter.findMany({
+        where: { workId, number: { in: normalized.map((n) => n.number) } },
+        select: { number: true },
+      });
+      const existingSet = new Set(existing.map((e) => Number(e.number)));
+      const last = await tx.chapter.findFirst({
+        where: { workId },
+        orderBy: { editorialOrder: "desc" },
+        select: { editorialOrder: true },
+      });
+      let nextOrder = (last?.editorialOrder ?? 0) + 1;
+
+      const created: Array<{
+        id: string;
+        number: string;
+        title: string | null;
+      }> = [];
+      const skipped: Array<{ number: string; reason: string }> = [];
+
+      for (const item of normalized) {
+        if (existingSet.has(item.number)) {
+          skipped.push({
+            number: item.numberText,
+            reason: "Ya existe ese número de capítulo.",
+          });
+          continue;
+        }
+        const c = await tx.chapter.create({
+          data: {
+            workId,
+            number: item.number,
+            title: item.title,
+            editorialOrder: nextOrder,
+            revisions: { create: { revision: 1, createdById: u.id } },
+          },
+        });
+        nextOrder += 1;
+        created.push({
+          id: c.id,
+          number: item.numberText,
+          title: item.title,
+        });
+      }
+
+      if (created.length > 0) {
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "CHAPTERS_BATCH_CREATED",
+            subjectType: "Work",
+            subjectId: workId,
+            metadata: { count: created.length, skipped: skipped.length },
+          },
+        });
+      }
+
+      return { created, skipped };
+    });
+  }
+  async listRevisions(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req);
+    const c = await this.chapter(id, u.id, u.admin);
+    const revisions = await this.db.chapterRevision.findMany({
+      where: { chapterId: id },
+      orderBy: [{ revision: "desc" }, { createdAt: "desc" }],
+      select: {
+        id: true,
+        revision: true,
+        status: true,
+        version: true,
+        pageCount: true,
+        createdById: true,
+        createdAt: true,
+      },
+    });
+    const authorIds = Array.from(
+      new Set(
+        revisions
+          .map((r) => r.createdById)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    );
+    const authors = authorIds.length
+      ? await this.db.user.findMany({
+          where: { id: { in: authorIds } },
+          select: { id: true, name: true, email: true },
+        })
+      : [];
+    const authorMap = new Map(authors.map((a) => [a.id, a]));
+    return revisions.map((r) => {
+      const author = r.createdById ? authorMap.get(r.createdById) : null;
+      return {
+        id: r.id,
+        revision: r.revision,
+        status: String(r.status),
+        version: r.version,
+        pageCount: r.pageCount,
+        isCurrent: c.currentRevisionId === r.id,
+        createdAt: r.createdAt.toISOString(),
+        createdBy: author
+          ? { id: author.id, name: author.name || author.email }
+          : null,
+      };
+    });
+  }
+  async restoreRevision(req: IncomingMessage, id: string, revisionId: string) {
+    if (!idPattern.test(revisionId)) {
+      throw new NotFoundException("No se encontró la revisión indicada.");
+    }
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    const open = await this.db.chapterRevision.findFirst({
+      where: {
+        chapterId: id,
+        status: { in: ["DRAFT", "PROCESSING", "READY", "FAILED"] },
+      },
+    });
+    if (open) {
+      throw new ConflictException(
+        "Ya existe una revisión de borrador o corrección activa.",
+      );
+    }
+    const source = await this.db.chapterRevision.findFirst({
+      where: { id: revisionId, chapterId: id },
+      include: { pages: { orderBy: { position: "asc" } } },
+    });
+    if (!source || source.pages.length === 0) {
+      throw new NotFoundException(
+        "La revisión no existe o no contiene páginas para restaurar.",
+      );
+    }
+
+    const nextRevNumber = (c.revisions[0]?.revision ?? 0) + 1;
+    const createdRevision = await this.db.chapterRevision.create({
+      data: {
+        chapterId: id,
+        revision: nextRevNumber,
+        createdById: u.id,
+        status: "DRAFT",
+        pageCount: 0,
+      },
+    });
+
+    const copiedKeys: string[] = [];
+    try {
+      const clonedPages: Array<{
+        stableId: string;
+        revisionId: string;
+        position: number;
+        objectKey: string;
+        width: number;
+        height: number;
+        bytes: bigint;
+        mimeType: string;
+        warning: string | null;
+      }> = [];
+      for (const page of source.pages) {
+        const destKey = `revisions/${createdRevision.id}/pages/${page.position}.webp`;
+        await copyObject(page.objectKey, destKey);
+        copiedKeys.push(destKey);
+        await copyObject(
+          `${page.objectKey}.thumb.webp`,
+          `${destKey}.thumb.webp`,
+        ).catch(() => {
+          // La miniatura puede regenerarse si faltara en origen.
+        });
+        clonedPages.push({
+          stableId: page.stableId,
+          revisionId: createdRevision.id,
+          position: page.position,
+          objectKey: destKey,
+          width: page.width,
+          height: page.height,
+          bytes: page.bytes,
+          mimeType: page.mimeType,
+          warning: page.warning,
+        });
+      }
+
+      await this.db.$transaction(async (tx) => {
+        await this.access.authorizeWrite(tx, c.workId, u.id);
+        await tx.page.createMany({ data: clonedPages });
+        await tx.chapterRevision.update({
+          where: { id: createdRevision.id },
+          data: { status: "READY", pageCount: clonedPages.length },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "REVISION_RESTORED",
+            subjectType: "Chapter",
+            subjectId: id,
+            metadata: {
+              sourceRevisionId: source.id,
+              restoredRevisionId: createdRevision.id,
+              pageCount: clonedPages.length,
+            },
+          },
+        });
+      });
+
+      return {
+        id: createdRevision.id,
+        revision: nextRevNumber,
+        status: "READY",
+      };
+    } catch (error) {
+      await discardFiles(copiedKeys.map((key) => ({ key })));
+      await this.db.chapterRevision
+        .delete({ where: { id: createdRevision.id } })
+        .catch(() => undefined);
+      throw error;
     }
   }
   async revision(req: IncomingMessage, id: string) {

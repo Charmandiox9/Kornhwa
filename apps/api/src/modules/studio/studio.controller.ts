@@ -2,6 +2,7 @@ import {
   CreateWorkDto,
   UpdateWorkDto,
   CreateChapterDto,
+  CreateChaptersBatchDto,
   ReorderDto,
   PublishDto,
 } from "./studio.dto";
@@ -73,6 +74,30 @@ export class StudioController {
     @Body() b: CreateChapterDto,
   ) {
     return this.chapterService.createChapter(req, workId, b);
+  }
+
+  @Post("works/:workId/chapters/batch")
+  async createChaptersBatch(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+    @Body() b: CreateChaptersBatchDto,
+  ) {
+    return this.chapterService.createChaptersBatch(req, workId, b);
+  }
+
+  @Get("chapters/:id/revisions")
+  @Header("Cache-Control", "private, no-store")
+  async listRevisions(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.listRevisions(req, id);
+  }
+
+  @Post("chapters/:id/revisions/:revisionId/restore")
+  async restoreRevision(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Param("revisionId") revisionId: string,
+  ) {
+    return this.chapterService.restoreRevision(req, id, revisionId);
   }
 
   @Post("chapters/:id/revisions")
