@@ -219,14 +219,19 @@ model ChapterRevision {
   id          String @id @default(cuid())
   chapterId   String
   revision    Int
-  createdById String?
-  createdAt   DateTime @default(now())
-  pageCount   Int @default(0)
-  chapter     Chapter @relation("ChapterRevisions", fields: [chapterId], references: [id], onDelete: Cascade)
-  currentFor  Chapter? @relation("CurrentRevision")
-  pages       Page[]
+  createdById       String?
+  createdAt         DateTime      @default(now())
+  pageCount         Int           @default(0)
+  scheduledAt       DateTime?
+  scheduledById     String?
+  scheduledTimezone String?
+  chapter           Chapter       @relation("ChapterRevisions", fields: [chapterId], references: [id], onDelete: Cascade)
+  currentFor        Chapter?      @relation("CurrentRevision")
+  pages             Page[]
+
   @@unique([chapterId, revision])
   @@index([chapterId, createdAt(sort: Desc)])
+  @@index([status, scheduledAt])
 }
 
 model Page {

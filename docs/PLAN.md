@@ -25,9 +25,11 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
   - `pnpm test:studio`: **OK** (autorización, duplicado, orden por teclado, publicación, corrección, `stableId`, retirada y PDF).
   - `pnpm test:auth`: **OK** (registro, verificación, permisos, recuperación y nueva contraseña).
   - `node --env-file-if-exists=.env scripts/inventory-orphans.mjs`: **OK** (`exit 0`, modo `dry-run`).
-- **11A · Lote de capítulos (API).** Se añadió `POST /api/studio/works/:workId/chapters/batch` (1 a 50 borradores por solicitud, validación estricta de números/títulos/duplicados internos, creación transaccional, conflictos omitidos y evento de auditoría `CHAPTERS_BATCH_CREATED`).
-- **11D · Historial y restauración de revisiones (API).** Se añadieron `GET /api/studio/chapters/:id/revisions` (listado con autor, estado, conteo y marca de revisión vigente) y `POST /api/studio/chapters/:id/revisions/:revisionId/restore` (clona objetos S3 y miniaturas a nuevas claves únicas para respetar `@unique(objectKey)`, crea un nuevo borrador `READY` sin alterar la publicación activa, limpia objetos en caso de fallo y registra `REVISION_RESTORED`).
-- **Pendiente de fase 11.** UI de carga agrupada (`11A`), historial visual en el Estudio (`11D`), publicación programada en UTC con migración y dispatcher (`11C`) y vista previa con el lector de `10A`.
+- **11A · Lote de capítulos (API + UI).** Se añadió `POST /api/studio/works/:workId/chapters/batch` (1 a 50 borradores, validación, duplicados omitidos y auditoría `CHAPTERS_BATCH_CREATED`) y el panel `BatchChaptersPanel.tsx` en `WorkOverview.tsx`.
+- **11B · Editor y vista previa.** `PageEditor.tsx` añade selección múltiple, acciones en bloque con `Deshacer`, `Lista compacta` y vista previa privada respetando las preferencias de lectura de `10A` (`useReaderPrefs`) sin registrar historial.
+- **11C · Publicación programada (migración + API + worker).** Migración aditiva `20261221100000_scheduled_publishing` (`ChapterRevision.scheduledAt`, `scheduledById`, `scheduledTimezone` + índice `[status, scheduledAt]`). Endpoints `POST/DELETE /api/studio/chapters/:id/schedule` con auditoría (`CHAPTER_SCHEDULED` / `CHAPTER_SCHEDULE_CANCELLED`) y despacho periódico `publishScheduledRevisions()` en `apps/worker/src/main.ts` con CAS, revalidación de permisos/asignación (`CHAPTER_SCHEDULE_REVOKED`) y publicación idempotente (`CHAPTER_PUBLISHED`).
+- **11D · Historial y restauración de revisiones (API + UI).** `GET /api/studio/chapters/:id/revisions`, `POST /api/studio/chapters/:id/revisions/:revisionId/restore` (clonando objetos S3 a claves únicas) y `RevisionHistory.tsx` en `PageEditor.tsx`.
+- **Pendiente menor de fase 11.** Selector visual de fecha/hora para programar desde el Estudio y prueba integrada específica de `publishScheduledRevisions` y `restore`.
 
 ## Auditoría de fase 10 (parcial · código y compilación)
 

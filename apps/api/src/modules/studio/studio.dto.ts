@@ -58,3 +58,10 @@ export type PublishDto = {
   version: number;
   confirmed: boolean;
 };
+
+export type SchedulePublishDto = {
+  revisionId: string;
+  version: number;
+  scheduledAt: string;
+  timezone?: string;
+};

@@ -14,6 +14,7 @@ import {
   formatPagesCount,
   formatPublishedChaptersSummary,
 } from "./presentation";
+import { BatchChaptersPanel } from "./BatchChaptersPanel";
 import { type PublisherModel } from "./useStudio";
 
 export function WorkOverview({ model }: { model: PublisherModel }) {
@@ -211,6 +212,13 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
             <span>{formatPublishedChaptersSummary(work)}</span>
           </div>
         </div>
+        <BatchChaptersPanel
+          workId={work.id}
+          disabled={work.status === "WITHDRAWN"}
+          onCreated={async () => {
+            await model.refresh();
+          }}
+        />
 
         {work.chapters.length === 0 ? (
           <div className="pub-chapters-empty">

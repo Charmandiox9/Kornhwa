@@ -15,6 +15,11 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
+import {
+  READER_BG_CSS,
+  READER_WIDTH_CSS,
+  useReaderPrefs,
+} from "@/features/reader/useReaderPrefs";
 import { stateLabel, formatPagesCount } from "./presentation";
 import { RevisionHistory } from "./RevisionHistory";
 import { type PublisherModel } from "./useStudio";
@@ -53,6 +58,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
+  const { prefs: readerPrefs } = useReaderPrefs();
 
   useEffect(() => {
     setSelectedIds([]);
@@ -366,13 +372,26 @@ export function PageEditor({ model }: { model: PublisherModel }) {
         </div>
       )}
       {preview ? (
-        <div className="pub-preview">
+        <div
+          className="pub-preview rounded-[14px] p-3"
+          style={{
+            background: READER_BG_CSS[readerPrefs.background],
+            gap: `${readerPrefs.gap}px`,
+            display: "grid",
+            justifyItems: "center",
+          }}
+          aria-label="Vista previa privada del borrador"
+        >
+          <span className="rounded-full border border-white/20 bg-[#171620] px-3 py-1 text-[12px] text-[#c5a6ff]">
+            Vista previa privada (no afecta historial ni métricas)
+          </span>
           {pages.map((p, i) => (
             <img
               key={p.id + ":" + chapter.version}
               src={"/api/studio/pages/" + p.id}
               alt={"Página " + (i + 1)}
               loading="lazy"
+              style={{ width: READER_WIDTH_CSS[readerPrefs.width] }}
             />
           ))}
         </div>

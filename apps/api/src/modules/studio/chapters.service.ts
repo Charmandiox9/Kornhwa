@@ -4,6 +4,7 @@ import {
   CreateChaptersBatchDto,
   ReorderDto,
   PublishDto,
+  SchedulePublishDto,
 } from "./studio.dto";
 import {
   Injectable,
@@ -722,6 +723,116 @@ export class ChaptersService {
       return { published: true };
     });
   }
+  async schedulePublish(
+    req: IncomingMessage,
+    id: string,
+    b: SchedulePublishDto,
+  ) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    const r = c.revisions[0];
+    if (
+      !r ||
+      r.id !== b?.revisionId ||
+      r.version !== b?.version ||
+      r.status !== "READY" ||
+      r.pages.length === 0
+    ) {
+      throw new ConflictException(
+        "Solo puedes programar una revisión lista para revisar y actualizada.",
+      );
+    }
+    if (c.work.status === "WITHDRAWN") {
+      throw new ConflictException("La obra está retirada.");
+    }
+    const parsedDate =
+      typeof b?.scheduledAt === "string" ? new Date(b.scheduledAt) : null;
+    if (
+      !parsedDate ||
+      !Number.isFinite(parsedDate.getTime()) ||
+      parsedDate.getTime() <= Date.now()
+    ) {
+      throw new BadRequestException(
+        "La fecha de publicación programada debe ser futura en UTC.",
+      );
+    }
+    const timezone =
+      typeof b?.timezone === "string" && b.timezone.trim().length <= 64
+        ? b.timezone.trim()
+        : "UTC";
+
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      const cas = await tx.chapterRevision.updateMany({
+        where: { id: r.id, status: "READY", version: r.version },
+        data: {
+          scheduledAt: parsedDate,
+          scheduledById: u.id,
+          scheduledTimezone: timezone,
+          version: { increment: 1 },
+        },
+      });
+      if (cas.count !== 1) {
+        throw new ConflictException(
+          "La revisión cambió. Recarga e inténtalo otra vez.",
+        );
+      }
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "CHAPTER_SCHEDULED",
+          subjectType: "Chapter",
+          subjectId: id,
+          metadata: {
+            revisionId: r.id,
+            scheduledAt: parsedDate.toISOString(),
+            timezone,
+          },
+        },
+      });
+      return {
+        revisionId: r.id,
+        scheduledAt: parsedDate.toISOString(),
+        timezone,
+      };
+    });
+  }
+
+  async cancelSchedule(req: IncomingMessage, id: string, revisionId?: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    const r = revisionId
+      ? await this.db.chapterRevision.findFirst({
+          where: { id: revisionId, chapterId: id },
+        })
+      : c.revisions[0];
+    if (!r) {
+      throw new NotFoundException("No se encontró la revisión indicada.");
+    }
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      await tx.chapterRevision.updateMany({
+        where: { id: r.id, status: "READY" },
+        data: {
+          scheduledAt: null,
+          scheduledById: null,
+          scheduledTimezone: null,
+          version: { increment: 1 },
+        },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "CHAPTER_SCHEDULE_CANCELLED",
+          subjectType: "Chapter",
+          subjectId: id,
+          metadata: { revisionId: r.id },
+        },
+      });
+      return { revisionId: r.id, scheduledAt: null };
+    });
+  }
+
   async withdrawChapter(req: IncomingMessage, id: string) {
     const u = await this.access.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);

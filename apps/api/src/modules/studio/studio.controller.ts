@@ -5,9 +5,11 @@ import {
   CreateChaptersBatchDto,
   ReorderDto,
   PublishDto,
+  SchedulePublishDto,
 } from "./studio.dto";
 import {
   Controller,
+  Delete,
   HttpCode,
   Get,
   Header,
@@ -154,6 +156,24 @@ export class StudioController {
     @Body() b: PublishDto,
   ) {
     return this.chapterService.publish(req, id, b);
+  }
+
+  @Post("chapters/:id/schedule")
+  async schedulePublish(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Body() b: SchedulePublishDto,
+  ) {
+    return this.chapterService.schedulePublish(req, id, b);
+  }
+
+  @Delete("chapters/:id/schedule")
+  async cancelSchedule(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Query("revisionId") revisionId?: string,
+  ) {
+    return this.chapterService.cancelSchedule(req, id, revisionId);
   }
 
   @Post("chapters/:id/withdraw")
