@@ -45,8 +45,9 @@ export class AdminController {
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Query("status") status?: string,
     @Query("limit") limit?: string,
+    @Query("page") page?: string,
   ) {
-    return this.service.listJobs(headers, status, limit);
+    return this.service.listJobs(headers, status, limit, page);
   }
 
   @Post("jobs/:id/retry")

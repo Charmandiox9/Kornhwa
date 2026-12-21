@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 import { fetchJson } from "@/lib/http";
 
 type OverviewData = {
@@ -35,6 +35,29 @@ type JobRow = {
   updatedAt: string;
 };
 
+type JobsPageResponse = {
+  items: JobRow[];
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
+const JOB_TYPE_LABELS: Record<string, string> = {
+  IMPORT_PROCESSING: "Importación",
+  DOWNLOAD_BUILD: "Descarga ZIP",
+};
+
+const JOB_STATUS_LABELS: Record<string, string> = {
+  QUEUED: "En cola",
+  RUNNING: "En proceso",
+  SUCCEEDED: "Completado",
+  FAILED: "Fallido",
+  CANCELLED: "Cancelado",
+};
+
+const PAGE_SIZE = 10;
+
 function formatBytes(raw: string): string {
   const bytes = Number(raw);
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -50,6 +73,9 @@ export function OverviewPanel() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -59,15 +85,27 @@ export function OverviewPanel() {
     setLoading(true);
     setError("");
     try {
-      const qs = statusFilter
-        ? `?status=${encodeURIComponent(statusFilter)}&limit=30`
-        : "?limit=30";
-      const [ov, jobList] = await Promise.all([
+      const params = new URLSearchParams({
+        limit: String(PAGE_SIZE),
+        page: String(page),
+      });
+      if (statusFilter) params.set("status", statusFilter);
+      const [ov, jobRes] = await Promise.all([
         fetchJson<OverviewData>("/api/admin/overview"),
-        fetchJson<JobRow[]>(`/api/admin/jobs${qs}`),
+        fetchJson<JobsPageResponse | JobRow[]>(
+          `/api/admin/jobs?${params.toString()}`,
+        ),
       ]);
       setOverview(ov);
-      setJobs(jobList);
+      if (Array.isArray(jobRes)) {
+        setJobs(jobRes);
+        setTotal(jobRes.length);
+        setTotalPages(1);
+      } else {
+        setJobs(jobRes.items);
+        setTotal(jobRes.total);
+        setTotalPages(jobRes.totalPages);
+      }
     } catch (err: unknown) {
       setError(
         err instanceof Error
@@ -77,7 +115,7 @@ export function OverviewPanel() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, page]);
 
   useEffect(() => {
     void load();
@@ -184,11 +222,21 @@ export function OverviewPanel() {
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <strong className="text-[14px]">Cola de trabajos</strong>
+          <div className="flex items-center gap-2">
+            <strong className="text-[14px]">Cola de trabajos</strong>
+            {total > 0 && (
+              <span className="rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[12px] text-[#b4aec4]">
+                {total} total
+              </span>
+            )}
+          </div>
           <select
             aria-label="Filtrar trabajos por estado"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="">Todos los estados</option>
             <option value="QUEUED">En cola</option>
@@ -213,7 +261,8 @@ export function OverviewPanel() {
               >
                 <div className="min-w-0 grid gap-0.5">
                   <strong>
-                    {job.type} · {job.status}
+                    {JOB_TYPE_LABELS[job.type] ?? job.type} ·{" "}
+                    {JOB_STATUS_LABELS[job.status] ?? job.status}
                   </strong>
                   <span className="text-[12px] text-[#a7a1b8]">
                     Intentos: {job.attempts}
@@ -236,6 +285,37 @@ export function OverviewPanel() {
               </li>
             ))}
           </ul>
+        )}
+
+        {totalPages > 1 && (
+          <nav
+            className="flex flex-wrap items-center justify-between gap-2 pt-2 text-[13px] text-[#c5c0d4]"
+            aria-label="Paginación de la cola de trabajos"
+          >
+            <span>
+              Página {page} de {totalPages}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="admin-btn-secondary min-h-9"
+                disabled={loading || page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft size={15} />
+                Anterior
+              </button>
+              <button
+                type="button"
+                className="admin-btn-secondary min-h-9"
+                disabled={loading || page >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Siguiente
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </nav>
         )}
       </div>
     </section>

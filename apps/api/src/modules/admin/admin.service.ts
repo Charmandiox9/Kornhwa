@@ -198,6 +198,7 @@ export class AdminService {
     headers: Record<string, string | string[] | undefined>,
     status?: string,
     limitRaw?: string,
+    pageRaw?: string,
   ) {
     await this.requireAdmin(headers);
     const limitParsed = Number.parseInt(limitRaw ?? "30", 10);
@@ -219,30 +220,53 @@ export class AdminService {
           }
         : undefined;
 
-    const rows = await this.db.job.findMany({
-      where,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: limit,
-      select: {
-        id: true,
-        type: true,
-        status: true,
-        attempts: true,
-        errorCode: true,
-        workId: true,
-        chapterId: true,
-        revisionId: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
-    return rows.map((row) => ({
+    const paginated = pageRaw !== undefined && pageRaw !== "";
+    const pageParsed = Number.parseInt(pageRaw ?? "1", 10);
+    const page = Number.isFinite(pageParsed) ? Math.max(1, pageParsed) : 1;
+    const skip = paginated ? (page - 1) * limit : 0;
+
+    const [rows, total] = await Promise.all([
+      this.db.job.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          type: true,
+          status: true,
+          attempts: true,
+          errorCode: true,
+          workId: true,
+          chapterId: true,
+          revisionId: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      paginated ? this.db.job.count({ where }) : Promise.resolve(0),
+    ]);
+
+    const items = rows.map((row) => ({
       ...row,
       type: String(row.type),
       status: String(row.status),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
+
+    if (!paginated) {
+      return items;
+    }
+
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    return {
+      items,
+      page: Math.min(page, totalPages),
+      pageSize: limit,
+      total,
+      totalPages,
+    };
   }
 
   async retryJob(
