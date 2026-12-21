@@ -1,8 +1,11 @@
-jest.mock("./database.service", () => ({ DatabaseService: class {} }));
-import { HealthController } from "./health.controller";
+jest.mock("../../infrastructure/database/database.service", () => ({
+  DatabaseService: class {},
+}));
+import { HealthService } from "./health.service";
+
 describe("readiness", () => {
   const check = ($queryRaw: () => Promise<unknown>) =>
-    new HealthController({ $queryRaw } as never).ready();
+    new HealthService({ $queryRaw } as never).ready();
   it("accepts an empty migrated catalog", async () => {
     await expect(check(async () => [])).resolves.toEqual({ status: "ok" });
   });

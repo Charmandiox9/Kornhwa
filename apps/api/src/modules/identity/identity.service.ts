@@ -1,16 +1,12 @@
+import { UpdateMeDto } from "./identity.dto";
 import {
+  Injectable,
   BadRequestException,
-  Body,
-  Controller,
-  Get,
-  Header,
-  Headers,
-  Patch,
   UnauthorizedException,
   ForbiddenException,
 } from "@nestjs/common";
-import { auth } from "./auth";
-import { DatabaseService } from "./database.service";
+import { AuthService } from "../auth/auth.service";
+import { DatabaseService } from "../../infrastructure/database/database.service";
 
 function assertValidAccountOrigin(
   headers: Record<string, string | string[] | undefined>,
@@ -37,22 +33,17 @@ function assertValidAccountOrigin(
   }
 }
 
-@Controller()
-export class IdentityController {
-  constructor(private readonly database: DatabaseService) {}
+@Injectable()
+export class IdentityService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly auth: AuthService,
+  ) {}
 
   private async currentUser(
     headers: Record<string, string | string[] | undefined>,
   ) {
-    const requestHeaders = new globalThis.Headers();
-    for (const [key, value] of Object.entries(headers)) {
-      if (value !== undefined)
-        requestHeaders.set(
-          key,
-          Array.isArray(value) ? value.join(", ") : value,
-        );
-    }
-    const session = await auth.api.getSession({ headers: requestHeaders });
+    const session = await this.auth.getSession(headers);
     if (!session) throw new UnauthorizedException();
     const roles = await this.database.userRole.findMany({
       where: { userId: session.user.id },
@@ -66,33 +57,21 @@ export class IdentityController {
     };
   }
 
-  @Get("me")
-  @Header("Cache-Control", "no-store")
-  async me(@Headers() headers: Record<string, string | string[] | undefined>) {
+  async me(headers: Record<string, string | string[] | undefined>) {
     const user = await this.currentUser(headers);
     return { ...user, roles: user.roles.length ? user.roles : ["READER"] };
   }
 
-  @Patch("me")
-  @Header("Cache-Control", "no-store")
   async updateMe(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Body() body: { name?: unknown } | undefined,
+    headers: Record<string, string | string[] | undefined>,
+    body: UpdateMeDto,
   ): Promise<{
     id: string;
     email: string;
     name: string | null;
     roles: string[];
   }> {
-    const requestHeaders = new globalThis.Headers();
-    for (const [key, value] of Object.entries(headers)) {
-      if (value !== undefined)
-        requestHeaders.set(
-          key,
-          Array.isArray(value) ? value.join(", ") : value,
-        );
-    }
-    const session = await auth.api.getSession({ headers: requestHeaders });
+    const session = await this.auth.getSession(headers);
     if (!session) {
       throw new UnauthorizedException("Inicia sesión para continuar.");
     }
@@ -141,22 +120,14 @@ export class IdentityController {
     };
   }
 
-  @Get("studio/access")
-  @Header("Cache-Control", "no-store")
-  async studioAccess(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-  ) {
+  async studioAccess(headers: Record<string, string | string[] | undefined>) {
     const user = await this.currentUser(headers);
     if (!user.roles.includes("PUBLISHER") && !user.roles.includes("ADMIN"))
       throw new ForbiddenException();
     return { allowed: true };
   }
 
-  @Get("admin/access")
-  @Header("Cache-Control", "no-store")
-  async adminAccess(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-  ) {
+  async adminAccess(headers: Record<string, string | string[] | undefined>) {
     const user = await this.currentUser(headers);
     if (!user.roles.includes("ADMIN")) throw new ForbiddenException();
     return { allowed: true };

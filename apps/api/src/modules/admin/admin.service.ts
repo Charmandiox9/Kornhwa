@@ -1,70 +1,27 @@
-import Redis from "ioredis";
-import { checkBucket } from "./studio-storage";
 import {
+  AdminAssignableRole,
+  RoleName,
+  AdminUserDto,
+  AdminWorkDto,
+  AdminAuditDto,
+  GrantRoleDto,
+  AssignWorkDto,
+} from "./admin.dto";
+import Redis from "ioredis";
+import { checkBucket } from "../../infrastructure/storage/object-storage";
+import {
+  Injectable,
   BadRequestException,
-  Body,
   ConflictException,
-  Controller,
-  Delete,
   ForbiddenException,
-  Get,
-  Header,
-  Headers,
   NotFoundException,
-  Param,
-  Post,
-  Query,
   UnauthorizedException,
 } from "@nestjs/common";
-import { auth } from "./auth";
-import { DatabaseService } from "./database.service";
-
-type AdminAssignableRole = "PUBLISHER" | "ADMIN";
-type RoleName = "READER" | AdminAssignableRole;
-
-export type AdminUserDto = {
-  id: string;
-  email: string;
-  name: string | null;
-  emailVerified: boolean;
-  createdAt: string;
-  roles: RoleName[];
-  assignedWorkIds: string[];
-};
-
-export type AdminWorkDto = {
-  id: string;
-  title: string;
-  type: string;
-  status: string;
-  downloadsEnabled: boolean;
-  assignedUserIds: string[];
-};
-
-export type AdminAuditDto = {
-  id: string;
-  action: string;
-  subjectType: string;
-  subjectId: string | null;
-  metadata: unknown;
-  createdAt: string;
-  actor: { id: string; email: string; name: string | null } | null;
-};
+import { AuthService } from "../auth/auth.service";
+import { DatabaseService } from "../../infrastructure/database/database.service";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const ASSIGNABLE_ROLES = new Set<AdminAssignableRole>(["PUBLISHER", "ADMIN"]);
-
-function toRequestHeaders(
-  headers: Record<string, string | string[] | undefined>,
-): globalThis.Headers {
-  const result = new globalThis.Headers();
-  for (const [key, value] of Object.entries(headers)) {
-    if (value !== undefined) {
-      result.set(key, Array.isArray(value) ? value.join(", ") : value);
-    }
-  }
-  return result;
-}
 
 function assertValidOrigin(
   headers: Record<string, string | string[] | undefined>,
@@ -101,17 +58,18 @@ function assertAssignableRole(value: unknown): AdminAssignableRole {
   return value as AdminAssignableRole;
 }
 
-@Controller("admin")
-export class AdminController {
-  constructor(private readonly db: DatabaseService) {}
+@Injectable()
+export class AdminService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly auth: AuthService,
+  ) {}
 
   private async requireAdmin(
     headers: Record<string, string | string[] | undefined>,
     mutation = false,
   ): Promise<string> {
-    const session = await auth.api.getSession({
-      headers: toRequestHeaders(headers),
-    });
+    const session = await this.auth.getSession(headers);
     if (!session) {
       throw new UnauthorizedException("Inicia sesión para continuar.");
     }
@@ -130,11 +88,7 @@ export class AdminController {
     return session.user.id;
   }
 
-  @Get("dependencies")
-  @Header("Cache-Control", "no-store")
-  async dependencies(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-  ) {
+  async dependencies(headers: Record<string, string | string[] | undefined>) {
     await this.requireAdmin(headers);
     const redis = new Redis({
       host: process.env.REDIS_HOST ?? "127.0.0.1",
@@ -162,10 +116,8 @@ export class AdminController {
     }
   }
 
-  @Get("users")
-  @Header("Cache-Control", "no-store")
   async listUsers(
-    @Headers() headers: Record<string, string | string[] | undefined>,
+    headers: Record<string, string | string[] | undefined>,
   ): Promise<AdminUserDto[]> {
     await this.requireAdmin(headers);
     const users = await this.db.user.findMany({
@@ -197,12 +149,10 @@ export class AdminController {
     }));
   }
 
-  @Post("users/:id/roles")
-  @Header("Cache-Control", "no-store")
   async grantRole(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Param("id") id: string,
-    @Body() body: { role?: unknown } | undefined,
+    headers: Record<string, string | string[] | undefined>,
+    id: string,
+    body: GrantRoleDto,
   ): Promise<{ userId: string; roles: RoleName[] }> {
     const adminId = await this.requireAdmin(headers, true);
     if (!idPattern.test(id)) {
@@ -246,12 +196,10 @@ export class AdminController {
     return { userId: id, roles };
   }
 
-  @Delete("users/:id/roles/:role")
-  @Header("Cache-Control", "no-store")
   async revokeRole(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Param("id") id: string,
-    @Param("role") roleParam: string,
+    headers: Record<string, string | string[] | undefined>,
+    id: string,
+    roleParam: string,
   ): Promise<{ userId: string; roles: RoleName[] }> {
     const adminId = await this.requireAdmin(headers, true);
     const role = assertAssignableRole(roleParam);
@@ -296,10 +244,8 @@ export class AdminController {
     return { userId: id, roles };
   }
 
-  @Get("works")
-  @Header("Cache-Control", "no-store")
   async listWorks(
-    @Headers() headers: Record<string, string | string[] | undefined>,
+    headers: Record<string, string | string[] | undefined>,
   ): Promise<AdminWorkDto[]> {
     await this.requireAdmin(headers);
     const works = await this.db.work.findMany({
@@ -326,12 +272,10 @@ export class AdminController {
     }));
   }
 
-  @Post("works/:workId/assignments")
-  @Header("Cache-Control", "no-store")
   async assignWork(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Param("workId") workId: string,
-    @Body() body: { userId?: unknown } | undefined,
+    headers: Record<string, string | string[] | undefined>,
+    workId: string,
+    body: AssignWorkDto,
   ) {
     const adminId = await this.requireAdmin(headers, true);
     if (!idPattern.test(workId)) {
@@ -387,12 +331,10 @@ export class AdminController {
     return { workId, assignedUserIds };
   }
 
-  @Delete("works/:workId/assignments/:userId")
-  @Header("Cache-Control", "no-store")
   async unassignWork(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Param("workId") workId: string,
-    @Param("userId") userId: string,
+    headers: Record<string, string | string[] | undefined>,
+    workId: string,
+    userId: string,
   ) {
     const adminId = await this.requireAdmin(headers, true);
     if (!idPattern.test(workId)) {
@@ -434,12 +376,10 @@ export class AdminController {
     return { workId, assignedUserIds };
   }
 
-  @Get("audit")
-  @Header("Cache-Control", "no-store")
   async listAudit(
-    @Headers() headers: Record<string, string | string[] | undefined>,
-    @Query("action") action?: string,
-    @Query("limit") limit?: string,
+    headers: Record<string, string | string[] | undefined>,
+    action?: string,
+    limit?: string,
   ): Promise<AdminAuditDto[]> {
     await this.requireAdmin(headers);
 

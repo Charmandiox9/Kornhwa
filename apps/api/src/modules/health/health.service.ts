@@ -1,19 +1,8 @@
-import {
-  Controller,
-  Get,
-  Header,
-  ServiceUnavailableException,
-} from "@nestjs/common";
-import { DatabaseService } from "./database.service";
-@Controller("health")
-export class HealthController {
+import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { DatabaseService } from "../../infrastructure/database/database.service";
+@Injectable()
+export class HealthService {
   constructor(private readonly database: DatabaseService) {}
-  @Get(["", "live"])
-  health() {
-    return { status: "ok" };
-  }
-  @Get("ready")
-  @Header("Cache-Control", "no-store")
   async ready() {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {

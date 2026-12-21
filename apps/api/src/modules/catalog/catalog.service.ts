@@ -1,14 +1,10 @@
 import {
+  Injectable,
   BadRequestException,
-  Controller,
-  Get,
-  Header,
   NotFoundException,
-  Param,
-  Query,
 } from "@nestjs/common";
 import type { Prisma } from "@kornhwa/database";
-import { DatabaseService } from "./database.service";
+import { DatabaseService } from "../../infrastructure/database/database.service";
 
 type WorkType = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
 type WorkStatus =
@@ -118,18 +114,16 @@ const toWorkSummary = ({
   };
 };
 
-@Controller("catalog")
-export class CatalogController {
+@Injectable()
+export class CatalogService {
   constructor(private readonly db: DatabaseService) {}
 
-  @Get()
-  @Header("Cache-Control", "no-store")
   async list(
-    @Query("q") q?: string,
-    @Query("type") type?: string,
-    @Query("genre") genre?: string,
-    @Query("status") status?: string,
-    @Query("demography") demography?: string,
+    q?: string,
+    type?: string,
+    genre?: string,
+    status?: string,
+    demography?: string,
   ) {
     const where: Prisma.WorkWhereInput = {
       ...visible,
@@ -190,8 +184,6 @@ export class CatalogController {
     });
   }
 
-  @Get("genres")
-  @Header("Cache-Control", "no-store")
   async genres() {
     const rows = await this.db.genre.findMany({
       where: {
@@ -210,9 +202,7 @@ export class CatalogController {
     return rows.map((g) => g.name).sort((a, b) => a.localeCompare(b, "es"));
   }
 
-  @Get("works/:id")
-  @Header("Cache-Control", "no-store")
-  async work(@Param("id") id: string) {
+  async work(id: string) {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Esta obra no está disponible.");
     }
@@ -227,9 +217,7 @@ export class CatalogController {
     return summary;
   }
 
-  @Get("chapters/:id")
-  @Header("Cache-Control", "no-store")
-  async chapter(@Param("id") id: string) {
+  async chapter(id: string) {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Este capítulo no está disponible.");
     }

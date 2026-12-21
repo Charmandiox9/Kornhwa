@@ -1,30 +1,23 @@
+import { UpsertCollectionDto, UpdateProgressDto } from "./library.dto";
 import {
+  Injectable,
   BadRequestException,
-  Body,
   ConflictException,
-  Controller,
-  Delete,
   ForbiddenException,
-  Get,
-  Header,
   NotFoundException,
-  Param,
-  Post,
-  Put,
-  Req,
   UnauthorizedException,
 } from "@nestjs/common";
 import { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
-import { auth } from "./auth";
-import { DatabaseService } from "./database.service";
+import { AuthService } from "../auth/auth.service";
+import { DatabaseService } from "../../infrastructure/database/database.service";
 
 type CollectionStatus =
   "FOLLOWING" | "PENDING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
 type WorkStatus =
   "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED" | "DRAFT" | "WITHDRAWN";
 
-type ReqWithHeaders = IncomingMessage & {
+export type ReqWithHeaders = IncomingMessage & {
   headers: Record<string, string | string[] | undefined>;
 };
 
@@ -73,24 +66,18 @@ const formatProgressWithWork = (row: ProgressRow) => ({
   ...formatProgress(row),
 });
 
-@Controller("library")
-export class LibraryController {
-  constructor(private readonly db: DatabaseService) {}
+@Injectable()
+export class LibraryService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly auth: AuthService,
+  ) {}
 
   private async requireUser(
     req: ReqWithHeaders,
     mutation = false,
   ): Promise<string> {
-    const requestHeaders = new globalThis.Headers();
-    for (const [key, value] of Object.entries(req.headers)) {
-      if (value !== undefined) {
-        requestHeaders.set(
-          key,
-          Array.isArray(value) ? value.join(", ") : value,
-        );
-      }
-    }
-    const session = await auth.api.getSession({ headers: requestHeaders });
+    const session = await this.auth.getSession(req.headers);
     if (!session) {
       throw new UnauthorizedException("Inicia sesión para continuar.");
     }
@@ -121,9 +108,7 @@ export class LibraryController {
     return session.user.id;
   }
 
-  @Get("collection")
-  @Header("Cache-Control", "no-store")
-  async listCollection(@Req() req: ReqWithHeaders) {
+  async listCollection(req: ReqWithHeaders) {
     const userId = await this.requireUser(req);
     const collections = await this.db.collection.findMany({
       where: { userId, work: visible },
@@ -240,9 +225,7 @@ export class LibraryController {
     });
   }
 
-  @Get("works/:workId")
-  @Header("Cache-Control", "no-store")
-  async workState(@Req() req: ReqWithHeaders, @Param("workId") workId: string) {
+  async workState(req: ReqWithHeaders, workId: string) {
     const userId = await this.requireUser(req);
     if (!idPattern.test(workId)) {
       return { collection: null, progress: null, readChapterIds: [] };
@@ -275,12 +258,10 @@ export class LibraryController {
     };
   }
 
-  @Put("collection/:workId")
-  @Header("Cache-Control", "no-store")
   async upsertCollection(
-    @Req() req: ReqWithHeaders,
-    @Param("workId") workId: string,
-    @Body() body: { status?: unknown },
+    req: ReqWithHeaders,
+    workId: string,
+    body: UpsertCollectionDto,
   ) {
     const userId = await this.requireUser(req, true);
     if (
@@ -316,12 +297,7 @@ export class LibraryController {
     };
   }
 
-  @Delete("collection/:workId")
-  @Header("Cache-Control", "no-store")
-  async removeCollection(
-    @Req() req: ReqWithHeaders,
-    @Param("workId") workId: string,
-  ) {
+  async removeCollection(req: ReqWithHeaders, workId: string) {
     const userId = await this.requireUser(req, true);
     if (idPattern.test(workId)) {
       await this.db.collection.deleteMany({
@@ -331,18 +307,11 @@ export class LibraryController {
     return { removed: true };
   }
 
-  @Put("progress/:workId")
-  @Header("Cache-Control", "no-store")
   async updateProgress(
-    @Req() req: ReqWithHeaders,
-    @Param("workId") workId: string,
-    @Body()
-    body: {
-      chapterId?: unknown;
-      pageId?: unknown;
-      position?: unknown;
-      version?: unknown;
-    },
+    req: ReqWithHeaders,
+    workId: string,
+
+    body: UpdateProgressDto,
   ) {
     const userId = await this.requireUser(req, true);
     if (
@@ -482,12 +451,7 @@ export class LibraryController {
     }
   }
 
-  @Post("read/:chapterId")
-  @Header("Cache-Control", "no-store")
-  async markRead(
-    @Req() req: ReqWithHeaders,
-    @Param("chapterId") chapterId: string,
-  ) {
+  async markRead(req: ReqWithHeaders, chapterId: string) {
     const userId = await this.requireUser(req, true);
     if (!idPattern.test(chapterId)) {
       throw new NotFoundException("Este capítulo no está disponible.");
@@ -521,12 +485,7 @@ export class LibraryController {
     return { chapterId, read: true };
   }
 
-  @Delete("read/:chapterId")
-  @Header("Cache-Control", "no-store")
-  async unmarkRead(
-    @Req() req: ReqWithHeaders,
-    @Param("chapterId") chapterId: string,
-  ) {
+  async unmarkRead(req: ReqWithHeaders, chapterId: string) {
     const userId = await this.requireUser(req, true);
     if (idPattern.test(chapterId)) {
       await this.db.readChapter.deleteMany({

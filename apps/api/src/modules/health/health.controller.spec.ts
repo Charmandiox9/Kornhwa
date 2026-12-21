@@ -1,4 +1,6 @@
-jest.mock("./database.service", () => ({ DatabaseService: class {} }));
+jest.mock("../../infrastructure/database/database.service", () => ({
+  DatabaseService: class {},
+}));
 import { HealthController } from "./health.controller";
 
 describe("HealthController", () => {

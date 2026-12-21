@@ -1,65 +1,43 @@
 import {
+  WORK_TYPES,
+  WORK_EDITABLE_STATUSES,
+  CreateWorkDto,
+  UpdateWorkDto,
+  CreateChapterDto,
+  ReorderDto,
+  PublishDto,
+} from "./studio.dto";
+import {
+  text,
+  optionalText,
+  parseReleaseYear,
+  parseGenres,
+  parseAliases,
+} from "./work.validation";
+import {
+  Injectable,
   BadRequestException,
   ConflictException,
-  Controller,
   ForbiddenException,
-  HttpCode,
-  Get,
-  Header,
   NotFoundException,
-  Param,
-  Patch,
-  Post,
-  Put,
-  Body,
-  Req,
   UnauthorizedException,
-  Query,
 } from "@nestjs/common";
 import type { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
-import { auth } from "./auth";
-import { DatabaseService } from "./database.service";
+import { AuthService } from "../auth/auth.service";
+import { DatabaseService } from "../../infrastructure/database/database.service";
+import { receiveFiles } from "./uploads";
+import { saveCover } from "../../infrastructure/storage/covers";
 import {
-  receiveFiles,
   openPage,
   discardFiles,
-  saveCover,
-} from "./studio-storage";
+} from "../../infrastructure/storage/object-storage";
 
-type ReqWithHeaders = IncomingMessage & {
+export type ReqWithHeaders = IncomingMessage & {
   headers: Record<string, string | string[] | undefined>;
 };
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
-const text = (v: unknown, max: number): v is string =>
-  typeof v === "string" && v.trim().length > 0 && v.length <= max;
-const optionalText = (v: unknown, max: number): string | null => {
-  if (v === undefined || v === null) return null;
-  if (typeof v !== "string" || v.length > max) {
-    throw new BadRequestException("Revisa los datos de la obra.");
-  }
-  const trimmed = v.trim();
-  return trimmed.length > 0 ? trimmed : null;
-};
-const normalizeAlias = (value: string): string =>
-  value
-    .trim()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
-
-const WORK_TYPES = ["MANGA", "MANHWA", "MANHUA", "COMIC"] as const;
-const WORK_EDITABLE_STATUSES = [
-  "ONGOING",
-  "COMPLETED",
-  "HIATUS",
-  "CANCELLED",
-  "DRAFT",
-] as const;
-
-type WorkTypeValue = (typeof WORK_TYPES)[number];
-type EditableWorkStatus = (typeof WORK_EDITABLE_STATUSES)[number];
-type StudioWorkDto = {
+export type StudioWorkDto = {
   id: string;
   title: string;
   synopsis: string;
@@ -75,7 +53,7 @@ type StudioWorkDto = {
   downloadsEnabled: boolean;
   aliases: string[];
   genres: string[];
-  chapters: ReturnType<StudioController["dto"]>[];
+  chapters: ReturnType<StudioService["dto"]>[];
 };
 
 const workInclude = {
@@ -95,52 +73,6 @@ const workInclude = {
 
 type StudioWorkRow = Prisma.WorkGetPayload<{ include: typeof workInclude }>;
 
-function parseReleaseYear(value: unknown): number | null {
-  if (value === undefined || value === null) return null;
-  if (
-    typeof value !== "number" ||
-    !Number.isInteger(value) ||
-    value < 1900 ||
-    value > 2100
-  ) {
-    throw new BadRequestException(
-      "El año de publicación debe ser un entero entre 1900 y 2100.",
-    );
-  }
-  return value;
-}
-
-function parseGenres(value: unknown): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > 30 ||
-    value.some((g: unknown) => !text(g, 60))
-  ) {
-    throw new BadRequestException("Revisa los datos de la obra.");
-  }
-  return [...new Set<string>(value.map((g: string) => g.trim()))].sort();
-}
-
-function parseAliases(value: unknown): Map<string, string> {
-  const aliasMap = new Map<string, string>();
-  if (value === undefined) return aliasMap;
-  if (
-    !Array.isArray(value) ||
-    value.length > 50 ||
-    value.some((a: unknown) => typeof a !== "string" || a.length > 200)
-  ) {
-    throw new BadRequestException("Revisa los nombres asociados.");
-  }
-  for (const raw of value) {
-    const trimmed = raw.trim();
-    const normalized = normalizeAlias(trimmed);
-    if (normalized && !aliasMap.has(normalized)) {
-      aliasMap.set(normalized, trimmed);
-    }
-  }
-  return aliasMap;
-}
-
 function matchesExpectedOrigin(
   origin: unknown,
   expected: string | undefined,
@@ -153,9 +85,12 @@ function matchesExpectedOrigin(
   }
 }
 
-@Controller("studio")
-export class StudioController {
-  constructor(private readonly db: DatabaseService) {}
+@Injectable()
+export class StudioService {
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly auth: AuthService,
+  ) {}
 
   private async authorizeWrite(
     tx: Prisma.TransactionClient,
@@ -186,10 +121,7 @@ export class StudioController {
   }
 
   private async user(req: ReqWithHeaders, mutation = false) {
-    const h = new globalThis.Headers();
-    for (const [k, v] of Object.entries(req.headers))
-      if (v !== undefined) h.set(k, Array.isArray(v) ? v.join(", ") : v);
-    const session = await auth.api.getSession({ headers: h });
+    const session = await this.auth.getSession(req.headers);
     if (!session)
       throw new UnauthorizedException("Inicia sesión para continuar.");
     if (mutation) {
@@ -332,9 +264,7 @@ export class StudioController {
     );
   }
 
-  @Get("works") @Header("Cache-Control", "private, no-store") async works(
-    @Req() req: ReqWithHeaders,
-  ): Promise<unknown> {
+  async works(req: ReqWithHeaders): Promise<unknown> {
     const u = await this.user(req);
     const rows = await this.db.work.findMany({
       where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
@@ -344,23 +274,10 @@ export class StudioController {
     const latest = await this.latestImportJobs(this.db, rows);
     return rows.map((w) => this.formatWork(w, latest));
   }
-  @Post("works") async createWork(
-    @Req() req: ReqWithHeaders,
-    @Body()
-    b: {
-      title: string;
-      synopsis: string;
-      author: string;
-      artist?: string | null;
-      demography?: string | null;
-      category?: string | null;
-      contentRating?: string | null;
-      releaseYear?: number | null;
-      type: WorkTypeValue;
-      genres: string[];
-      aliases?: string[];
-      downloadsEnabled: boolean;
-    },
+  async createWork(
+    req: ReqWithHeaders,
+
+    b: CreateWorkDto,
   ) {
     const u = await this.user(req, true);
     if (
@@ -438,26 +355,11 @@ export class StudioController {
     return { id: result.id };
   }
 
-  @Patch("works/:id")
   async updateWork(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-    @Body()
-    b: {
-      title?: string;
-      synopsis?: string;
-      author?: string | null;
-      artist?: string | null;
-      type?: WorkTypeValue;
-      demography?: string | null;
-      category?: string | null;
-      contentRating?: string | null;
-      releaseYear?: number | null;
-      status?: EditableWorkStatus;
-      downloadsEnabled?: boolean;
-      genres?: string[];
-      aliases?: string[];
-    },
+    req: ReqWithHeaders,
+    id: string,
+
+    b: UpdateWorkDto,
   ): Promise<StudioWorkDto> {
     const u = await this.user(req, true);
     if (!idPattern.test(id)) {
@@ -569,8 +471,7 @@ export class StudioController {
     });
   }
 
-  @Post("works/:id/cover")
-  async uploadCover(@Req() req: ReqWithHeaders, @Param("id") id: string) {
+  async uploadCover(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     if (!idPattern.test(id)) {
       throw new NotFoundException("No se encontró la obra.");
@@ -615,10 +516,7 @@ export class StudioController {
     return { id, coverUrl: `/api/media/covers/${id}` };
   }
 
-  @Get("chapters/:id") @Header("Cache-Control", "no-store") async getChapter(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async getChapter(req: ReqWithHeaders, id: string) {
     const u = await this.user(req);
     const c = await this.chapter(id, u.id, u.admin);
     const job = await this.db.job.findFirst({
@@ -631,10 +529,10 @@ export class StudioController {
     });
     return this.dto(c, job);
   }
-  @Post("works/:workId/chapters") async createChapter(
-    @Req() req: ReqWithHeaders,
-    @Param("workId") workId: string,
-    @Body() b: { number: string; title: string | null },
+  async createChapter(
+    req: ReqWithHeaders,
+    workId: string,
+    b: CreateChapterDto,
   ) {
     const u = await this.user(req, true);
     await this.assigned(workId, u.id, u.admin);
@@ -683,10 +581,7 @@ export class StudioController {
       throw e;
     }
   }
-  @Post("chapters/:id/revisions") async revision(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async revision(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     if (!["PUBLISHED", "WITHDRAWN"].includes(c.status))
@@ -722,10 +617,7 @@ export class StudioController {
     });
   }
 
-  @Post("chapters/:id/import") @HttpCode(202) async importFiles(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async importFiles(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     const r = c.revisions[0];
@@ -783,13 +675,8 @@ export class StudioController {
       throw e;
     }
   }
-  @Post("pages/:id/replace")
-  @HttpCode(202)
-  async replacePage(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-    @Query("version") version: string,
-  ) {
+
+  async replacePage(req: ReqWithHeaders, id: string, version: string) {
     const u = await this.user(req, true);
     const page = await this.db.page.findUnique({
       where: { id },
@@ -838,10 +725,7 @@ export class StudioController {
       throw error;
     }
   }
-  @Post("chapters/:id/retry") async retry(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async retry(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     const r = c.revisions[0];
@@ -886,10 +770,7 @@ export class StudioController {
       return { id: job.id };
     });
   }
-  @Get("pages/:id") @Header("Cache-Control", "private, no-store") async page(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async page(req: ReqWithHeaders, id: string) {
     const u = await this.user(req);
     if (!idPattern.test(id)) throw new NotFoundException();
     const p = await this.db.page.findUnique({
@@ -900,9 +781,8 @@ export class StudioController {
     await this.assigned(p.revision.chapter.workId, u.id, u.admin);
     return openPage(p.objectKey);
   }
-  @Get("pages/:id/thumb")
-  @Header("Cache-Control", "private, no-store")
-  async thumb(@Req() req: ReqWithHeaders, @Param("id") id: string) {
+
+  async thumb(req: ReqWithHeaders, id: string) {
     const u = await this.user(req);
     if (!idPattern.test(id)) throw new NotFoundException();
     const p = await this.db.page.findUnique({
@@ -913,11 +793,7 @@ export class StudioController {
     await this.assigned(p.revision.chapter.workId, u.id, u.admin);
     return openPage(`${p.objectKey}.thumb.webp`);
   }
-  @Put("chapters/:id/pages") async reorder(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-    @Body() b: { revisionId: string; version: number; pageIds: string[] },
-  ) {
+  async reorder(req: ReqWithHeaders, id: string, b: ReorderDto) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     const r = c.revisions[0];
@@ -970,11 +846,7 @@ export class StudioController {
       return { version: b.version + 1 };
     });
   }
-  @Post("chapters/:id/publish") async publish(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-    @Body() b: { revisionId: string; version: number; confirmed: boolean },
-  ) {
+  async publish(req: ReqWithHeaders, id: string, b: PublishDto) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     const r = c.revisions[0];
@@ -1041,10 +913,7 @@ export class StudioController {
       return { published: true };
     });
   }
-  @Post("chapters/:id/withdraw") async withdrawChapter(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async withdrawChapter(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     if (c.status !== "PUBLISHED")
@@ -1066,10 +935,7 @@ export class StudioController {
     });
     return { withdrawn: true };
   }
-  @Post("works/:id/withdraw") async withdrawWork(
-    @Req() req: ReqWithHeaders,
-    @Param("id") id: string,
-  ) {
+  async withdrawWork(req: ReqWithHeaders, id: string) {
     const u = await this.user(req, true);
     await this.assigned(id, u.id, u.admin);
     await this.db.$transaction(async (tx) => {

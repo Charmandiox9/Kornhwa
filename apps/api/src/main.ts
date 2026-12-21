@@ -1,34 +1,10 @@
-import { Module } from "@nestjs/common";
-import { HealthController } from "./health.controller";
 import { NestFactory } from "@nestjs/core";
-import { DatabaseService } from "./database.service";
-import { IdentityController } from "./identity.controller";
-import { authHandler } from "./auth";
-import { MediaController } from "./media.controller";
-import { StudioController } from "./studio.controller";
-import { CatalogController } from "./catalog.controller";
-import { LibraryController } from "./library.controller";
-import { DownloadsController } from "./downloads.controller";
-import { AdminController } from "./admin.controller";
+import { AppModule } from "./app.module";
+import { AuthService } from "./modules/auth/auth.service";
 import type { IncomingMessage, ServerResponse } from "node:http";
-
-@Module({
-  controllers: [
-    HealthController,
-    IdentityController,
-    MediaController,
-    StudioController,
-    CatalogController,
-    LibraryController,
-    DownloadsController,
-    AdminController,
-  ],
-  providers: [DatabaseService],
-})
-class AppModule {}
-
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
+  const authHandler = app.get(AuthService).handler;
   const expressApp = app.getHttpAdapter().getInstance() as {
     set: (setting: string, value: unknown) => unknown;
   };

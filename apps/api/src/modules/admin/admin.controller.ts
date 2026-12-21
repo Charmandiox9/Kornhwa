@@ -1,0 +1,99 @@
+import {
+  RoleName,
+  AdminUserDto,
+  AdminWorkDto,
+  AdminAuditDto,
+  GrantRoleDto,
+  AssignWorkDto,
+} from "./admin.dto";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Headers,
+  Param,
+  Post,
+  Query,
+} from "@nestjs/common";
+import { AdminService } from "./admin.service";
+
+@Controller("admin")
+export class AdminController {
+  constructor(private readonly service: AdminService) {}
+
+  @Get("dependencies")
+  @Header("Cache-Control", "no-store")
+  async dependencies(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.service.dependencies(headers);
+  }
+
+  @Get("users")
+  @Header("Cache-Control", "no-store")
+  async listUsers(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): Promise<AdminUserDto[]> {
+    return this.service.listUsers(headers);
+  }
+
+  @Post("users/:id/roles")
+  @Header("Cache-Control", "no-store")
+  async grantRole(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("id") id: string,
+    @Body() body: GrantRoleDto,
+  ): Promise<{ userId: string; roles: RoleName[] }> {
+    return this.service.grantRole(headers, id, body);
+  }
+
+  @Delete("users/:id/roles/:role")
+  @Header("Cache-Control", "no-store")
+  async revokeRole(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("id") id: string,
+    @Param("role") roleParam: string,
+  ): Promise<{ userId: string; roles: RoleName[] }> {
+    return this.service.revokeRole(headers, id, roleParam);
+  }
+
+  @Get("works")
+  @Header("Cache-Control", "no-store")
+  async listWorks(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): Promise<AdminWorkDto[]> {
+    return this.service.listWorks(headers);
+  }
+
+  @Post("works/:workId/assignments")
+  @Header("Cache-Control", "no-store")
+  async assignWork(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("workId") workId: string,
+    @Body() body: AssignWorkDto,
+  ) {
+    return this.service.assignWork(headers, workId, body);
+  }
+
+  @Delete("works/:workId/assignments/:userId")
+  @Header("Cache-Control", "no-store")
+  async unassignWork(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("workId") workId: string,
+    @Param("userId") userId: string,
+  ) {
+    return this.service.unassignWork(headers, workId, userId);
+  }
+
+  @Get("audit")
+  @Header("Cache-Control", "no-store")
+  async listAudit(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Query("action") action?: string,
+    @Query("limit") limit?: string,
+  ): Promise<AdminAuditDto[]> {
+    return this.service.listAudit(headers, action, limit);
+  }
+}

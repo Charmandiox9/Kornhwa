@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "nest start --watch",
     "test": "jest --runInBand",
-    "test:s3": "ts-node src/storage/s3.integration.ts"
+    "test:s3": "ts-node test/s3.integration.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.922.0",
