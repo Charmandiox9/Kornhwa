@@ -764,6 +764,53 @@ export default function Publisher({
     }
   }
 
+  useEffect(() => {
+    function handlePaste(event: ClipboardEvent) {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      const images: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext =
+              blob.type === "image/jpeg"
+                ? "jpg"
+                : blob.type === "image/webp"
+                  ? "webp"
+                  : "png";
+            const named =
+              blob.name && blob.name !== "image.png"
+                ? blob
+                : new File([blob], `pegado-${Date.now()}-${images.length + 1}.${ext}`, {
+                    type: blob.type,
+                  });
+            images.push(named);
+          }
+        }
+      }
+      if (!images.length) return;
+      if (form === "create-work" || form === "edit-work") {
+        event.preventDefault();
+        selectModalCover(images[0]);
+        setNotice("Portada pegada desde el portapapeles.");
+      } else if (chapter && !form && !confirm) {
+        event.preventDefault();
+        upload(images);
+        setNotice(
+          images.length === 1
+            ? "Imagen pegada desde el portapapeles."
+            : `${images.length} imágenes pegadas desde el portapapeles.`,
+        );
+      } else if (work && work.status !== "WITHDRAWN" && !form && !confirm) {
+        event.preventDefault();
+        void handleUpdateWorkCover(images[0]);
+      }
+    }
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  });
+
   function updateChapter(next: Chapter) {
     setWorks((all) =>
       all.map((w) =>
@@ -777,7 +824,7 @@ export default function Publisher({
     );
   }
 
-  function upload(files: FileList | null, replaceId?: string) {
+  function upload(files: FileList | File[] | null, replaceId?: string) {
     if (!files || !chapter) return;
     const selected = Array.from(files);
     if (!selected.length) return;
@@ -2306,7 +2353,7 @@ export default function Publisher({
                     <p>
                       {modalCoverDrag
                         ? "Suelta la imagen aquí."
-                        : "Arrastra una imagen JPG, PNG o WebP o elígela desde tu equipo."}
+                        : "Arrastra, pega (Ctrl+V) o elige una imagen JPG, PNG o WebP."}
                     </p>
                     <div className="pub-cover-drop-actions">
                       <button
