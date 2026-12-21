@@ -22,5 +22,6 @@ When the user types `/graphify`, use the installed graphify skill or instruction
 
 - TypeScript estricto, dependencias justificadas, migraciones versionadas y datos de prueba propios. Validar entradas, identidad, rol y pertenencia en el servidor.
 - En cada cambio ejecutar las comprobaciones aplicables de formato, tipos, pruebas y compilación. Añadir regresiones para defectos corregidos. Informar de cualquier comprobación que falte.
+- Ante cada cambio importante o funcionalidad agregada, crear el commit correspondiente en Git (mensajes claros y cambios agrupados por responsabilidad).
 - Verificar interfaces con teclado y a 360, 768 y 1440 px. Cubrir carga, vacío, fallo y recuperación. No introducir controles decorativos que parezcan funcionales.
 - Bloquear la entrega ante pérdida de datos, exposición de material privado, fallos de permisos o rotura del flujo principal. Documentar problemas menores con responsable y prioridad.

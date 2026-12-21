@@ -1,0 +1,291 @@
+services:
+  postgres:
+    image: postgres:17.10-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB es obligatorio}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER es obligatorio}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD es obligatorio}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.0-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
+    volumes:
+      - redis_data:/data
+    networks:
+      - internal
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.00
+    restart: unless-stopped
+    environment:
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatorio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatorio}
+    # Genera la configuración S3 en memoria/tmp a partir de secretos de entorno
+    # para no depender de credenciales de ejemplo montadas desde Git.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat <<EOF >/tmp/s3.json
+        {
+          "identities": [
+            {
+              "name": "kornhwa-prod",
+              "credentials": [
+                { "accessKey": "$${S3_ACCESS_KEY}", "secretKey": "$${S3_SECRET_KEY}" }
+              ],
+              "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+            }
+          ]
+        }
+        EOF
+        chmod 600 /tmp/s3.json
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+    volumes:
+      - seaweed_data:/data
+    networks:
+      - internal
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -q 'HTTP/1.1 403'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  seaweedfs-init:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: "no"
+    working_dir: /app/apps/api
+    depends_on:
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET es obligatorio}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatorio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatorio}
+    networks:
+      - internal
+    mem_limit: 128m
+    command:
+      - node
+      - -e
+      - |
+        const {
+          S3Client,
+          HeadBucketCommand,
+          CreateBucketCommand,
+        } = require("@aws-sdk/client-s3");
+        const bucket = process.env.S3_BUCKET;
+        const s3 = new S3Client({
+          region: process.env.S3_REGION || "us-east-1",
+          endpoint: process.env.S3_ENDPOINT,
+          forcePathStyle: true,
+          credentials: {
+            accessKeyId: process.env.S3_ACCESS_KEY,
+            secretAccessKey: process.env.S3_SECRET_KEY,
+          },
+        });
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        (async () => {
+          for (let i = 1; i <= 30; i++) {
+            try {
+              await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+              console.log("Bucket S3 verificado:", bucket);
+              return;
+            } catch (err) {
+              const code = err?.$$metadata?.httpStatusCode;
+              if (err?.name === "NotFound" || err?.name === "NoSuchBucket" || code === 404) {
+                await s3.send(new CreateBucketCommand({ Bucket: bucket }));
+                await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+                console.log("Bucket S3 privado creado:", bucket);
+                return;
+              }
+              if (i === 30) throw err;
+              await sleep(2000);
+            }
+          }
+        })().catch((err) => {
+          console.error("Error inicializando bucket S3:", err);
+          process.exit(1);
+        });
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      seaweedfs-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL es obligatorio}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET es obligatorio}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      REQUIRE_EMAIL_VERIFICATION: ${REQUIRE_EMAIL_VERIFICATION:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET es obligatorio}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatorio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatorio}
+    expose:
+      - "4000"
+    networks:
+      - internal
+    # Ajustar según concurrencia de descargas ZIP y memoria de la VM.
+    mem_limit: 1024m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+      seaweedfs-init:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:?S3_BUCKET es obligatorio}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatorio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatorio}
+    networks:
+      - internal
+    # Mínimo recomendado 1.5-2 GiB para PDFs multipágina con @napi-rs/canvas y sharp.
+    mem_limit: 2048m
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e 'const fs=require(\"node:fs\");process.exit(fs.readFileSync(\"/proc/1/cmdline\",\"utf8\").includes(\"main.js\")?0:1)'",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        API_ORIGIN: ${API_ORIGIN:-http://api:4000}
+        MEDIA_ORIGIN: ${MEDIA_ORIGIN:-}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      API_ORIGIN: ${API_ORIGIN:-http://api:4000}
+      MEDIA_ORIGIN: ${MEDIA_ORIGIN:-}
+    expose:
+      - "3000"
+    networks:
+      - internal
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  media:
+    profiles: ["media"]
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      MEDIA_API_HOST: ${MEDIA_API_HOST:-api:4000}
+      NGINX_ENVSUBST_FILTER: "^MEDIA_API_HOST$"
+    volumes:
+      - ./infra/nginx/media.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./apps/web/public/art:/srv/demo:ro
+      - media_cache:/var/cache/nginx
+    expose:
+      - "8080"
+    networks:
+      - internal
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 8
+
+volumes:
+  postgres_data:
+  redis_data:
+  seaweed_data:
+  media_cache:
+
+networks:
+  internal:
+    driver: bridge
