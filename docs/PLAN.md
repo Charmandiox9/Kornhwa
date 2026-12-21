@@ -14,6 +14,19 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 12   | Historial, listas, recomendaciones, tendencias y administración  | 8 y 9, integración con 10 y 11   |
 | 13   | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas                |
 
+## Auditoría de fase 11 (parcial · editor y pruebas integradas)
+
+- **11B · Editor de páginas.** `PageEditor.tsx` incorpora selección múltiple (`Seleccionar todas` / `Limpiar selección`), acciones en bloque (`Subir bloque`, `Bajar bloque`, `Eliminar seleccionadas` preservando al menos 1 página y con soporte de `Deshacer`) y conmutador de `Lista compacta` para pantallas estrechas.
+- **Pruebas integradas ejecutadas (local, servicios activos + migración `20261221050000_work_metadata` aplicada):**
+  - `pnpm test:web`: **5/5 OK** (9,4 s, incluye `360/768/1440 px`).
+  - `pnpm test:media`: **OK** (S3 privado, borrador, publicación, MISS, HIT y retirada).
+  - `pnpm test:phase5`: **OK** (descarga ZIP streaming con _Data Descriptor_ `0x0808`, perfil, admin y auditoría).
+  - `pnpm test:library`: **OK** (catálogo, filtros, progreso optimista `409`, reanudación multidispositivo).
+  - `pnpm test:studio`: **OK** (autorización, duplicado, orden por teclado, publicación, corrección, `stableId`, retirada y PDF).
+  - `pnpm test:auth`: **OK** (registro, verificación, permisos, recuperación y nueva contraseña).
+  - `node --env-file-if-exists=.env scripts/inventory-orphans.mjs`: **OK** (`exit 0`, modo `dry-run`).
+- **Pendiente de fase 11.** Importación masiva de múltiples capítulos (`11A`), publicación programada en UTC (`11C`), historial/restauración de versiones (`11D`) y vista previa con el lector de `10A`.
+
 ## Auditoría de fase 10 (parcial · código y compilación)
 
 - **10A–10D · Lector avanzado.** Se creó `apps/web/features/reader/useReaderPrefs.ts` con preferencias persistentes en `localStorage` (`kornhwa:reader-prefs:v1`). `PublishedReader` ahora soporta dirección occidental (`ltr`) y japonesa (`rtl`) con atajos de teclado acordes, ancho configurable (`600`/`720`/`900`/`1100`/`100%`), separación en modo continuo (`0`/`4`/`12`/`24 px`), fondos oscuro/gris/blanco suave, pantalla completa, doble página opcional en paginado, ocultación automática de controles por inactividad (siempre visibles al enfocar o abrir ajustes) y precarga de las 2 páginas vecinas.

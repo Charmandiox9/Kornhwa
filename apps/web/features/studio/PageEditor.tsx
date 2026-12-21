@@ -1,11 +1,16 @@
+import { useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  CheckSquare,
   Eye,
   FileUp,
+  LayoutGrid,
+  List,
   LoaderCircle,
   RotateCcw,
   Send,
+  Square,
   Trash2,
   Undo2,
   Upload,
@@ -45,7 +50,56 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     canPublish,
     chapterLiveStatus,
   } = model;
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [compactView, setCompactView] = useState(false);
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [model.chapter?.id, model.chapter?.revisionId]);
+
   if (!work || !chapter) return null;
+
+  const selectedSet = new Set(selectedIds);
+  const validSelectedCount = pages.filter((p) => selectedSet.has(p.id)).length;
+
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  function moveSelected(direction: -1 | 1) {
+    if (!validSelectedCount) return;
+    const next = [...pages];
+    let changed = false;
+    if (direction === -1) {
+      for (let i = 1; i < next.length; i += 1) {
+        if (selectedSet.has(next[i].id) && !selectedSet.has(next[i - 1].id)) {
+          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+          changed = true;
+        }
+      }
+    } else {
+      for (let i = next.length - 2; i >= 0; i -= 1) {
+        if (selectedSet.has(next[i].id) && !selectedSet.has(next[i + 1].id)) {
+          [next[i], next[i + 1]] = [next[i + 1], next[i]];
+          changed = true;
+        }
+      }
+    }
+    if (!changed) return;
+    setUndoPages(pages);
+    setDraftPages(next);
+  }
+
+  function removeSelected() {
+    if (!validSelectedCount) return;
+    const remaining = pages.filter((p) => !selectedSet.has(p.id));
+    if (remaining.length === 0) return;
+    setUndoPages(pages);
+    setDraftPages(remaining);
+    setSelectedIds([]);
+  }
   return (
     <>
       <div className="pub-title">
@@ -242,6 +296,74 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           )}
         </div>
       )}
+      {editable && !preview && pages.length > 1 && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/10 bg-[#171620] px-3 py-2 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="pub-secondary min-h-10"
+              onClick={() =>
+                setSelectedIds(
+                  validSelectedCount === pages.length
+                    ? []
+                    : pages.map((p) => p.id),
+                )
+              }
+            >
+              {validSelectedCount === pages.length ? (
+                <Square size={15} />
+              ) : (
+                <CheckSquare size={15} />
+              )}
+              {validSelectedCount === pages.length
+                ? "Limpiar selección"
+                : "Seleccionar todas"}
+            </button>
+            {validSelectedCount > 0 && (
+              <>
+                <span className="text-[#c5a6ff] font-semibold">
+                  {validSelectedCount} seleccionada
+                  {validSelectedCount === 1 ? "" : "s"}
+                </span>
+                <button
+                  type="button"
+                  className="pub-secondary min-h-10"
+                  onClick={() => moveSelected(-1)}
+                >
+                  <ArrowUp size={15} />
+                  Subir bloque
+                </button>
+                <button
+                  type="button"
+                  className="pub-secondary min-h-10"
+                  onClick={() => moveSelected(1)}
+                >
+                  <ArrowDown size={15} />
+                  Bajar bloque
+                </button>
+                <button
+                  type="button"
+                  className="pub-secondary danger min-h-10"
+                  disabled={validSelectedCount >= pages.length}
+                  onClick={removeSelected}
+                >
+                  <Trash2 size={15} />
+                  Eliminar seleccionadas
+                </button>
+              </>
+            )}
+          </div>
+          <button
+            type="button"
+            className="pub-secondary min-h-10"
+            aria-pressed={compactView}
+            onClick={() => setCompactView((prev) => !prev)}
+          >
+            {compactView ? <LayoutGrid size={15} /> : <List size={15} />}
+            {compactView ? "Cuadrícula" : "Lista compacta"}
+          </button>
+        </div>
+      )}
       {preview ? (
         <div className="pub-preview">
           {pages.map((p, i) => (
@@ -254,13 +376,13 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           ))}
         </div>
       ) : (
-        <div className="pub-grid">
+        <div className={`pub-grid${compactView ? " !grid-cols-1" : ""}`}>
           {pages.map((p, i) => (
             <article
               key={p.id + ":" + chapter.version}
               className={`${draggingPageIndex === i ? "is-dragging" : ""}${
                 dragOverPageIndex === i ? " is-drag-over" : ""
-              }`.trim()}
+              }${selectedSet.has(p.id) ? " ring-2 ring-accent" : ""}`.trim()}
               draggable={editable}
               onDragStart={(e) => {
                 drag.current = i;
@@ -318,6 +440,26 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 loading="lazy"
               />
               <span className="pub-page-number">{i + 1}</span>
+              {editable && pages.length > 1 && (
+                <button
+                  type="button"
+                  className="mb-1 flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border border-white/15 bg-[#1b1a23] px-2 text-[12px]"
+                  aria-pressed={selectedSet.has(p.id)}
+                  aria-label={
+                    selectedSet.has(p.id)
+                      ? `Quitar página ${i + 1} de la selección`
+                      : `Seleccionar página ${i + 1}`
+                  }
+                  onClick={() => toggleSelected(p.id)}
+                >
+                  {selectedSet.has(p.id) ? (
+                    <CheckSquare size={14} className="text-accent" />
+                  ) : (
+                    <Square size={14} />
+                  )}
+                  {selectedSet.has(p.id) ? "Seleccionada" : "Seleccionar"}
+                </button>
+              )}
               {p.warning && <p className="page-warning">{p.warning}</p>}
               {editable && (
                 <>
