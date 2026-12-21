@@ -14,6 +14,13 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 12   | Historial, listas, recomendaciones, tendencias y administración  | 8 y 9, integración con 10 y 11   |
 | 13   | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas                |
 
+## Auditoría de fase 12 (API base implementada)
+
+- **12A · Historial privado (API).** `GET /api/library/history` (cronológico, búsqueda, paginación `limit`/`offset`), `DELETE /api/library/history/:chapterId` y `DELETE /api/library/history` en `LibraryController`/`LibraryService`.
+- **12B · Estadísticas y tendencias públicas (API).** `GET /api/catalog/stats/trending?period=day|week|month` (lectores únicos deduplicados por cuenta y obra), `GET /api/catalog/stats/genres` y `GET /api/catalog/works/:id/stats` (seguidores `FOLLOWING`, lecturas agregadas y capítulos publicados), excluyendo obras en borrador/retiradas y sin exponer identidades.
+- **12C · Administración operativa (API).** `GET /api/admin/overview` (usuarios, obras, almacenamiento `Page._sum.bytes`, trabajos por estado, `oldestQueuedAt`, actividad 24h/7d), `GET /api/admin/jobs` y `POST /api/admin/jobs/:id/retry` con auditoría `JOB_RETRIED`.
+- **Pendiente de fase 12.** UI de historial/listas personalizadas, favoritos y valoraciones, y pestaña operativa en `#admin`.
+
 ## Auditoría de fase 11 (parcial · editor y pruebas integradas)
 
 - **11B · Editor de páginas.** `PageEditor.tsx` incorpora selección múltiple (`Seleccionar todas` / `Limpiar selección`), acciones en bloque (`Subir bloque`, `Bajar bloque`, `Eliminar seleccionadas` preservando al menos 1 página y con soporte de `Deshacer`) y conmutador de `Lista compacta` para pantallas estrechas.

@@ -116,6 +116,165 @@ export class AdminService {
     }
   }
 
+  async overview(headers: Record<string, string | string[] | undefined>) {
+    await this.requireAdmin(headers);
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+
+    const [
+      users,
+      works,
+      publishedWorks,
+      chapters,
+      publishedChapters,
+      pageAgg,
+      jobGroups,
+      oldestQueued,
+      reads24h,
+      reads7d,
+      audits24h,
+    ] = await Promise.all([
+      this.db.user.count(),
+      this.db.work.count(),
+      this.db.work.count({
+        where: { status: { notIn: ["DRAFT", "WITHDRAWN"] } },
+      }),
+      this.db.chapter.count(),
+      this.db.chapter.count({ where: { status: "PUBLISHED" } }),
+      this.db.page.aggregate({
+        _count: { _all: true },
+        _sum: { bytes: true },
+      }),
+      this.db.job.groupBy({
+        by: ["status"],
+        _count: { _all: true },
+      }),
+      this.db.job.findFirst({
+        where: { status: "QUEUED" },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true },
+      }),
+      this.db.readChapter.count({ where: { readAt: { gte: dayAgo } } }),
+      this.db.readChapter.count({ where: { readAt: { gte: weekAgo } } }),
+      this.db.auditEvent.count({ where: { createdAt: { gte: dayAgo } } }),
+    ]);
+
+    const jobs: Record<string, number> = {
+      QUEUED: 0,
+      RUNNING: 0,
+      SUCCEEDED: 0,
+      FAILED: 0,
+      CANCELLED: 0,
+    };
+    for (const group of jobGroups) {
+      jobs[String(group.status)] = group._count._all;
+    }
+
+    return {
+      counts: {
+        users,
+        works,
+        publishedWorks,
+        chapters,
+        publishedChapters,
+      },
+      storage: {
+        pageCount: pageAgg._count._all,
+        totalBytes: (pageAgg._sum.bytes ?? BigInt(0)).toString(),
+      },
+      jobs: {
+        ...jobs,
+        oldestQueuedAt: oldestQueued?.createdAt.toISOString() ?? null,
+      },
+      activity: {
+        reads24h,
+        reads7d,
+        audits24h,
+      },
+    };
+  }
+
+  async listJobs(
+    headers: Record<string, string | string[] | undefined>,
+    status?: string,
+    limitRaw?: string,
+  ) {
+    await this.requireAdmin(headers);
+    const limitParsed = Number.parseInt(limitRaw ?? "30", 10);
+    const limit = Number.isFinite(limitParsed)
+      ? Math.max(1, Math.min(100, limitParsed))
+      : 30;
+    const validStatuses = new Set([
+      "QUEUED",
+      "RUNNING",
+      "SUCCEEDED",
+      "FAILED",
+      "CANCELLED",
+    ]);
+    const where =
+      status && validStatuses.has(status)
+        ? {
+            status: status as
+              "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED",
+          }
+        : undefined;
+
+    const rows = await this.db.job.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit,
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        attempts: true,
+        errorCode: true,
+        workId: true,
+        chapterId: true,
+        revisionId: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    return rows.map((row) => ({
+      ...row,
+      type: String(row.type),
+      status: String(row.status),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+  }
+
+  async retryJob(
+    headers: Record<string, string | string[] | undefined>,
+    id: string,
+  ) {
+    const adminId = await this.requireAdmin(headers, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró el trabajo.");
+    }
+    return this.db.$transaction(async (tx) => {
+      const updated = await tx.job.updateMany({
+        where: { id, type: "IMPORT_PROCESSING", status: "FAILED" },
+        data: { status: "QUEUED", errorCode: null },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException(
+          "Solo se pueden reintentar trabajos fallidos de importación.",
+        );
+      }
+      await tx.auditEvent.create({
+        data: {
+          actorId: adminId,
+          action: "JOB_RETRIED",
+          subjectType: "JOB",
+          subjectId: id,
+        },
+      });
+      return { id, status: "QUEUED" };
+    });
+  }
+
   async listUsers(
     headers: Record<string, string | string[] | undefined>,
   ): Promise<AdminUserDto[]> {

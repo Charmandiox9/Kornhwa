@@ -221,6 +221,104 @@ export class LibraryService {
     });
   }
 
+  async listHistory(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const q = (url.searchParams.get("q") ?? "").trim();
+    const limitRaw = Number.parseInt(url.searchParams.get("limit") ?? "30", 10);
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(100, limitRaw))
+      : 30;
+    const offsetRaw = Number.parseInt(
+      url.searchParams.get("offset") ?? "0",
+      10,
+    );
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+
+    const where: Prisma.ReadChapterWhereInput = {
+      userId,
+      chapter: {
+        work: {
+          ...visible,
+          ...(q
+            ? { title: { contains: q, mode: "insensitive" as const } }
+            : {}),
+        },
+      },
+    };
+
+    const rows = await this.db.readChapter.findMany({
+      where,
+      orderBy: [{ readAt: "desc" }, { chapterId: "desc" }],
+      skip: offset,
+      take: limit + 1,
+      select: {
+        chapterId: true,
+        readAt: true,
+        chapter: {
+          select: {
+            id: true,
+            number: true,
+            title: true,
+            work: {
+              select: {
+                id: true,
+                slug: true,
+                title: true,
+                type: true,
+                coverObjectKey: true,
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    return {
+      items: page.map((row) => ({
+        chapterId: row.chapterId,
+        readAt: row.readAt.toISOString(),
+        chapter: {
+          id: row.chapter.id,
+          number: row.chapter.number.toString(),
+          title: row.chapter.title,
+        },
+        work: {
+          id: row.chapter.work.id,
+          slug: row.chapter.work.slug,
+          title: row.chapter.work.title,
+          type: String(row.chapter.work.type),
+          coverUrl: row.chapter.work.coverObjectKey
+            ? `/api/media/covers/${row.chapter.work.id}`
+            : null,
+        },
+      })),
+      nextOffset: hasMore ? offset + limit : null,
+      hasMore,
+    };
+  }
+
+  async removeHistoryEntry(req: IncomingMessage, chapterId: string) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(chapterId)) {
+      return { removed: false };
+    }
+    const deleted = await this.db.readChapter.deleteMany({
+      where: { userId, chapterId },
+    });
+    return { removed: deleted.count > 0 };
+  }
+
+  async clearHistory(req: IncomingMessage) {
+    const userId = await this.requireUser(req, true);
+    const deleted = await this.db.readChapter.deleteMany({
+      where: { userId },
+    });
+    return { removedCount: deleted.count };
+  }
+
   async batchWorkStates(req: IncomingMessage) {
     const userId = await this.requireUser(req);
     const url = new URL(req.url ?? "/", "http://localhost");

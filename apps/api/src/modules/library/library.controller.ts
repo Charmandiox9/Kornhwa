@@ -23,6 +23,27 @@ export class LibraryController {
     return this.service.listCollection(req);
   }
 
+  @Get("history")
+  @Header("Cache-Control", "no-store")
+  async listHistory(@Req() req: IncomingMessage) {
+    return this.service.listHistory(req);
+  }
+
+  @Delete("history/:chapterId")
+  @Header("Cache-Control", "no-store")
+  async removeHistoryEntry(
+    @Req() req: IncomingMessage,
+    @Param("chapterId") chapterId: string,
+  ) {
+    return this.service.removeHistoryEntry(req, chapterId);
+  }
+
+  @Delete("history")
+  @Header("Cache-Control", "no-store")
+  async clearHistory(@Req() req: IncomingMessage) {
+    return this.service.clearHistory(req);
+  }
+
   @Get("state")
   @Header("Cache-Control", "no-store")
   async batchWorkStates(@Req() req: IncomingMessage) {

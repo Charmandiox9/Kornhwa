@@ -31,6 +31,33 @@ export class AdminController {
     return this.service.dependencies(headers);
   }
 
+  @Get("overview")
+  @Header("Cache-Control", "no-store")
+  async overview(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.service.overview(headers);
+  }
+
+  @Get("jobs")
+  @Header("Cache-Control", "no-store")
+  async listJobs(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Query("status") status?: string,
+    @Query("limit") limit?: string,
+  ) {
+    return this.service.listJobs(headers, status, limit);
+  }
+
+  @Post("jobs/:id/retry")
+  @Header("Cache-Control", "no-store")
+  async retryJob(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("id") id: string,
+  ) {
+    return this.service.retryJob(headers, id);
+  }
+
   @Get("users")
   @Header("Cache-Control", "no-store")
   async listUsers(

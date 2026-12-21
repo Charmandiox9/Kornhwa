@@ -520,6 +520,113 @@ export class CatalogService {
     return rows.map((g) => g.name).sort((a, b) => a.localeCompare(b, "es"));
   }
 
+  async trending(period?: string, limitRaw?: string) {
+    const limit = parseLimit(limitRaw, 12, 50);
+    const days = period === "day" ? 1 : period === "month" ? 30 : 7;
+    const normalizedPeriod =
+      days === 1 ? "day" : days === 30 ? "month" : "week";
+    const since = new Date(Date.now() - days * 86_400_000);
+
+    const recentReads = await this.db.readChapter.findMany({
+      where: {
+        readAt: { gte: since },
+        chapter: {
+          ...published,
+          work: visible,
+        },
+      },
+      select: {
+        userId: true,
+        chapter: { select: { workId: true } },
+      },
+    });
+
+    const uniqueReadersByWork = new Map<string, Set<string>>();
+    for (const row of recentReads) {
+      const workId = row.chapter.workId;
+      let set = uniqueReadersByWork.get(workId);
+      if (!set) {
+        set = new Set();
+        uniqueReadersByWork.set(workId, set);
+      }
+      set.add(row.userId);
+    }
+
+    const ranked = Array.from(uniqueReadersByWork.entries())
+      .map(([workId, readers]) => ({ workId, readers: readers.size }))
+      .sort((a, b) => b.readers - a.readers)
+      .slice(0, limit);
+
+    if (ranked.length === 0) {
+      return { period: normalizedPeriod, items: [] };
+    }
+
+    const works = await this.db.work.findMany({
+      where: { id: { in: ranked.map((r) => r.workId) }, ...visible },
+      select: workCardSelect,
+    });
+    const byId = new Map(works.map((w) => [w.id, toWorkCard(w)]));
+
+    return {
+      period: normalizedPeriod,
+      items: ranked.flatMap(({ workId, readers }) => {
+        const card = byId.get(workId);
+        return card ? [{ ...card, readers }] : [];
+      }),
+    };
+  }
+
+  async popularGenres(limitRaw?: string) {
+    const limit = parseLimit(limitRaw, 12, 50);
+    const rows = await this.db.genre.findMany({
+      where: {
+        works: {
+          some: {
+            work: { ...visible, chapters: { some: published } },
+          },
+        },
+      },
+      select: {
+        name: true,
+        _count: {
+          select: {
+            works: {
+              where: {
+                work: { ...visible, chapters: { some: published } },
+              },
+            },
+          },
+        },
+      },
+    });
+    return rows
+      .map((g) => ({ name: g.name, workCount: g._count.works }))
+      .sort(
+        (a, b) =>
+          b.workCount - a.workCount || a.name.localeCompare(b.name, "es"),
+      )
+      .slice(0, limit);
+  }
+
+  async workStats(id: string) {
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    const workExists = await this.db.work.findFirst({
+      where: { id, ...visible, chapters: { some: published } },
+      select: { id: true },
+    });
+    if (!workExists) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    const [followers, readEvents, publishedChapters] = await Promise.all([
+      this.db.collection.count({ where: { workId: id, status: "FOLLOWING" } }),
+      this.db.readChapter.count({ where: { chapter: { workId: id } } }),
+      this.db.chapter.count({ where: { workId: id, ...published } }),
+    ]);
+    return { workId: id, followers, readEvents, publishedChapters };
+  }
+
   async work(id: string) {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Esta obra no está disponible.");

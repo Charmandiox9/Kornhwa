@@ -57,6 +57,27 @@ export class CatalogController {
     return this.service.genres();
   }
 
+  @Get("stats/trending")
+  @Header("Cache-Control", "no-store")
+  async trending(
+    @Query("period") period?: string,
+    @Query("limit") limit?: string,
+  ) {
+    return this.service.trending(period, limit);
+  }
+
+  @Get("stats/genres")
+  @Header("Cache-Control", "no-store")
+  async popularGenres(@Query("limit") limit?: string) {
+    return this.service.popularGenres(limit);
+  }
+
+  @Get("works/:id/stats")
+  @Header("Cache-Control", "no-store")
+  async workStats(@Param("id") id: string) {
+    return this.service.workStats(id);
+  }
+
   @Get("works/:id")
   @Header("Cache-Control", "no-store")
   async work(@Param("id") id: string) {
