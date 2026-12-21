@@ -43,6 +43,11 @@ function storage() {
     credentials: { accessKeyId: S3_ACCESS_KEY, secretAccessKey: S3_SECRET_KEY },
   }));
 }
+export async function checkBucket() {
+  await storage().send(new HeadBucketCommand({ Bucket }), {
+    abortSignal: AbortSignal.timeout(2000),
+  });
+}
 async function ensureBucket() {
   const s3 = storage();
   try {

@@ -1,3 +1,5 @@
+import Redis from "ioredis";
+import { checkBucket } from "./studio-storage";
 import {
   BadRequestException,
   Body,
@@ -126,6 +128,38 @@ export class AdminController {
       throw new ForbiddenException("Se requiere permiso de administrador.");
     }
     return session.user.id;
+  }
+
+  @Get("dependencies")
+  @Header("Cache-Control", "no-store")
+  async dependencies(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    await this.requireAdmin(headers);
+    const redis = new Redis({
+      host: process.env.REDIS_HOST ?? "127.0.0.1",
+      port: Number(process.env.REDIS_PORT ?? 6379),
+      password: process.env.REDIS_PASSWORD || undefined,
+      connectTimeout: 1500,
+      commandTimeout: 2000,
+      retryStrategy: () => null,
+      lazyConnect: true,
+    });
+    try {
+      const [queue, storage] = await Promise.allSettled([
+        redis.ping(),
+        checkBucket(),
+      ]);
+      return {
+        queue:
+          queue.status === "fulfilled" && queue.value === "PONG"
+            ? "ok"
+            : "degraded",
+        storage: storage.status === "fulfilled" ? "ok" : "degraded",
+      };
+    } finally {
+      redis.disconnect();
+    }
   }
 
   @Get("users")

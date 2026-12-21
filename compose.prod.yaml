@@ -139,6 +139,20 @@ services:
           process.exit(1);
         });
 
+  migrate:
+    image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
+    restart: "no"
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
+    networks:
+      - internal
+    mem_limit: 256m
+    command: ["pnpm", "--filter", "@kornhwa/database", "exec", "prisma", "migrate", "deploy"]
+
   api:
     image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
     restart: unless-stopped
@@ -151,8 +165,13 @@ services:
         condition: service_healthy
       seaweedfs-init:
         condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
     environment:
       PORT: 4000
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL es obligatorio}
@@ -176,7 +195,7 @@ services:
     # Ajustar según concurrencia de descargas ZIP y memoria de la VM.
     mem_limit: 1024m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4000/api/health"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:4000/api/health/ready"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -193,6 +212,8 @@ services:
       seaweedfs:
         condition: service_healthy
       seaweedfs-init:
+        condition: service_completed_successfully
+      migrate:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}

@@ -1,7 +1,10 @@
+jest.mock("./database.service", () => ({ DatabaseService: class {} }));
 import { HealthController } from "./health.controller";
 
 describe("HealthController", () => {
   it("reports the API as healthy", () => {
-    expect(new HealthController().health()).toEqual({ status: "ok" });
+    expect(new HealthController({} as never).health()).toEqual({
+      status: "ok",
+    });
   });
 });

@@ -143,6 +143,11 @@ try {
   const admin = await createAccount("admin", "ADMIN");
   const publisher = await createAccount("publisher", "PUBLISHER");
   const reader = await createAccount("reader");
+  await reader.req("admin/dependencies", "GET", null, 403);
+  assert.deepEqual(await admin.req("admin/dependencies"), {
+    queue: "ok",
+    storage: "ok",
+  });
 
   const samples = await Promise.all(
     [0, 1, 2].map((i) =>

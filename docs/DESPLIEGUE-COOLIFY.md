@@ -8,8 +8,8 @@
 
 Antes de usar `compose.prod.yaml` en producción, verificar estos puntos señalados en [`AUDITORIA-FASE6.md`](AUDITORIA-FASE6.md):
 
-1. **Soporte de `REDIS_PASSWORD` en el worker:** `compose.prod.yaml` arranca Redis con `--requirepass`, pero `apps/worker/src/main.ts` actualmente solo lee `REDIS_HOST` y `REDIS_PORT`. Debe añadirse `password: process.env.REDIS_PASSWORD || undefined` en la conexión BullMQ de `apps/worker/src/main.ts` antes de habilitar el entorno productivo.
-2. **`TRUST_PROXY` en la API:** `apps/api/src/main.ts` debe configurar `trust proxy` en la instancia Express cuando `TRUST_PROXY` esté definido para que Better Auth y los registros reciban esquema HTTPS e IP reales tras el proxy de Coolify.
+1. Comprobar que el worker y la API reciben la misma contraseña Redis que el servicio de cola.
+2. Verificar el valor de `TRUST_PROXY` y la dirección y esquema recibidos por la API detrás del proxy de Coolify.
 3. **Resiliencia puntual y descargas ZIP:** resolver el `try/catch` en `new URL(expected).origin` dentro de `apps/api/src/studio.controller.ts` y la mitigación de memoria en `apps/api/src/downloads.controller.ts` (streaming ZIP o límite estricto de concurrencia).
 
 ---
@@ -51,11 +51,16 @@ Configurar el dominio público con **HTTPS obligatorio (Let's Encrypt)** y redir
   - Ejemplo Traefik (labels/middleware en Coolify si se personaliza): aumentar `buffering.maxRequestBodyBytes` (≥ 167772160) y `serversTransport.forwardingTimeouts.responseHeaderTimeout` (≥ 120s). Si el proxy delante de Traefik es Nginx/Cloudflare, ajustar `client_max_body_size 160m;` y `proxy_read_timeout 120s;`. *(Nota: Cloudflare en plan gratuito limita cargas a 100 MB; si se usa Cloudflare proxy, desactivar proxy naranja en el subdominio de carga o ajustar el límite).*
 
 ### 2.4 Migraciones y arranque inicial
-Ejecutar las migraciones de Prisma **una sola vez por despliegue** antes de abrir tráfico:
-```bash
-docker compose -f compose.prod.yaml run --rm --no-deps api \
-  pnpm --filter @kornhwa/database exec prisma migrate deploy
-```
+Antes de actualizar, guardar una copia verificable de PostgreSQL y de los objetos, y registrar las etiquetas de las imágenes anteriores. Probar la actualización sobre una copia. Mantener las migraciones compatibles con la versión anterior durante la transición.
+
+Compose ejecuta el servicio temporal `migrate` con la misma imagen de la API y `prisma migrate deploy`. Tanto API como worker esperan su salida satisfactoria. Si se inicia la imagen fuera de Compose, ejecutar la migración explícitamente antes de iniciar ambos procesos. Evitar ejecuciones simultáneas o migraciones al reiniciar cada réplica.
+
+Si falla, detener la actualización y revisar `docker compose -f compose.prod.yaml logs migrate` y `prisma migrate status`. Corregir la causa y comprobar el estado antes de reintentar. Volver a las imágenes anteriores solo con esquema compatible. En otro caso ensayar la restauración coordinada en un entorno aislado y verificar los datos antes de devolver tráfico. Nunca usar reset en producción.
+
+- `/api/health` y `/api/health/live` verifican el proceso.
+- `/api/health/ready` comprueba PostgreSQL y las columnas de metadatos de obra con plazo de dos segundos. Compose espera esta señal.
+- `/api/admin/dependencies` requiere administración y comprueba acceso al bucket y respuesta PING de Redis. Si alguno se degrada, revisar almacenamiento o cola antes de recibir importaciones. Estos diagnósticos no detienen el catálogo ni certifican que el worker procese trabajos.
+
 El servicio one-shot `seaweedfs-init` esperará automáticamente a `seaweedfs` saludable y creará el bucket privado `${S3_BUCKET}` si aún no existe antes de arrancar `api` y `worker`.
 
 ---
@@ -129,6 +134,6 @@ Los siguientes pasos **no pueden automatizarse dentro de Git** y requieren ejecu
 1. Crear el proyecto/recurso Docker Compose en **Coolify**, asignar dominio y activar TLS/HTTPS + límites de proxy (`>= 160 MB`, `>= 120 s`).
 2. Generar e introducir todos los secretos reales en **Environment Variables** de Coolify y en `/etc/kornhwa/backup.env` en la VM.
 3. Configurar registros DNS (`A/AAAA`, `SPF`, `DKIM`, `DMARC`) y verificar el dominio remitente en el proveedor SMTP elegido.
-4. Ejecutar `prisma migrate deploy` antes de habilitar tráfico, registrar/verificar la cuenta fundadora y correr `scripts/bootstrap-admin.mjs`.
+4. Confirmar la salida correcta de `migrate` antes de habilitar tráfico, registrar/verificar la cuenta fundadora y correr `scripts/bootstrap-admin.mjs`.
 5. Configurar destino externo fuera de la VM para los archivos `.tar.gz.enc` (p. ej. bucket externo o servidor secundario), activar cron de `backup-prod.sh` y ejecutar al menos un ensayo completo con `restore-drill.sh`.
 6. Ejecutar la prueba de carga/memoria con un PDF de hasta 200 páginas en la VM para confirmar `mem_limit: 2048m` en `worker`.
