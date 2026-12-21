@@ -1,0 +1,310 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  READER
+  PUBLISHER
+  ADMIN
+}
+enum WorkType {
+  MANGA
+  MANHWA
+  MANHUA
+  COMIC
+}
+enum WorkStatus {
+  ONGOING
+  COMPLETED
+  HIATUS
+  CANCELLED
+  DRAFT
+  WITHDRAWN
+}
+enum CollectionStatus {
+  FOLLOWING
+  PENDING
+  COMPLETED
+  ON_HOLD
+  DROPPED
+}
+enum ChapterStatus {
+  DRAFT
+  PROCESSING
+  READY
+  PUBLISHED
+  WITHDRAWN
+  FAILED
+}
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+enum JobType {
+  IMPORT_PROCESSING
+  DOWNLOAD_BUILD
+}
+
+model User {
+  id             String    @id @default(cuid())
+  name           String?
+  email          String    @unique
+  emailVerified  Boolean   @default(false)
+  image          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  sessions       Session[]
+  accounts       Account[]
+  roles          UserRole[]
+  assignments    WorkAssignment[]
+  collections    Collection[]
+  progress       ReadingProgress[]
+  readChapters   ReadChapter[]
+  jobs           Job[]
+  auditEvents    AuditEvent[] @relation("AuditActor")
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  @@index([identifier])
+  @@map("verification")
+}
+
+model UserRole {
+  userId    String
+  role      Role
+  grantedAt DateTime @default(now())
+  grantedBy String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([userId, role])
+  @@index([role])
+}
+
+model Work {
+  id               String   @id @default(cuid())
+  slug             String   @unique
+  title            String
+  synopsis         String   @db.Text
+  author           String?
+  language         String   @default("es") @db.VarChar(10)
+  type             WorkType
+  status           WorkStatus @default(DRAFT)
+  coverObjectKey   String?
+  downloadsEnabled Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  assignments      WorkAssignment[]
+  aliases          WorkAlias[]
+  genres           WorkGenre[]
+  chapters         Chapter[]
+  collections      Collection[]
+  progress         ReadingProgress[]
+  @@index([status, updatedAt(sort: Desc)])
+  @@index([type, status])
+}
+
+model WorkAssignment {
+  workId     String
+  userId     String
+  assignedAt DateTime @default(now())
+  assignedBy String?
+  work       Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([workId, userId])
+  @@index([userId])
+}
+
+model WorkAlias {
+  id        String @id @default(cuid())
+  workId    String
+  value     String
+  normalized String
+  work      Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  @@unique([workId, normalized])
+  @@index([normalized])
+}
+
+model Genre {
+  id    String @id @default(cuid())
+  name  String @unique
+  works WorkGenre[]
+}
+
+model WorkGenre {
+  workId  String
+  genreId String
+  work    Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  genre   Genre @relation(fields: [genreId], references: [id], onDelete: Restrict)
+  @@id([workId, genreId])
+  @@index([genreId, workId])
+}
+
+model Chapter {
+  id             String @id @default(cuid())
+  workId         String
+  number         Decimal @db.Decimal(10, 3)
+  title          String?
+  editorialOrder Int
+  status         ChapterStatus @default(DRAFT)
+  publishedAt    DateTime?
+  currentRevisionId String? @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  work           Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  revisions      ChapterRevision[] @relation("ChapterRevisions")
+  currentRevision ChapterRevision? @relation("CurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
+  readBy         ReadChapter[]
+  @@unique([workId, number])
+  @@unique([workId, editorialOrder])
+  @@index([status, publishedAt(sort: Desc), id])
+  @@index([workId, editorialOrder])
+}
+
+model ChapterRevision {
+  version     Int @default(0)
+  status      ChapterStatus @default(DRAFT)
+  id          String @id @default(cuid())
+  chapterId   String
+  revision    Int
+  createdById String?
+  createdAt   DateTime @default(now())
+  pageCount   Int @default(0)
+  chapter     Chapter @relation("ChapterRevisions", fields: [chapterId], references: [id], onDelete: Cascade)
+  currentFor  Chapter? @relation("CurrentRevision")
+  pages       Page[]
+  @@unique([chapterId, revision])
+  @@index([chapterId, createdAt(sort: Desc)])
+}
+
+model Page {
+  warning    String?
+  id         String @id @default(cuid())
+  stableId   String @default(cuid())
+  revisionId String
+  position   Int
+  objectKey  String @unique
+  width      Int
+  height     Int
+  bytes      BigInt
+  mimeType   String @db.VarChar(100)
+  revision   ChapterRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  @@unique([revisionId, position])
+  @@unique([revisionId, stableId])
+}
+
+model Collection {
+  userId    String
+  workId    String
+  status    CollectionStatus @default(PENDING)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  work      Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  @@id([userId, workId])
+  @@index([userId, status, updatedAt(sort: Desc)])
+}
+
+model ReadingProgress {
+  userId       String
+  workId       String
+  chapterId    String?
+  pageId       String?
+  position     Decimal @default(0) @db.Decimal(6, 5)
+  version      Int @default(0)
+  updatedAt    DateTime @updatedAt
+  user         User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  work         Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  @@id([userId, workId])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model ReadChapter {
+  userId    String
+  chapterId String
+  readAt    DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  @@id([userId, chapterId])
+  @@index([chapterId])
+}
+
+model Job {
+  @@index([revisionId, createdAt(sort: Desc)])
+  id             String @id @default(cuid())
+  type           JobType
+  status         JobStatus @default(QUEUED)
+  idempotencyKey String @unique
+  ownerId        String
+  workId         String?
+  chapterId      String?
+  revisionId     String?
+  payload        Json @default("{}")
+  attempts       Int @default(0)
+  errorCode      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  @@index([status, createdAt])
+  @@index([ownerId, createdAt(sort: Desc)])
+}
+
+model AuditEvent {
+  id          String @id @default(cuid())
+  actorId     String?
+  actor       User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  action      String
+  subjectType String
+  subjectId   String?
+  metadata    Json @default("{}")
+  createdAt   DateTime @default(now())
+  @@index([createdAt(sort: Desc)])
+  @@index([subjectType, subjectId, createdAt(sort: Desc)])
+}
