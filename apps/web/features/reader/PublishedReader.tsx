@@ -5,7 +5,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Maximize,
+  Minimize,
   RotateCcw,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   LibraryUser,
@@ -16,6 +19,14 @@ import {
 import { ApiError, fetchJson } from "@/lib/http";
 import { useResource } from "@/hooks/useResource";
 import { Panel } from "@/features/reader/Panel";
+import {
+  READER_BG_CSS,
+  READER_WIDTH_CSS,
+  type ReaderBackground,
+  type ReaderGap,
+  type ReaderWidth,
+  useReaderPrefs,
+} from "@/features/reader/useReaderPrefs";
 
 export function PublishedReader({
   id,
@@ -41,6 +52,13 @@ export function PublishedReader({
   } | null>(null);
   const [progressError, setProgressError] = useState("");
   const [markingRead, setMarkingRead] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  const { prefs, updatePrefs } = useReaderPrefs();
+  const hideTimerRef = useRef<number | null>(null);
+  const readerRootRef = useRef<HTMLDivElement | null>(null);
 
   const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
   const singleRef = useRef(single);
@@ -433,9 +451,96 @@ export function PublishedReader({
     [result, user?.id, libraryReady, enqueueProgressSave],
   );
 
-  // Keyboard navigation: Escape -> work detail, ArrowLeft / ArrowRight in single-page mode
+  // Fullscreen capability and state tracking
+  useEffect(() => {
+    setCanFullscreen(
+      typeof document !== "undefined" && Boolean(document.fullscreenEnabled),
+    );
+    function onFsChange() {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    }
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (readerRootRef.current?.requestFullscreen) {
+        await readerRootRef.current.requestFullscreen();
+      }
+    } catch {
+      // Ignorar si el navegador bloquea pantalla completa.
+    }
+  }, []);
+
+  // Auto-hide top toolbar after inactivity (stays visible while settings open or focused)
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (settingsOpen) return;
+    hideTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, 3200);
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    if (settingsOpen) {
+      setControlsVisible(true);
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      return;
+    }
+    revealControls();
+    const onActivity = () => revealControls();
+    window.addEventListener("pointermove", onActivity, { passive: true });
+    window.addEventListener("touchstart", onActivity, { passive: true });
+    window.addEventListener("scroll", onActivity, { passive: true });
+    window.addEventListener("keydown", onActivity);
+    return () => {
+      window.removeEventListener("pointermove", onActivity);
+      window.removeEventListener("touchstart", onActivity);
+      window.removeEventListener("scroll", onActivity);
+      window.removeEventListener("keydown", onActivity);
+      if (hideTimerRef.current !== null) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+    };
+  }, [settingsOpen, revealControls]);
+
+  // Preload up to 2 neighbor pages in paginated mode
+  useEffect(() => {
+    if (!result || !single) return;
+    const step = prefs.doublePage ? 2 : 1;
+    const preloadIndices = [index + step, index + step + 1].filter(
+      (i) => i >= 0 && i < result.pages.length,
+    );
+    const images: HTMLImageElement[] = [];
+    for (const i of preloadIndices) {
+      const page = result.pages[i];
+      if (!page) continue;
+      const img = new Image();
+      img.src = "/media/pages/" + encodeURIComponent(page.id);
+      images.push(img);
+    }
+    return () => {
+      for (const img of images) {
+        img.src = "";
+      }
+    };
+  }, [result, single, index, prefs.doublePage]);
+
+  // Keyboard navigation: Escape -> close settings or work detail, ArrowLeft / ArrowRight respect reading direction
   useEffect(() => {
     if (!result) return;
+    const step = prefs.doublePage ? 2 : 1;
     function handleKeyDown(event: KeyboardEvent) {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
@@ -451,27 +556,44 @@ export function PublishedReader({
 
       if (event.key === "Escape") {
         event.preventDefault();
-        window.location.hash = "#serie/" + result!.work.id;
+        if (settingsOpen) {
+          setSettingsOpen(false);
+        } else {
+          window.location.hash = "#serie/" + result!.work.id;
+        }
         return;
       }
 
       if (!single) return;
-      if (event.key === "ArrowRight") {
-        if (index + 1 < result!.pages.length) {
+      const forward = prefs.direction === "rtl" ? "ArrowLeft" : "ArrowRight";
+      const backward = prefs.direction === "rtl" ? "ArrowRight" : "ArrowLeft";
+      if (event.key === forward) {
+        if (index + step < result!.pages.length) {
           event.preventDefault();
-          goToSinglePage(index + 1);
+          goToSinglePage(index + step);
+        } else if (index + 1 < result!.pages.length) {
+          event.preventDefault();
+          goToSinglePage(result!.pages.length - 1);
         }
-      } else if (event.key === "ArrowLeft") {
+      } else if (event.key === backward) {
         if (index > 0) {
           event.preventDefault();
-          goToSinglePage(index - 1);
+          goToSinglePage(Math.max(0, index - step));
         }
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [result, single, index, goToSinglePage]);
+  }, [
+    result,
+    single,
+    index,
+    goToSinglePage,
+    prefs.direction,
+    prefs.doublePage,
+    settingsOpen,
+  ]);
 
   if (loading) {
     return (
@@ -504,7 +626,12 @@ export function PublishedReader({
   }
 
   const link = "#serie/" + result.work.id;
+  const step = prefs.doublePage ? 2 : 1;
   const currentSinglePage = result.pages[index] ?? result.pages[0];
+  const pairedPage =
+    single && prefs.doublePage && index + 1 < result.pages.length
+      ? result.pages[index + 1]
+      : null;
 
   function toggleMode() {
     if (single) {
@@ -521,8 +648,19 @@ export function PublishedReader({
   }
 
   return (
-    <div className="reader">
-      <div className="lib-reader-tools">
+    <div
+      ref={readerRootRef}
+      className="reader"
+      style={
+        {
+          "--reader-bg": READER_BG_CSS[prefs.background],
+          "--reader-width": READER_WIDTH_CSS[prefs.width],
+        } as React.CSSProperties
+      }
+    >
+      <div
+        className={`lib-reader-tools${!controlsVisible && !settingsOpen ? " is-hidden" : ""}`}
+      >
         <div className="lib-reader-tools-left">
           <a href={link} aria-label="Volver a la obra">
             <ArrowLeft />
@@ -553,8 +691,109 @@ export function PublishedReader({
           <button type="button" onClick={toggleMode}>
             {single ? "Continuo" : "Por páginas"}
           </button>
+          <button
+            type="button"
+            aria-label="Ajustes de lectura"
+            aria-expanded={settingsOpen}
+            onClick={() => setSettingsOpen((prev) => !prev)}
+          >
+            <SlidersHorizontal size={15} />
+            Ajustes
+          </button>
+          {canFullscreen && (
+            <button
+              type="button"
+              aria-label={
+                isFullscreen
+                  ? "Salir de pantalla completa"
+                  : "Pantalla completa"
+              }
+              onClick={() => void toggleFullscreen()}
+            >
+              {isFullscreen ? <Minimize size={15} /> : <Maximize size={15} />}
+            </button>
+          )}
         </div>
       </div>
+
+      {settingsOpen && (
+        <div
+          className="mx-auto mt-3 w-[min(92%,720px)] rounded-[14px] border border-white/15 bg-[#171620] p-4 shadow-xl"
+          role="dialog"
+          aria-label="Ajustes de lectura"
+        >
+          <div className="grid grid-cols-2 gap-4 max-[641px]:grid-cols-1">
+            <label className="grid gap-1.5 text-[13px]">
+              <span className="text-[#b8b3c7]">Ancho</span>
+              <select
+                value={prefs.width}
+                onChange={(e) =>
+                  updatePrefs({ width: e.target.value as ReaderWidth })
+                }
+              >
+                <option value="600">Compacto (600 px)</option>
+                <option value="720">Estándar (720 px)</option>
+                <option value="900">Amplio (900 px)</option>
+                <option value="1100">Extra amplio (1100 px)</option>
+                <option value="full">Ancho completo</option>
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-[13px]">
+              <span className="text-[#b8b3c7]">Fondo</span>
+              <select
+                value={prefs.background}
+                onChange={(e) =>
+                  updatePrefs({
+                    background: e.target.value as ReaderBackground,
+                  })
+                }
+              >
+                <option value="dark">Negro</option>
+                <option value="gray">Gris oscuro</option>
+                <option value="light">Blanco suave</option>
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-[13px]">
+              <span className="text-[#b8b3c7]">Dirección (paginado)</span>
+              <select
+                value={prefs.direction}
+                onChange={(e) =>
+                  updatePrefs({
+                    direction: e.target.value === "rtl" ? "rtl" : "ltr",
+                  })
+                }
+              >
+                <option value="ltr">Occidental (izq. → der.)</option>
+                <option value="rtl">Japonesa (der. → izq.)</option>
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-[13px]">
+              <span className="text-[#b8b3c7]">Separación (continuo)</span>
+              <select
+                value={String(prefs.gap)}
+                onChange={(e) =>
+                  updatePrefs({ gap: Number(e.target.value) as ReaderGap })
+                }
+              >
+                <option value="0">Sin espacio (0 px)</option>
+                <option value="4">Ajustada (4 px)</option>
+                <option value="12">Media (12 px)</option>
+                <option value="24">Amplia (24 px)</option>
+              </select>
+            </label>
+          </div>
+          {single && (
+            <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+              <input
+                type="checkbox"
+                checked={prefs.doublePage}
+                onChange={(e) => updatePrefs({ doublePage: e.target.checked })}
+              />
+              Mostrar doble página en pantallas anchas
+            </label>
+          )}
+        </div>
+      )}
 
       {(resumeNotice || conflictState || progressError) && (
         <div className="lib-reader-banner-wrap">
@@ -620,16 +859,30 @@ export function PublishedReader({
 
       {single ? (
         currentSinglePage && (
-          <div className="lib-reader-pages">
+          <div
+            className={`lib-reader-pages${
+              prefs.doublePage && pairedPage
+                ? ` is-double${prefs.direction === "rtl" ? " is-rtl" : ""}`
+                : ""
+            }`}
+            onClick={revealControls}
+          >
             <Panel
               page={currentSinglePage}
               index={index}
               key={currentSinglePage.id}
             />
+            {pairedPage && (
+              <Panel page={pairedPage} index={index + 1} key={pairedPage.id} />
+            )}
           </div>
         )
       ) : (
-        <div className="lib-reader-pages">
+        <div
+          className="lib-reader-pages"
+          style={{ gap: `${prefs.gap}px` }}
+          onClick={revealControls}
+        >
           {result.pages.map((page, i) => (
             <div
               key={page.id}
@@ -649,21 +902,28 @@ export function PublishedReader({
         <div className="lib-reader-pager flex items-center justify-center gap-3.5 flex-wrap p-4">
           <button
             type="button"
-            className="secondary"
+            className="secondary min-h-11"
             disabled={!index}
-            onClick={() => goToSinglePage(index - 1)}
+            onClick={() => goToSinglePage(Math.max(0, index - step))}
           >
             <ChevronLeft size={16} />
             Anterior
           </button>
           <span className="lib-reader-counter text-[14px] text-[#d3cfdf] min-w-17 text-center">
-            {index + 1} / {result.pages.length}
+            {pairedPage ? `${index + 1}–${index + 2}` : index + 1} /{" "}
+            {result.pages.length}
           </span>
           <button
             type="button"
-            className="secondary"
-            disabled={index + 1 >= result.pages.length}
-            onClick={() => goToSinglePage(index + 1)}
+            className="secondary min-h-11"
+            disabled={
+              index + step >= result.pages.length &&
+              !pairedPage &&
+              index + 1 >= result.pages.length
+            }
+            onClick={() =>
+              goToSinglePage(Math.min(result.pages.length - 1, index + step))
+            }
           >
             Siguiente
             <ChevronRight size={16} />

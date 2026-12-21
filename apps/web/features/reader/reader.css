@@ -1,14 +1,32 @@
 .reader {
-  @apply min-h-screen bg-[#09090b];
+  @apply min-h-screen;
+  background: var(--reader-bg, #09090b);
 }
 .reader img {
-  @apply block mx-auto w-[min(100%,720px)];
-} /* Reader */
+  @apply block mx-auto;
+  width: var(--reader-width, min(100%, 720px));
+}
+.lib-reader-pages.is-double {
+  @apply mx-auto grid grid-cols-2 items-start justify-center;
+  max-width: min(100%, 1440px);
+}
+.lib-reader-pages.is-double img {
+  @apply w-full;
+}
+.lib-reader-pages.is-double.is-rtl {
+  direction: rtl;
+}
 .lib-reader-tools {
-  @apply sticky top-0 z-6 flex items-center justify-between gap-y-2.5 gap-x-3.5 text-[14px];
+  @apply sticky top-0 z-6 flex items-center justify-between gap-y-2.5 gap-x-3.5 text-[14px] transition-opacity duration-200 motion-reduce:transition-none;
   background: #141419f5;
   border-bottom: 1px solid var(--line);
   padding: 10px 4%;
+}
+.lib-reader-tools.is-hidden {
+  @apply pointer-events-none opacity-0;
+}
+.lib-reader-tools.is-hidden:focus-within {
+  @apply pointer-events-auto opacity-100;
 }
 
 .lib-reader-tools-left,

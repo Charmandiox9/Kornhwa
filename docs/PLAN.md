@@ -4,15 +4,21 @@
 
 El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. La fase 7 está verificada en local. La fase 8 tiene sus cambios principales implementados y probados con pruebas unitarias y compilación; falta validar con carga sintética e integraciones vivas antes de cerrarla.
 
-| Fase | Resultado | Dependencias |
-| --- | --- | --- |
-| 7 | Catálogo fiable, migraciones y pruebas de regresión | Base actual |
-| 8 | Consultas paginadas, trabajos recuperables y descargas acotadas | 7 |
-| 9 | Rutas reales, tarjetas, ficha e inicio editorial | 8A para datos, diseño desde 7 |
-| 10 | Lector y reanudación entre dispositivos | 9A y contrato de capítulos de 8A |
-| 11 | Estudio por lotes, programación y versiones | 8B y 9A, vista previa con 10A |
-| 12 | Historial, listas, recomendaciones, tendencias y administración | 8 y 9, integración con 10 y 11 |
-| 13 | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas |
+| Fase | Resultado                                                        | Dependencias                     |
+| ---- | ---------------------------------------------------------------- | -------------------------------- |
+| 7    | Catálogo fiable, migraciones y pruebas de regresión              | Base actual                      |
+| 8    | Consultas paginadas, trabajos recuperables y descargas acotadas  | 7                                |
+| 9    | Rutas reales, tarjetas, ficha e inicio editorial                 | 8A para datos, diseño desde 7    |
+| 10   | Lector y reanudación entre dispositivos                          | 9A y contrato de capítulos de 8A |
+| 11   | Estudio por lotes, programación y versiones                      | 8B y 9A, vista previa con 10A    |
+| 12   | Historial, listas, recomendaciones, tendencias y administración  | 8 y 9, integración con 10 y 11   |
+| 13   | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas                |
+
+## Auditoría de fase 10 (parcial · código y compilación)
+
+- **10A–10D · Lector avanzado.** Se creó `apps/web/features/reader/useReaderPrefs.ts` con preferencias persistentes en `localStorage` (`kornhwa:reader-prefs:v1`). `PublishedReader` ahora soporta dirección occidental (`ltr`) y japonesa (`rtl`) con atajos de teclado acordes, ancho configurable (`600`/`720`/`900`/`1100`/`100%`), separación en modo continuo (`0`/`4`/`12`/`24 px`), fondos oscuro/gris/blanco suave, pantalla completa, doble página opcional en paginado, ocultación automática de controles por inactividad (siempre visibles al enfocar o abrir ajustes) y precarga de las 2 páginas vecinas.
+- **Documentación.** Se actualizaron las casillas de `docs/FASES-7-13.md` para fases 8, 9 y 10 indicando con transparencia las verificaciones integradas que siguen pendientes.
+- **Pendiente de cierre.** Probar con Playwright a 360/768/1440 px, rotación, dos sesiones concurrentes con conflicto `409` y navegación por teclado en ambos sentidos.
 
 ## Auditoría de fase 9 (parcial · código y compilación)
 
@@ -27,11 +33,11 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 
 - **8A · Catálogo y biblioteca.** Se añadieron `GET /api/catalog/summary`, `GET /api/catalog/latest`, `GET /api/catalog/works/:id/chapters` (paginación por cursor con desempate por `id`, límites validados, tarjetas ligeras con `chapterCount` y `latestChapter` sin listar todos los capítulos) y `GET /api/library/state?workIds=...` (consulta por lote en 3 queries). Se conservó `GET /api/catalog` para compatibilidad con el frontend actual.
 - **8B · Importaciones.** En `apps/worker/src/main.ts`, `reconcile()` ahora recorre lotes por cursor `(createdAt, id)` para no bloquear trabajos posteriores tras >100 entradas antiguas. Se añadió control de reserva con renovación periódica (`JOB_LEASE_MS`) usando `attempts` como token CAS, clasificación entre errores terminales y transitorios y reintentos con espera exponencial acotada (`JOB_MAX_ATTEMPTS`, `JOB_RETRY_BASE_MS`, `JOB_RETRY_MAX_MS`). El `jobId` de reintento (`${id}-r${attempt}`) coincide con el de reconciliación para evitar duplicados.
-- **8C · ZIP.** `DownloadsService` y `zip.ts` transmiten cada página por fragmentos desde S3 sin cargar el archivo completo en memoria, usando *Data Descriptor* ZIP (`0x0808`), `crc32` incremental y control de contrapresión (`drain`). Se añadieron límites de concurrencia global y por usuario (`DOWNLOAD_MAX_CONCURRENT_GLOBAL`, `DOWNLOAD_MAX_CONCURRENT_PER_USER`) con respuesta `429` y liberación garantizada al cancelar o finalizar.
+- **8C · ZIP.** `DownloadsService` y `zip.ts` transmiten cada página por fragmentos desde S3 sin cargar el archivo completo en memoria, usando _Data Descriptor_ ZIP (`0x0808`), `crc32` incremental y control de contrapresión (`drain`). Se añadieron límites de concurrencia global y por usuario (`DOWNLOAD_MAX_CONCURRENT_GLOBAL`, `DOWNLOAD_MAX_CONCURRENT_PER_USER`) con respuesta `429` y liberación garantizada al cancelar o finalizar.
 - **8D · Objetos huérfanos.** Se añadió `scripts/inventory-orphans.mjs` en modo **solo lectura** (`dry-run`) con periodo de gracia (`ORPHAN_GRACE_HOURS=24`), contrastando S3 contra `Work.coverObjectKey`, `Page.objectKey`, `${objectKey}.thumb.webp` y archivos de trabajos `QUEUED`/`RUNNING`. Queda pendiente evaluar miniaturas adaptativas adicionales.
 - **8E · Caché.** Se pospone añadir una instancia Redis dedicada a caché hasta medir latencia p95 y planes `EXPLAIN` sobre un catálogo sintético real.
 - **Resultados locales.** `pnpm typecheck` (5/5), `pnpm build` (4/4), `@kornhwa/worker:test` (5/5) y `@kornhwa/api:test` (5 suites, 8/8 pruebas) en verde. Formato verificado con Prettier.
-- **Pendiente de cierre.** Ejecutar pruebas integradas con PostgreSQL/Redis/SeaweedFS activos (`EXPLAIN`, ensayo con >100 trabajos inválidos + reinicio de Redis/worker, extracción de ZIP concurrentes con *Data Descriptor* y cancelación, e informe real de `inventory-orphans.mjs`).
+- **Pendiente de cierre.** Ejecutar pruebas integradas con PostgreSQL/Redis/SeaweedFS activos (`EXPLAIN`, ensayo con >100 trabajos inválidos + reinicio de Redis/worker, extracción de ZIP concurrentes con _Data Descriptor_ y cancelación, e informe real de `inventory-orphans.mjs`).
 
 ## Auditoría de fase 7
 
@@ -86,28 +92,28 @@ Las verificaciones de las fases 1 a 6 corresponden a sus respectivas versiones. 
 
 ## Decisiones que condicionan el primer lanzamiento
 
-| Tema | Propuesta inicial | Consecuencia |
-|---|---|---|
-| Público | Lectura abierta y cuenta para sincronizar, guardar y descargar | Facilita explorar antes del registro |
-| Publicación | Solo publicadores y administradores | Hace falta provisionar el primer administrador y asignar obras |
-| Contenido | Ediciones en español con permiso de publicación, descarga opcional por obra | Los publicadores deben poder registrar ambos permisos por separado |
-| Diseño | Oscuro, violeta, móvil primero | Validar bocetos de inicio, ficha, lector y estudio antes de extender el sistema visual |
-| Identidad | Correo y contraseña | Probar verificación y recuperación sin Google. Elegir configuración SMTP antes del lanzamiento |
-| Infraestructura | VM autohospedada mediante Coolify y Docker Compose | Validar [SeaweedFS, Redis y restauración](INFRAESTRUCTURA.md) con la capacidad real del servidor |
+| Tema            | Propuesta inicial                                                           | Consecuencia                                                                                     |
+| --------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Público         | Lectura abierta y cuenta para sincronizar, guardar y descargar              | Facilita explorar antes del registro                                                             |
+| Publicación     | Solo publicadores y administradores                                         | Hace falta provisionar el primer administrador y asignar obras                                   |
+| Contenido       | Ediciones en español con permiso de publicación, descarga opcional por obra | Los publicadores deben poder registrar ambos permisos por separado                               |
+| Diseño          | Oscuro, violeta, móvil primero                                              | Validar bocetos de inicio, ficha, lector y estudio antes de extender el sistema visual           |
+| Identidad       | Correo y contraseña                                                         | Probar verificación y recuperación sin Google. Elegir configuración SMTP antes del lanzamiento   |
+| Infraestructura | VM autohospedada mediante Coolify y Docker Compose                          | Validar [SeaweedFS, Redis y restauración](INFRAESTRUCTURA.md) con la capacidad real del servidor |
 
 ## Secuencia y responsables
 
 El orquestador mantiene el contrato de datos, integra y audita. Distribuir el trabajo entre subagentes gpt-6-luna en bloques independientes. Cada entrega incluye una demostración reproducible y pruebas. No iniciar una integración sobre contratos pendientes.
 
-| Fase | Responsables y dependencias | Criterio de salida |
-|---|---|---|
-| 0 · Definición | Orquestador, producto y arquitectura | Revisar las decisiones de la tabla con el responsable del proyecto |
-| 1 · Diseño y viabilidad | UX prepara prototipos móvil y escritorio. Datos diseña el esquema Prisma. Infraestructura ensaya SeaweedFS vía S3 desde NestJS. Procesamiento prueba archivos representativos | Recorrer los cuatro bocetos interactivos y medir memoria, tiempo y tamaño al convertir PDF y lotes de imágenes |
-| 2 · Base | Plataforma configura proyecto y CI. Identidad implementa cuentas. Datos crea migraciones y permisos según fase 1 | Arranque reproducible desde un clon limpio con Compose y migraciones de Prisma, registro, recuperación, sesión y denegación comprobada de roles no autorizados |
-| 3 · Publicación | Estudio, trabajador y catálogo comparten el contrato de revisión de fase 2 | Publicar una obra con PDF y otro capítulo con imágenes reordenadas. Verificar orden, reintento, permisos y retirada |
-| 4 · Descubrimiento y lectura | Catálogo, lector y colección trabajan sobre publicaciones de fase 3 | Encontrar una obra, seguirla, leer en ambos modos, retomar en otro dispositivo y cambiar su estado |
-| 5 · Descargas y gestión | Procesamiento, perfil y administración | Descargar ZIP autorizado, denegar otro, editar perfil, revocar permisos y verificar registros |
-| 6 · Validación previa al lanzamiento | QA independiente y orquestador | Pruebas integradas, accesibilidad, recuperación, costes, revisión de contenido y autorización de despliegue documentados |
+| Fase                                 | Responsables y dependencias                                                                                                                                                   | Criterio de salida                                                                                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 · Definición                       | Orquestador, producto y arquitectura                                                                                                                                          | Revisar las decisiones de la tabla con el responsable del proyecto                                                                                             |
+| 1 · Diseño y viabilidad              | UX prepara prototipos móvil y escritorio. Datos diseña el esquema Prisma. Infraestructura ensaya SeaweedFS vía S3 desde NestJS. Procesamiento prueba archivos representativos | Recorrer los cuatro bocetos interactivos y medir memoria, tiempo y tamaño al convertir PDF y lotes de imágenes                                                 |
+| 2 · Base                             | Plataforma configura proyecto y CI. Identidad implementa cuentas. Datos crea migraciones y permisos según fase 1                                                              | Arranque reproducible desde un clon limpio con Compose y migraciones de Prisma, registro, recuperación, sesión y denegación comprobada de roles no autorizados |
+| 3 · Publicación                      | Estudio, trabajador y catálogo comparten el contrato de revisión de fase 2                                                                                                    | Publicar una obra con PDF y otro capítulo con imágenes reordenadas. Verificar orden, reintento, permisos y retirada                                            |
+| 4 · Descubrimiento y lectura         | Catálogo, lector y colección trabajan sobre publicaciones de fase 3                                                                                                           | Encontrar una obra, seguirla, leer en ambos modos, retomar en otro dispositivo y cambiar su estado                                                             |
+| 5 · Descargas y gestión              | Procesamiento, perfil y administración                                                                                                                                        | Descargar ZIP autorizado, denegar otro, editar perfil, revocar permisos y verificar registros                                                                  |
+| 6 · Validación previa al lanzamiento | QA independiente y orquestador                                                                                                                                                | Pruebas integradas, accesibilidad, recuperación, costes, revisión de contenido y autorización de despliegue documentados                                       |
 
 ## Pruebas de aceptación prioritarias
 
@@ -123,15 +129,15 @@ El orquestador mantiene el contrato de datos, integra y audita. Distribuir el tr
 
 ## Registro de revisión inicial
 
-| Fuente | Hallazgo | Resolución propuesta |
-|---|---|---|
-| Luna · producto | La colección y la lectura pueden desincronizarse o pisarse entre dispositivos | Datos separados, versiones y elección explícita en conflictos |
-| Luna · arquitectura | Una importación parcial o duplicada podría quedar pública | Revisiones privadas, reintentos idempotentes y publicación transaccional |
-| Luna · arquitectura | Los ZIP repetidos elevan coste y la URL puede sobrevivir a una retirada | Reutilización temporal por revisión, autorización por solicitud y enlaces breves |
-| Luna · VM | Un fallo de disco afecta a todos los servicios | Respaldar datos y metadatos fuera de la VM y ensayar restauración |
-| Luna · permisos | Un trabajo puede sobrevivir a la revocación del rol | Validar alcance al ejecutar y reservar la publicación para una acción explícita autorizada |
-| Orquestador | Exigir sesión para toda lectura contradice la exploración pública | Permitir lectura de derivados publicados y limitar originales, borradores y descargas |
-| Orquestador | El borrador previo usa Express y SQLite. El lector importa una hoja de estilos ausente | Mantener los borradores fuera de la base aprobada. Revisar qué reutilizar al iniciar fase 1 |
+| Fuente              | Hallazgo                                                                               | Resolución propuesta                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Luna · producto     | La colección y la lectura pueden desincronizarse o pisarse entre dispositivos          | Datos separados, versiones y elección explícita en conflictos                               |
+| Luna · arquitectura | Una importación parcial o duplicada podría quedar pública                              | Revisiones privadas, reintentos idempotentes y publicación transaccional                    |
+| Luna · arquitectura | Los ZIP repetidos elevan coste y la URL puede sobrevivir a una retirada                | Reutilización temporal por revisión, autorización por solicitud y enlaces breves            |
+| Luna · VM           | Un fallo de disco afecta a todos los servicios                                         | Respaldar datos y metadatos fuera de la VM y ensayar restauración                           |
+| Luna · permisos     | Un trabajo puede sobrevivir a la revocación del rol                                    | Validar alcance al ejecutar y reservar la publicación para una acción explícita autorizada  |
+| Orquestador         | Exigir sesión para toda lectura contradice la exploración pública                      | Permitir lectura de derivados publicados y limitar originales, borradores y descargas       |
+| Orquestador         | El borrador previo usa Express y SQLite. El lector importa una hoja de estilos ausente | Mantener los borradores fuera de la base aprobada. Revisar qué reutilizar al iniciar fase 1 |
 
 Esta tabla describe la revisión documental inicial. Cada auditoría futura registrará fase, responsable, versión, escenarios, evidencia, severidad, corrección y resultado de la repetición.
 
