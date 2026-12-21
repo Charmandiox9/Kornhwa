@@ -8,6 +8,7 @@ import {
   Header,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Put,
   Body,
@@ -46,6 +47,99 @@ const normalizeAlias = (value: string): string =>
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
+
+const WORK_TYPES = ["MANGA", "MANHWA", "MANHUA", "COMIC"] as const;
+const WORK_EDITABLE_STATUSES = [
+  "ONGOING",
+  "COMPLETED",
+  "HIATUS",
+  "CANCELLED",
+  "DRAFT",
+] as const;
+
+type WorkTypeValue = (typeof WORK_TYPES)[number];
+type EditableWorkStatus = (typeof WORK_EDITABLE_STATUSES)[number];
+type StudioWorkDto = {
+  id: string;
+  title: string;
+  synopsis: string;
+  author: string | null;
+  artist: string | null;
+  demography: string | null;
+  category: string | null;
+  contentRating: string | null;
+  releaseYear: number | null;
+  coverUrl: string | null;
+  type: string;
+  status: string;
+  downloadsEnabled: boolean;
+  aliases: string[];
+  genres: string[];
+  chapters: ReturnType<StudioController["dto"]>[];
+};
+
+const workInclude = {
+  aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
+  genres: { include: { genre: true } },
+  chapters: {
+    orderBy: { editorialOrder: "asc" as const },
+    include: {
+      revisions: {
+        orderBy: { revision: "desc" as const },
+        take: 1,
+        include: { pages: { orderBy: { position: "asc" as const } } },
+      },
+    },
+  },
+} satisfies Prisma.WorkInclude;
+
+type StudioWorkRow = Prisma.WorkGetPayload<{ include: typeof workInclude }>;
+
+function parseReleaseYear(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < 1900 ||
+    value > 2100
+  ) {
+    throw new BadRequestException(
+      "El año de publicación debe ser un entero entre 1900 y 2100.",
+    );
+  }
+  return value;
+}
+
+function parseGenres(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 30 ||
+    value.some((g: unknown) => !text(g, 60))
+  ) {
+    throw new BadRequestException("Revisa los datos de la obra.");
+  }
+  return [...new Set<string>(value.map((g: string) => g.trim()))];
+}
+
+function parseAliases(value: unknown): Map<string, string> {
+  const aliasMap = new Map<string, string>();
+  if (value === undefined) return aliasMap;
+  if (
+    !Array.isArray(value) ||
+    value.length > 50 ||
+    value.some((a: unknown) => typeof a !== "string" || a.length > 200)
+  ) {
+    throw new BadRequestException("Revisa los nombres asociados.");
+  }
+  for (const raw of value) {
+    const trimmed = raw.trim();
+    const normalized = normalizeAlias(trimmed);
+    if (normalized && !aliasMap.has(normalized)) {
+      aliasMap.set(normalized, trimmed);
+    }
+  }
+  return aliasMap;
+}
 
 function matchesExpectedOrigin(
   origin: unknown,
@@ -183,41 +277,14 @@ export class StudioController {
     };
   }
 
-  @Get("works") @Header("Cache-Control", "private, no-store") async works(
-    @Req() req: ReqWithHeaders,
-  ): Promise<unknown> {
-    const u = await this.user(req);
-    const rows = await this.db.work.findMany({
-      where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
-      include: {
-        aliases: { orderBy: { value: "asc" }, select: { value: true } },
-        genres: { include: { genre: true } },
-        chapters: {
-          orderBy: { editorialOrder: "asc" },
-          include: {
-            revisions: {
-              orderBy: { revision: "desc" },
-              take: 1,
-              include: { pages: { orderBy: { position: "asc" } } },
-            },
-          },
-        },
-      },
-      orderBy: { updatedAt: "desc" },
-    });
-    const revisionIds = rows.flatMap((w) =>
-      w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
-    );
-    const jobs = await this.db.job.findMany({
-      where: { type: "IMPORT_PROCESSING", revisionId: { in: revisionIds } },
-      orderBy: { createdAt: "desc" },
-      distinct: ["revisionId"],
-      select: { id: true, revisionId: true, status: true, errorCode: true },
-    });
-    const latest = new Map(
-      jobs.map(({ revisionId, ...job }) => [revisionId, job]),
-    );
-    return rows.map((w) => ({
+  private formatWork(
+    w: StudioWorkRow,
+    latest: Map<
+      string,
+      { id: string; status: string; errorCode: string | null }
+    >,
+  ): StudioWorkDto {
+    return {
       id: w.id,
       title: w.title,
       synopsis: w.synopsis,
@@ -228,15 +295,54 @@ export class StudioController {
       contentRating: w.contentRating,
       releaseYear: w.releaseYear,
       coverUrl: w.coverObjectKey ? `/api/media/covers/${w.id}` : null,
-      type: w.type,
-      status: w.status,
+      type: String(w.type),
+      status: String(w.status),
       downloadsEnabled: w.downloadsEnabled,
       aliases: w.aliases.map((a) => a.value),
       genres: w.genres.map((g) => g.genre.name),
       chapters: w.chapters.map((c) =>
         this.dto(c, latest.get(c.revisions[0]?.id) ?? null),
       ),
-    }));
+    };
+  }
+
+  private async latestImportJobs(
+    db: Prisma.TransactionClient | DatabaseService,
+    rows: StudioWorkRow[],
+  ) {
+    const revisionIds = rows.flatMap((w) =>
+      w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
+    );
+    if (!revisionIds.length) {
+      return new Map<
+        string,
+        { id: string; status: string; errorCode: string | null }
+      >();
+    }
+    const jobs = await db.job.findMany({
+      where: { type: "IMPORT_PROCESSING", revisionId: { in: revisionIds } },
+      orderBy: { createdAt: "desc" },
+      distinct: ["revisionId"],
+      select: { id: true, revisionId: true, status: true, errorCode: true },
+    });
+    return new Map(
+      jobs
+        .filter((j): j is typeof j & { revisionId: string } => !!j.revisionId)
+        .map(({ revisionId, ...job }) => [revisionId, job]),
+    );
+  }
+
+  @Get("works") @Header("Cache-Control", "private, no-store") async works(
+    @Req() req: ReqWithHeaders,
+  ): Promise<unknown> {
+    const u = await this.user(req);
+    const rows = await this.db.work.findMany({
+      where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
+      include: workInclude,
+      orderBy: { updatedAt: "desc" },
+    });
+    const latest = await this.latestImportJobs(this.db, rows);
+    return rows.map((w) => this.formatWork(w, latest));
   }
   @Post("works") async createWork(
     @Req() req: ReqWithHeaders,
@@ -250,7 +356,7 @@ export class StudioController {
       category?: string | null;
       contentRating?: string | null;
       releaseYear?: number | null;
-      type: "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
+      type: WorkTypeValue;
       genres: string[];
       aliases?: string[];
       downloadsEnabled: boolean;
@@ -262,48 +368,17 @@ export class StudioController {
       typeof b.synopsis !== "string" ||
       b.synopsis.length > 10000 ||
       !text(b.author, 200) ||
-      !["MANGA", "MANHWA", "MANHUA", "COMIC"].includes(b.type) ||
-      !Array.isArray(b.genres) ||
-      b.genres.length > 30 ||
-      b.genres.some((g: unknown) => !text(g, 60)) ||
+      !WORK_TYPES.includes(b.type) ||
       typeof b.downloadsEnabled !== "boolean"
     )
       throw new BadRequestException("Revisa los datos de la obra.");
+    const genres = parseGenres(b.genres);
     const artist = optionalText(b.artist, 200);
     const demography = optionalText(b.demography, 60);
     const category = optionalText(b.category, 60);
     const contentRating = optionalText(b.contentRating, 60);
-    let releaseYear: number | null = null;
-    if (b.releaseYear !== undefined && b.releaseYear !== null) {
-      if (
-        typeof b.releaseYear !== "number" ||
-        !Number.isInteger(b.releaseYear) ||
-        b.releaseYear < 1900 ||
-        b.releaseYear > 2100
-      ) {
-        throw new BadRequestException(
-          "El año de publicación debe ser un entero entre 1900 y 2100.",
-        );
-      }
-      releaseYear = b.releaseYear;
-    }
-    const aliasMap = new Map<string, string>();
-    if (b.aliases !== undefined) {
-      if (
-        !Array.isArray(b.aliases) ||
-        b.aliases.length > 50 ||
-        b.aliases.some((a: unknown) => typeof a !== "string" || a.length > 200)
-      ) {
-        throw new BadRequestException("Revisa los nombres asociados.");
-      }
-      for (const raw of b.aliases) {
-        const trimmed = raw.trim();
-        const normalized = normalizeAlias(trimmed);
-        if (normalized && !aliasMap.has(normalized)) {
-          aliasMap.set(normalized, trimmed);
-        }
-      }
-    }
+    const releaseYear = parseReleaseYear(b.releaseYear);
+    const aliasMap = parseAliases(b.aliases);
     const slug = `${b.title
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
@@ -340,9 +415,7 @@ export class StudioController {
             : {}),
         },
       });
-      for (const raw of [
-        ...new Set<string>(b.genres.map((g: string) => g.trim())),
-      ]) {
+      for (const raw of genres) {
         const genre = await tx.genre.upsert({
           where: { name: raw },
           create: { name: raw },
@@ -363,6 +436,137 @@ export class StudioController {
       return w;
     });
     return { id: result.id };
+  }
+
+  @Patch("works/:id")
+  async updateWork(
+    @Req() req: ReqWithHeaders,
+    @Param("id") id: string,
+    @Body()
+    b: {
+      title?: string;
+      synopsis?: string;
+      author?: string | null;
+      artist?: string | null;
+      type?: WorkTypeValue;
+      demography?: string | null;
+      category?: string | null;
+      contentRating?: string | null;
+      releaseYear?: number | null;
+      status?: EditableWorkStatus;
+      downloadsEnabled?: boolean;
+      genres?: string[];
+      aliases?: string[];
+    },
+  ): Promise<StudioWorkDto> {
+    const u = await this.user(req, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    await this.assigned(id, u.id, u.admin);
+    if (!b || typeof b !== "object" || Array.isArray(b)) {
+      throw new BadRequestException("Revisa los datos de la obra.");
+    }
+
+    const data: Prisma.WorkUpdateInput = {};
+    if (b.title !== undefined) {
+      if (!text(b.title, 200)) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.title = b.title.trim();
+    }
+    if (b.synopsis !== undefined) {
+      if (typeof b.synopsis !== "string" || b.synopsis.length > 10000) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.synopsis = b.synopsis;
+    }
+    if (b.author !== undefined) {
+      data.author = optionalText(b.author, 200);
+    }
+    if (b.artist !== undefined) {
+      data.artist = optionalText(b.artist, 200);
+    }
+    if (b.demography !== undefined) {
+      data.demography = optionalText(b.demography, 60);
+    }
+    if (b.category !== undefined) {
+      data.category = optionalText(b.category, 60);
+    }
+    if (b.contentRating !== undefined) {
+      data.contentRating = optionalText(b.contentRating, 60);
+    }
+    if (b.type !== undefined) {
+      if (typeof b.type !== "string" || !WORK_TYPES.includes(b.type)) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.type = b.type;
+    }
+    if (b.status !== undefined) {
+      if (
+        typeof b.status !== "string" ||
+        !WORK_EDITABLE_STATUSES.includes(b.status)
+      ) {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.status = b.status;
+    }
+    if (b.releaseYear !== undefined) {
+      data.releaseYear = parseReleaseYear(b.releaseYear);
+    }
+    if (b.downloadsEnabled !== undefined) {
+      if (typeof b.downloadsEnabled !== "boolean") {
+        throw new BadRequestException("Revisa los datos de la obra.");
+      }
+      data.downloadsEnabled = b.downloadsEnabled;
+    }
+    const genres = b.genres !== undefined ? parseGenres(b.genres) : undefined;
+    const aliasMap =
+      b.aliases !== undefined ? parseAliases(b.aliases) : undefined;
+
+    return this.db.$transaction(async (tx) => {
+      await this.authorizeWrite(tx, id, u.id);
+      if (genres !== undefined) {
+        await tx.workGenre.deleteMany({ where: { workId: id } });
+        for (const raw of genres) {
+          const genre = await tx.genre.upsert({
+            where: { name: raw },
+            create: { name: raw },
+            update: {},
+          });
+          await tx.workGenre.create({
+            data: { workId: id, genreId: genre.id },
+          });
+        }
+      }
+      if (aliasMap !== undefined) {
+        await tx.workAlias.deleteMany({ where: { workId: id } });
+        if (aliasMap.size) {
+          await tx.workAlias.createMany({
+            data: [...aliasMap.entries()].map(([normalized, value]) => ({
+              workId: id,
+              value,
+              normalized,
+            })),
+          });
+        }
+      }
+      const updated = await tx.work.update({
+        where: { id },
+        data: { ...data, updatedAt: new Date() },
+        include: workInclude,
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_UPDATED",
+          subjectType: "WORK",
+          subjectId: id,
+        },
+      });
+      const latest = await this.latestImportJobs(tx, [updated]);
+      return this.formatWork(updated, latest);
+    });
   }
 
   @Post("works/:id/cover")
