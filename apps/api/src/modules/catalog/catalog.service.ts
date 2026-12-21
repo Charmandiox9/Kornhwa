@@ -35,6 +35,7 @@ const chapterFields = {
   number: true,
   publishedAt: true,
   editorialOrder: true,
+  coverObjectKey: true,
 };
 const workSummarySelect = {
   id: true,
@@ -50,6 +51,7 @@ const workSummarySelect = {
   status: true,
   coverObjectKey: true,
   downloadsEnabled: true,
+  featured: true,
   aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
   genres: { select: { genre: { select: { name: true } } } },
   chapters: {
@@ -110,6 +112,7 @@ const toWorkSummary = ({
       number: c.number.toString(),
       publishedAt: c.publishedAt ? c.publishedAt.toISOString() : null,
       editorialOrder: c.editorialOrder,
+      coverUrl: c.coverObjectKey ? `/api/media/chapters/${c.id}/cover` : null,
     })),
   };
 };
@@ -129,6 +132,7 @@ const workCardSelect = {
   status: true,
   coverObjectKey: true,
   downloadsEnabled: true,
+  featured: true,
   updatedAt: true,
   aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
   genres: { select: { genre: { select: { name: true } } } },
@@ -421,6 +425,9 @@ export class CatalogService {
             ? chapter.publishedAt.toISOString()
             : null,
           editorialOrder: chapter.editorialOrder,
+          coverUrl: chapter.coverObjectKey
+            ? `/api/media/chapters/${chapter.id}/cover`
+            : null,
           work: {
             id: work.id,
             slug: work.slug,
@@ -496,6 +503,7 @@ export class CatalogService {
         number: c.number.toString(),
         publishedAt: c.publishedAt ? c.publishedAt.toISOString() : null,
         editorialOrder: c.editorialOrder,
+        coverUrl: c.coverObjectKey ? `/api/media/chapters/${c.id}/cover` : null,
       })),
       nextCursor,
       hasMore,
@@ -650,7 +658,9 @@ export class CatalogService {
       where: { id, ...published, work: visible },
       select: {
         ...chapterFields,
-        work: { select: { id: true, title: true, type: true } },
+        work: {
+          select: { id: true, title: true, type: true, coverObjectKey: true },
+        },
         currentRevision: {
           select: {
             chapterId: true,
@@ -693,17 +703,23 @@ export class CatalogService {
         ? liveSiblings[index + 1].id
         : null;
 
-    const { currentRevision, ...info } = chapter;
+    const { currentRevision, coverObjectKey, ...info } = chapter;
     return {
       ...info,
       number: chapter.number.toString(),
       publishedAt: chapter.publishedAt
         ? chapter.publishedAt.toISOString()
         : null,
+      coverUrl: coverObjectKey
+        ? `/api/media/chapters/${chapter.id}/cover`
+        : null,
       work: {
         id: chapter.work.id,
         title: chapter.work.title,
         type: String(chapter.work.type),
+        coverUrl: chapter.work.coverObjectKey
+          ? `/api/media/covers/${chapter.work.id}`
+          : null,
       },
       prevChapterId,
       nextChapterId,

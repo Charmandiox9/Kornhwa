@@ -144,6 +144,7 @@ model Work {
   status           WorkStatus @default(DRAFT)
   coverObjectKey   String?
   downloadsEnabled Boolean  @default(false)
+  featured         Boolean  @default(false)
   source           String?  @db.VarChar(40)
   sourceId         String?  @db.VarChar(200)
   createdAt        DateTime @default(now())
@@ -155,6 +156,7 @@ model Work {
   collections      Collection[]
   progress         ReadingProgress[]
   @@unique([source, sourceId])
+  @@index([featured, status, updatedAt(sort: Desc)])
   @@index([status, updatedAt(sort: Desc)])
   @@index([type, status])
 }
@@ -204,6 +206,7 @@ model Chapter {
   status         ChapterStatus @default(DRAFT)
   publishedAt    DateTime?
   currentRevisionId String? @unique
+  coverObjectKey String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   work           Work @relation(fields: [workId], references: [id], onDelete: Cascade)

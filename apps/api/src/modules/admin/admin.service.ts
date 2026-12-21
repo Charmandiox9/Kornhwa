@@ -432,13 +432,14 @@ export class AdminService {
   ): Promise<AdminWorkDto[]> {
     await this.requireAdmin(headers);
     const works = await this.db.work.findMany({
-      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      orderBy: [{ featured: "desc" }, { updatedAt: "desc" }, { id: "asc" }],
       select: {
         id: true,
         title: true,
         type: true,
         status: true,
         downloadsEnabled: true,
+        featured: true,
         assignments: {
           orderBy: { assignedAt: "asc" },
           select: { userId: true },
@@ -451,8 +452,46 @@ export class AdminService {
       type: String(work.type),
       status: String(work.status),
       downloadsEnabled: work.downloadsEnabled,
+      featured: work.featured,
       assignedUserIds: work.assignments.map((a) => a.userId),
     }));
+  }
+
+  async setWorkFeatured(
+    headers: Record<string, string | string[] | undefined>,
+    workId: string,
+    body: { featured?: unknown } | undefined,
+  ) {
+    const adminId = await this.requireAdmin(headers, true);
+    if (!idPattern.test(workId)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    if (typeof body?.featured !== "boolean") {
+      throw new BadRequestException("Indica featured como booleano.");
+    }
+    const existing = await this.db.work.findUnique({
+      where: { id: workId },
+      select: { id: true, status: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    const featured = body.featured;
+    await this.db.$transaction(async (tx) => {
+      await tx.work.update({
+        where: { id: workId },
+        data: { featured },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: adminId,
+          action: featured ? "WORK_FEATURED" : "WORK_UNFEATURED",
+          subjectType: "WORK",
+          subjectId: workId,
+        },
+      });
+    });
+    return { id: workId, featured };
   }
 
   async assignWork(

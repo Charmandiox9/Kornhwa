@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { Star } from "lucide-react";
+import { sileo } from "sileo";
+import { fetchJson } from "@/lib/http";
 import {
   WORK_TYPE_LABELS,
   WORK_STATUS_LABELS,
@@ -26,6 +30,38 @@ export function AssignmentsPanel({ model }: { model: AdminModel }) {
     assignUser,
     unassignUser,
   } = model;
+  const [togglingFeatured, setTogglingFeatured] = useState(false);
+
+  async function toggleFeatured(workId: string, currentFeatured: boolean) {
+    setTogglingFeatured(true);
+    try {
+      const next = !currentFeatured;
+      await fetchJson<{ id: string; featured: boolean }>(
+        `/api/admin/works/${encodeURIComponent(workId)}/featured`,
+        {
+          method: "PATCH",
+          headers: { "x-kornhwa": "admin" },
+          body: JSON.stringify({ featured: next }),
+        },
+      );
+      sileo.success({
+        title: next
+          ? "Obra destacada en el inicio"
+          : "Obra quitada de destacados",
+      });
+      await loadWorks();
+    } catch (err: unknown) {
+      sileo.error({
+        title:
+          err instanceof Error
+            ? err.message
+            : "No se pudo actualizar el estado destacado.",
+      });
+    } finally {
+      setTogglingFeatured(false);
+    }
+  }
+
   return (
     <div
       className="admin-panel"
@@ -98,7 +134,35 @@ export function AssignmentsPanel({ model }: { model: AdminModel }) {
           {selectedWork && (
             <>
               <div className="admin-work-summary">
-                <p className="admin-card-title">{selectedWork.title}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="admin-card-title">{selectedWork.title}</p>
+                  <button
+                    type="button"
+                    className={
+                      selectedWork.featured
+                        ? "admin-btn-primary"
+                        : "admin-btn-secondary"
+                    }
+                    aria-pressed={Boolean(selectedWork.featured)}
+                    disabled={togglingFeatured}
+                    onClick={() =>
+                      void toggleFeatured(
+                        selectedWork.id,
+                        Boolean(selectedWork.featured),
+                      )
+                    }
+                  >
+                    <Star
+                      size={15}
+                      fill={selectedWork.featured ? "currentColor" : "none"}
+                    />
+                    {togglingFeatured
+                      ? "Guardando…"
+                      : selectedWork.featured
+                        ? "Destacada en inicio"
+                        : "Destacar en inicio"}
+                  </button>
+                </div>
                 <div className="admin-badges">
                   <span className="admin-badge admin-badge-muted">
                     {WORK_TYPE_LABELS[selectedWork.type] ?? selectedWork.type}

@@ -14,6 +14,7 @@ import {
   Header,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
 } from "@nestjs/common";
@@ -93,6 +94,16 @@ export class AdminController {
     @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<AdminWorkDto[]> {
     return this.service.listWorks(headers);
+  }
+
+  @Patch("works/:workId/featured")
+  @Header("Cache-Control", "no-store")
+  async setWorkFeatured(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("workId") workId: string,
+    @Body() body: { featured?: unknown } | undefined,
+  ) {
+    return this.service.setWorkFeatured(headers, workId, body);
   }
 
   @Post("works/:workId/assignments")

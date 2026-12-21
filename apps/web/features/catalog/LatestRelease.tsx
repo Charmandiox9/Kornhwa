@@ -28,12 +28,14 @@ export function LatestRelease({
       aria-label="Destacados"
       aria-roledescription={hasMultiple ? "carrusel" : undefined}
       style={{
-        backgroundImage: "url(" + workCover(active.w) + ")",
+        backgroundImage:
+          "url(" + (active.c.coverUrl || workCover(active.w)) + ")",
       }}
     >
       <div className="w-[52%] max-[1121px]:w-[60%] max-[911px]:w-[69%] max-[641px]:w-full">
         <div className="flex items-center gap-[9px] text-[12px] font-[750] tracking-[1.7px] text-[#c5a6ff]">
-          <Flame size={17} /> ÚLTIMA PUBLICACIÓN
+          <Flame size={17} />{" "}
+          {active.w.featured ? "OBRA DESTACADA" : "ÚLTIMA PUBLICACIÓN"}
         </div>
         <h1>
           <a href={"/obra/" + active.w.id}>{active.w.title}</a>

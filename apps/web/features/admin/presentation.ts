@@ -44,6 +44,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   CHAPTER_PUBLISHED: "Capítulo publicado",
   CHAPTER_WITHDRAWN: "Capítulo retirado",
   WORK_WITHDRAWN: "Obra retirada",
+  WORK_FEATURED: "Obra destacada",
+  WORK_UNFEATURED: "Obra quitada de destacados",
 };
 
 export const SUBJECT_TYPE_LABELS: Record<string, string> = {

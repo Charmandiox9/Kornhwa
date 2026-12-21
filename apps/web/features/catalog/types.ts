@@ -16,6 +16,7 @@ export type ChapterSummary = {
   number: string;
   publishedAt: string;
   editorialOrder?: number;
+  coverUrl?: string | null;
 };
 
 export type WorkSummary = {
@@ -34,6 +35,7 @@ export type WorkSummary = {
   status?: string;
   genres: string[];
   downloadsEnabled?: boolean;
+  featured?: boolean;
   cover: string;
   chapters: ChapterSummary[];
 };
@@ -46,7 +48,12 @@ export type ReaderPage = {
 };
 
 export type ChapterDetail = ChapterSummary & {
-  work: { id: string; title: string; type?: string };
+  work: {
+    id: string;
+    title: string;
+    type?: string;
+    coverUrl?: string | null;
+  };
   prevChapterId?: string | null;
   nextChapterId?: string | null;
   pages: ReaderPage[];

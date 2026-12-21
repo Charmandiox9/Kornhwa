@@ -19,6 +19,7 @@ export type AdminWork = {
   type: string;
   status: string;
   downloadsEnabled: boolean;
+  featured?: boolean;
   assignedUserIds: string[];
 };
 

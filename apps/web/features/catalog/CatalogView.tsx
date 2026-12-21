@@ -4,6 +4,8 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Compass,
   Search,
@@ -34,7 +36,9 @@ export function CatalogView({
   const [filter, setFilter] = useState(""),
     [statusFilter, setStatusFilter] = useState(""),
     [genreFilter, setGenreFilter] = useState(""),
-    [latestScope, setLatestScope] = useState<"all" | "following">("all");
+    [latestScope, setLatestScope] = useState<"all" | "following">("all"),
+    [catalogPage, setCatalogPage] = useState(1);
+  const PAGE_SIZE = 24;
   const [cardStates, setCardStates] = useState<
     Record<string, CardLibraryState>
   >({});
@@ -155,17 +159,46 @@ export function CatalogView({
     [collection],
   );
 
-  const visibleRows = useMemo(() => {
-    if (latestPage && latestScope === "following" && user) {
-      return catalog.rows.filter((r) => followingIds.has(r.w.id));
-    }
-    return catalog.rows;
-  }, [catalog.rows, latestPage, latestScope, user, followingIds]);
+  useEffect(() => {
+    setCatalogPage(1);
+  }, [query, filter, statusFilter, genreFilter, section]);
 
-  const featuredItems =
-    home && !query && !catalog.failed && !catalog.loading
-      ? catalog.rows.slice(0, 5)
-      : [];
+  const baseRows = useMemo(() => {
+    const base =
+      latestPage && latestScope === "following" && user
+        ? catalog.rows.filter((r) => followingIds.has(r.w.id))
+        : catalog.rows;
+    if (latestPage && !query) {
+      return base.slice(0, 24);
+    }
+    return base;
+  }, [catalog.rows, latestPage, latestScope, user, followingIds, query]);
+
+  const totalCatalogPages = library
+    ? Math.max(1, Math.ceil(baseRows.length / PAGE_SIZE))
+    : 1;
+  const safeCatalogPage = Math.min(catalogPage, totalCatalogPages);
+  const visibleRows = useMemo(() => {
+    if (!library) return baseRows;
+    const start = (safeCatalogPage - 1) * PAGE_SIZE;
+    return baseRows.slice(start, start + PAGE_SIZE);
+  }, [library, baseRows, safeCatalogPage]);
+
+  const featuredItems = useMemo(() => {
+    if (!home || query || catalog.failed || catalog.loading) return [];
+    const curated = catalog.rows.filter((r) => r.w.featured);
+    if (curated.length > 0) {
+      const seen = new Set<string>();
+      return curated
+        .filter((r) => {
+          if (seen.has(r.w.id)) return false;
+          seen.add(r.w.id);
+          return true;
+        })
+        .slice(0, 6);
+    }
+    return catalog.rows.slice(0, 5);
+  }, [home, query, catalog.failed, catalog.loading, catalog.rows]);
 
   const completedRows = useMemo(() => {
     if (!home || query) return [];
@@ -394,6 +427,43 @@ export function CatalogView({
             onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
           />
         </div>
+      )}
+      {library && totalCatalogPages > 1 && (
+        <nav
+          className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-white/10 bg-[#171620] px-4 py-3 text-[13px] text-[#c5c0d4]"
+          aria-label="Paginación de biblioteca"
+        >
+          <span>
+            Página {safeCatalogPage} de {totalCatalogPages} · {baseRows.length}{" "}
+            obras
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="secondary min-h-9"
+              disabled={safeCatalogPage <= 1}
+              onClick={() => {
+                setCatalogPage((p) => Math.max(1, p - 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              <ChevronLeft size={15} />
+              Anterior
+            </button>
+            <button
+              type="button"
+              className="secondary min-h-9"
+              disabled={safeCatalogPage >= totalCatalogPages}
+              onClick={() => {
+                setCatalogPage((p) => Math.min(totalCatalogPages, p + 1));
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              Siguiente
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        </nav>
       )}
       {completedRows.length > 0 && (
         <section aria-label="Obras terminadas">
