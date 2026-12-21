@@ -81,8 +81,7 @@ services:
       retries: 30
 
   seaweedfs-init:
-    image: kornhwa-api:prod
-    pull_policy: never
+    image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
     restart: "no"
     working_dir: /app/apps/api
     depends_on:
@@ -141,10 +140,7 @@ services:
         });
 
   api:
-    image: kornhwa-api:prod
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -187,9 +183,7 @@ services:
       start_period: 20s
 
   worker:
-    build:
-      context: .
-      dockerfile: apps/worker/Dockerfile
+    image: ${WORKER_IMAGE:-ghcr.io/charmandiox9/kornhwa-worker:latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -226,12 +220,7 @@ services:
       start_period: 15s
 
   web:
-    build:
-      context: .
-      dockerfile: apps/web/Dockerfile
-      args:
-        API_ORIGIN: ${API_ORIGIN:-http://api:4000}
-        MEDIA_ORIGIN: ${MEDIA_ORIGIN:-}
+    image: ${WEB_IMAGE:-ghcr.io/charmandiox9/kornhwa-web:latest}
     restart: unless-stopped
     depends_on:
       api:
