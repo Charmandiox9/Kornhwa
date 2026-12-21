@@ -40,6 +40,61 @@ const redis = {
   password: process.env.REDIS_PASSWORD || undefined,
 };
 const queue = new Queue("chapter-import", { connection: redis });
+const JOB_LEASE_MS = Math.max(
+  10_000,
+  Number(process.env.JOB_LEASE_MS ?? 60_000),
+);
+const JOB_MAX_ATTEMPTS = Math.max(1, Number(process.env.JOB_MAX_ATTEMPTS ?? 3));
+const JOB_RETRY_BASE_MS = Math.max(
+  500,
+  Number(process.env.JOB_RETRY_BASE_MS ?? 2_000),
+);
+const JOB_RETRY_MAX_MS = Math.max(
+  JOB_RETRY_BASE_MS,
+  Number(process.env.JOB_RETRY_MAX_MS ?? 60_000),
+);
+const RECONCILE_BATCH_SIZE = Math.max(
+  1,
+  Math.min(500, Number(process.env.RECONCILE_BATCH_SIZE ?? 100)),
+);
+
+const TERMINAL_ERROR_CODES = new Set([
+  "REVOKED",
+  "STALE_REVISION",
+  "REPLACEMENT_PAGE_NOT_FOUND",
+  "STALE_JOB",
+  "STALE_REPLACEMENT_PAGE",
+  "LIMIT",
+  "INVALID",
+  "UNSUPPORTED",
+  "NoSuchKey",
+  "S3_EMPTY_BODY",
+]);
+
+function extractErrorCode(error: unknown): string {
+  if (error instanceof Error && error.message === "REVOKED") return "REVOKED";
+  if (error instanceof Error && error.message === "STALE_JOB")
+    return "STALE_JOB";
+  if (error instanceof Error && error.message === "STALE_REPLACEMENT_PAGE")
+    return "STALE_REPLACEMENT_PAGE";
+  if (error instanceof Error && error.message === "S3_EMPTY_BODY")
+    return "S3_EMPTY_BODY";
+  if (error instanceof Error && "code" in error && error.code) {
+    return String(error.code).slice(0, 100);
+  }
+  if (error instanceof Error && error.name === "NoSuchKey") return "NoSuchKey";
+  return "PROCESSING_FAILED";
+}
+
+function isTerminalError(errorCode: string): boolean {
+  return TERMINAL_ERROR_CODES.has(errorCode);
+}
+
+function retryDelayMs(attempt: number): number {
+  const exponent = Math.max(0, attempt - 1);
+  return Math.min(JOB_RETRY_MAX_MS, JOB_RETRY_BASE_MS * 2 ** exponent);
+}
+
 const data = async (body: unknown): Promise<Buffer> => {
   if (!body || typeof body !== "object" || !("transformToByteArray" in body))
     throw new Error("S3_EMPTY_BODY");
@@ -169,11 +224,37 @@ async function processJob(id: string): Promise<void> {
     });
     return;
   }
+  const staleBefore = new Date(Date.now() - JOB_LEASE_MS);
+  const currentAttempt = job.attempts;
   const claimed = await db.job.updateMany({
-    where: { id, status: { in: ["QUEUED", "RUNNING"] } },
+    where: {
+      id,
+      attempts: currentAttempt,
+      OR: [
+        { status: "QUEUED" },
+        { status: "RUNNING", updatedAt: { lt: staleBefore } },
+      ],
+    },
     data: { status: "RUNNING", attempts: { increment: 1 } },
   });
   if (!claimed.count) return;
+  const claimedAttempt = currentAttempt + 1;
+  const leaseIntervalMs = Math.max(1_000, Math.floor(JOB_LEASE_MS / 3));
+  let leaseLost = false;
+  const leaseTimer = setInterval(() => {
+    void db.job
+      .updateMany({
+        where: { id, status: "RUNNING", attempts: claimedAttempt },
+        data: { updatedAt: new Date() },
+      })
+      .then((res) => {
+        if (res.count !== 1) leaseLost = true;
+      })
+      .catch(() => {
+        // Un fallo transitorio al renovar se reevaluará en el siguiente latido o en el CAS final.
+      });
+  }, leaseIntervalMs);
+  leaseTimer.unref();
   const temp = await mkdtemp(path.join(os.tmpdir(), "kornhwa-"));
   try {
     const inputs: string[] = [];
@@ -312,6 +393,7 @@ async function processJob(id: string): Promise<void> {
         (allowed.some((r) => r.role === "PUBLISHER") && assignedNow)
       ))
         throw new Error("REVOKED");
+      if (leaseLost) throw new Error("STALE_JOB");
       const cas = await tx.chapterRevision.updateMany({
         where: {
           id: revision.id,
@@ -325,7 +407,7 @@ async function processJob(id: string): Promise<void> {
         },
       });
       const jobCas = await tx.job.updateMany({
-        where: { id, status: "RUNNING" },
+        where: { id, status: "RUNNING", attempts: claimedAttempt },
         data: { status: "SUCCEEDED", errorCode: null },
       });
       if (cas.count !== 1 || jobCas.count !== 1) throw new Error("STALE_JOB");
@@ -350,17 +432,34 @@ async function processJob(id: string): Promise<void> {
         });
     });
   } catch (error) {
-    const errorCode =
-      error instanceof Error && error.message === "REVOKED"
-        ? "REVOKED"
-        : error instanceof Error && "code" in error
-          ? String(error.code)
-          : "PROCESSING_FAILED";
-    await db.$transaction(async (tx) => {
-      await tx.job.updateMany({
-        where: { id, status: { in: ["QUEUED", "RUNNING"] } },
-        data: { status: "FAILED", errorCode: errorCode.slice(0, 100) },
+    const errorCode = extractErrorCode(error);
+    const shouldRetry =
+      !isTerminalError(errorCode) && claimedAttempt < JOB_MAX_ATTEMPTS;
+    if (shouldRetry) {
+      const delay = retryDelayMs(claimedAttempt);
+      await db.job.updateMany({
+        where: { id, status: "RUNNING", attempts: claimedAttempt },
+        data: { status: "QUEUED", errorCode },
       });
+      await queue.add(
+        "process",
+        { id },
+        {
+          jobId: `${id}-r${claimedAttempt}`,
+          delay,
+          attempts: 1,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      );
+      return;
+    }
+    await db.$transaction(async (tx) => {
+      const failed = await tx.job.updateMany({
+        where: { id, status: "RUNNING", attempts: claimedAttempt },
+        data: { status: "FAILED", errorCode },
+      });
+      if (failed.count !== 1) return;
       await tx.chapterRevision.updateMany({
         where: { id: revision.id, status: "PROCESSING" },
         data: {
@@ -376,6 +475,7 @@ async function processJob(id: string): Promise<void> {
     });
     throw error;
   } finally {
+    clearInterval(leaseTimer);
     await rm(temp, { recursive: true, force: true });
   }
 }
@@ -389,18 +489,39 @@ worker.on("error", (error) => console.error("Error del worker BullMQ", error));
 queue.on("error", (error) => console.error("Error de la cola BullMQ", error));
 let stopping = false;
 async function reconcile(): Promise<void> {
-  const pending = await db.job.findMany({
-    where: { type: "IMPORT_PROCESSING", status: { in: ["QUEUED", "RUNNING"] } },
-    select: { id: true },
-    orderBy: { createdAt: "asc" },
-    take: 100,
-  });
-  for (const { id } of pending)
-    await queue.add(
-      "process",
-      { id },
-      { jobId: id, attempts: 1, removeOnComplete: true, removeOnFail: true },
-    );
+  const staleBefore = new Date(Date.now() - JOB_LEASE_MS);
+  let cursorId: string | undefined;
+  while (!stopping) {
+    const batch = await db.job.findMany({
+      where: {
+        type: "IMPORT_PROCESSING",
+        OR: [
+          { status: "QUEUED" },
+          { status: "RUNNING", updatedAt: { lt: staleBefore } },
+        ],
+      },
+      select: { id: true, attempts: true },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: RECONCILE_BATCH_SIZE,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+    });
+    if (batch.length === 0) break;
+    for (const { id, attempts } of batch) {
+      if (stopping) break;
+      await queue.add(
+        "process",
+        { id },
+        {
+          jobId: attempts > 0 ? `${id}-r${attempts}` : id,
+          attempts: 1,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      );
+    }
+    if (batch.length < RECONCILE_BATCH_SIZE) break;
+    cursorId = batch[batch.length - 1]!.id;
+  }
 }
 async function shutdown(): Promise<void> {
   if (stopping) return;

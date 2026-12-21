@@ -2,7 +2,7 @@
 
 ## Próximo ciclo
 
-El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. La fase 7 está verificada en local. El siguiente bloque es la fase 8.
+El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. La fase 7 está verificada en local. La fase 8 tiene sus cambios principales implementados y probados con pruebas unitarias y compilación; falta validar con carga sintética e integraciones vivas antes de cerrarla.
 
 | Fase | Resultado | Dependencias |
 | --- | --- | --- |
@@ -13,6 +13,16 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 11 | Estudio por lotes, programación y versiones | 8B y 9A, vista previa con 10A |
 | 12 | Historial, listas, recomendaciones, tendencias y administración | 8 y 9, integración con 10 y 11 |
 | 13 | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas |
+
+## Auditoría de fase 8 (parcial · código y pruebas unitarias)
+
+- **8A · Catálogo y biblioteca.** Se añadieron `GET /api/catalog/summary`, `GET /api/catalog/latest`, `GET /api/catalog/works/:id/chapters` (paginación por cursor con desempate por `id`, límites validados, tarjetas ligeras con `chapterCount` y `latestChapter` sin listar todos los capítulos) y `GET /api/library/state?workIds=...` (consulta por lote en 3 queries). Se conservó `GET /api/catalog` para compatibilidad con el frontend actual.
+- **8B · Importaciones.** En `apps/worker/src/main.ts`, `reconcile()` ahora recorre lotes por cursor `(createdAt, id)` para no bloquear trabajos posteriores tras >100 entradas antiguas. Se añadió control de reserva con renovación periódica (`JOB_LEASE_MS`) usando `attempts` como token CAS, clasificación entre errores terminales y transitorios y reintentos con espera exponencial acotada (`JOB_MAX_ATTEMPTS`, `JOB_RETRY_BASE_MS`, `JOB_RETRY_MAX_MS`). El `jobId` de reintento (`${id}-r${attempt}`) coincide con el de reconciliación para evitar duplicados.
+- **8C · ZIP.** `DownloadsService` y `zip.ts` transmiten cada página por fragmentos desde S3 sin cargar el archivo completo en memoria, usando *Data Descriptor* ZIP (`0x0808`), `crc32` incremental y control de contrapresión (`drain`). Se añadieron límites de concurrencia global y por usuario (`DOWNLOAD_MAX_CONCURRENT_GLOBAL`, `DOWNLOAD_MAX_CONCURRENT_PER_USER`) con respuesta `429` y liberación garantizada al cancelar o finalizar.
+- **8D · Objetos huérfanos.** Se añadió `scripts/inventory-orphans.mjs` en modo **solo lectura** (`dry-run`) con periodo de gracia (`ORPHAN_GRACE_HOURS=24`), contrastando S3 contra `Work.coverObjectKey`, `Page.objectKey`, `${objectKey}.thumb.webp` y archivos de trabajos `QUEUED`/`RUNNING`. Queda pendiente evaluar miniaturas adaptativas adicionales.
+- **8E · Caché.** Se pospone añadir una instancia Redis dedicada a caché hasta medir latencia p95 y planes `EXPLAIN` sobre un catálogo sintético real.
+- **Resultados locales.** `pnpm typecheck` (5/5), `pnpm build` (4/4), `@kornhwa/worker:test` (5/5) y `@kornhwa/api:test` (5 suites, 8/8 pruebas) en verde. Formato verificado con Prettier.
+- **Pendiente de cierre.** Ejecutar pruebas integradas con PostgreSQL/Redis/SeaweedFS activos (`EXPLAIN`, ensayo con >100 trabajos inválidos + reinicio de Redis/worker, extracción de ZIP concurrentes con *Data Descriptor* y cancelación, e informe real de `inventory-orphans.mjs`).
 
 ## Auditoría de fase 7
 

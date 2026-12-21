@@ -221,6 +221,74 @@ export class LibraryService {
     });
   }
 
+  async batchWorkStates(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const raw = url.searchParams.get("workIds") ?? "";
+    const workIds = Array.from(
+      new Set(
+        raw
+          .split(",")
+          .map((id) => id.trim())
+          .filter((id) => idPattern.test(id)),
+      ),
+    ).slice(0, 100);
+
+    if (workIds.length === 0) {
+      return { states: {} };
+    }
+
+    const [collections, progressRows, readChapters] = await Promise.all([
+      this.db.collection.findMany({
+        where: { userId, workId: { in: workIds } },
+        select: { workId: true, status: true, updatedAt: true },
+      }),
+      this.db.readingProgress.findMany({
+        where: { userId, workId: { in: workIds } },
+        select: progressSelect,
+      }),
+      this.db.readChapter.findMany({
+        where: { userId, chapter: { workId: { in: workIds } } },
+        select: { chapter: { select: { workId: true } } },
+      }),
+    ]);
+
+    const readCounts = new Map<string, number>();
+    for (const row of readChapters) {
+      const wid = row.chapter.workId;
+      readCounts.set(wid, (readCounts.get(wid) ?? 0) + 1);
+    }
+
+    const collectionByWork = new Map(collections.map((c) => [c.workId, c]));
+    const progressByWork = new Map(progressRows.map((p) => [p.workId, p]));
+
+    const states: Record<
+      string,
+      {
+        collection: { status: string; updatedAt: string } | null;
+        progress: ReturnType<typeof formatProgress> | null;
+        readCount: number;
+      }
+    > = {};
+
+    for (const workId of workIds) {
+      const collection = collectionByWork.get(workId);
+      const progress = progressByWork.get(workId);
+      states[workId] = {
+        collection: collection
+          ? {
+              status: String(collection.status),
+              updatedAt: collection.updatedAt.toISOString(),
+            }
+          : null,
+        progress: progress ? formatProgress(progress) : null,
+        readCount: readCounts.get(workId) ?? 0,
+      };
+    }
+
+    return { states };
+  }
+
   async workState(req: IncomingMessage, workId: string) {
     const userId = await this.requireUser(req);
     if (!idPattern.test(workId)) {

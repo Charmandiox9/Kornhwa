@@ -17,6 +17,40 @@ export class CatalogController {
     return this.service.list(q, type, genre, status, demography);
   }
 
+  @Get("summary")
+  @Header("Cache-Control", "no-store")
+  async summary(
+    @Query("q") q?: string,
+    @Query("type") type?: string,
+    @Query("genre") genre?: string,
+    @Query("status") status?: string,
+    @Query("demography") demography?: string,
+    @Query("sort") sort?: string,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+  ) {
+    return this.service.summary({
+      q,
+      type,
+      genre,
+      status,
+      demography,
+      sort,
+      limit,
+      cursor,
+    });
+  }
+
+  @Get("latest")
+  @Header("Cache-Control", "no-store")
+  async latest(
+    @Query("type") type?: string,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+  ) {
+    return this.service.latest({ type, limit, cursor });
+  }
+
   @Get("genres")
   @Header("Cache-Control", "no-store")
   async genres() {
@@ -27,6 +61,18 @@ export class CatalogController {
   @Header("Cache-Control", "no-store")
   async work(@Param("id") id: string) {
     return this.service.work(id);
+  }
+
+  @Get("works/:id/chapters")
+  @Header("Cache-Control", "no-store")
+  async workChapters(
+    @Param("id") id: string,
+    @Query("order") order?: string,
+    @Query("q") q?: string,
+    @Query("limit") limit?: string,
+    @Query("cursor") cursor?: string,
+  ) {
+    return this.service.workChapters(id, { order, q, limit, cursor });
   }
 
   @Get("chapters/:id")

@@ -114,17 +114,123 @@ const toWorkSummary = ({
   };
 };
 
+const workCardSelect = {
+  id: true,
+  slug: true,
+  title: true,
+  author: true,
+  artist: true,
+  demography: true,
+  category: true,
+  contentRating: true,
+  releaseYear: true,
+  synopsis: true,
+  type: true,
+  status: true,
+  coverObjectKey: true,
+  downloadsEnabled: true,
+  updatedAt: true,
+  aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
+  genres: { select: { genre: { select: { name: true } } } },
+  _count: { select: { chapters: { where: published } } },
+  chapters: {
+    where: published,
+    orderBy: [{ publishedAt: "desc" as const }, { id: "desc" as const }],
+    take: 1,
+    select: {
+      ...chapterFields,
+      currentRevision: {
+        select: {
+          chapterId: true,
+          pages: {
+            orderBy: { position: "asc" as const },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      },
+    },
+  },
+};
+
+type WorkCardRow = Prisma.WorkGetPayload<{ select: typeof workCardSelect }>;
+
+const encodeCursor = (value: string): string =>
+  Buffer.from(value, "utf8").toString("base64url");
+
+const decodeCursor = (cursor: string | undefined): string | null => {
+  if (typeof cursor !== "string" || !cursor.trim()) return null;
+  try {
+    const decoded = Buffer.from(cursor.trim(), "base64url").toString("utf8");
+    return idPattern.test(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+};
+
+const parseLimit = (
+  raw: string | undefined,
+  fallback: number,
+  max: number,
+): number => {
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    throw new BadRequestException("Límite de paginación no válido.");
+  }
+  return Math.min(parsed, max);
+};
+
+const toWorkCard = ({
+  genres,
+  aliases,
+  chapters,
+  _count,
+  coverObjectKey,
+  updatedAt,
+  ...work
+}: WorkCardRow) => {
+  const latest = chapters[0] ?? null;
+  const fallbackPageId = latest?.currentRevision?.pages[0]?.id ?? null;
+  return {
+    ...work,
+    type: String(work.type),
+    status: String(work.status),
+    genres: genres.map((g) => g.genre.name),
+    aliases: aliases.map((a) => a.value),
+    cover: fallbackPageId,
+    coverUrl: coverObjectKey
+      ? `/api/media/covers/${work.id}`
+      : fallbackPageId
+        ? `/media/pages/${fallbackPageId}`
+        : null,
+    chapterCount: _count.chapters,
+    latestChapter: latest
+      ? {
+          id: latest.id,
+          title: latest.title,
+          number: latest.number.toString(),
+          publishedAt: latest.publishedAt
+            ? latest.publishedAt.toISOString()
+            : null,
+          editorialOrder: latest.editorialOrder,
+        }
+      : null,
+    updatedAt: updatedAt.toISOString(),
+  };
+};
+
 @Injectable()
 export class CatalogService {
   constructor(private readonly db: DatabaseService) {}
 
-  async list(
+  private buildWorkFilter(
     q?: string,
     type?: string,
     genre?: string,
     status?: string,
     demography?: string,
-  ) {
+  ): Prisma.WorkWhereInput | null {
     const where: Prisma.WorkWhereInput = {
       ...visible,
       chapters: { some: published },
@@ -156,7 +262,7 @@ export class CatalogService {
     if (workStatus) {
       if (!PUBLIC_WORK_STATUSES.has(workStatus as WorkStatus)) {
         if (HIDDEN_WORK_STATUSES.has(workStatus as WorkStatus)) {
-          return [];
+          return null;
         }
         throw new BadRequestException("Estado de obra no válido.");
       }
@@ -173,15 +279,227 @@ export class CatalogService {
       where.demography = { equals: workDemography, mode: "insensitive" };
     }
 
+    return where;
+  }
+
+  async list(
+    q?: string,
+    type?: string,
+    genre?: string,
+    status?: string,
+    demography?: string,
+  ) {
+    const where = this.buildWorkFilter(q, type, genre, status, demography);
+    if (!where) return [];
+
     const rows = await this.db.work.findMany({
       where,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       select: workSummarySelect,
     });
     return rows.flatMap((row) => {
       const summary = toWorkSummary(row);
       return summary ? [summary] : [];
     });
+  }
+
+  async summary(params: {
+    q?: string;
+    type?: string;
+    genre?: string;
+    status?: string;
+    demography?: string;
+    sort?: string;
+    limit?: string;
+    cursor?: string;
+  }) {
+    const where = this.buildWorkFilter(
+      params.q,
+      params.type,
+      params.genre,
+      params.status,
+      params.demography,
+    );
+    if (!where) {
+      return { items: [], nextCursor: null, hasMore: false };
+    }
+
+    const limit = parseLimit(params.limit, 24, 100);
+    const cursorId = decodeCursor(params.cursor);
+    if (params.cursor && !cursorId) {
+      throw new BadRequestException("Cursor de paginación no válido.");
+    }
+
+    const orderBy: Prisma.WorkOrderByWithRelationInput[] =
+      params.sort === "title"
+        ? [{ title: "asc" }, { id: "asc" }]
+        : [{ updatedAt: "desc" }, { id: "desc" }];
+
+    const rows = await this.db.work.findMany({
+      where,
+      orderBy,
+      take: limit + 1,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      select: workCardSelect,
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor =
+      hasMore && page.length > 0
+        ? encodeCursor(page[page.length - 1].id)
+        : null;
+
+    return {
+      items: page.map(toWorkCard),
+      nextCursor,
+      hasMore,
+    };
+  }
+
+  async latest(params: { type?: string; limit?: string; cursor?: string }) {
+    const limit = parseLimit(params.limit, 24, 100);
+    const cursorId = decodeCursor(params.cursor);
+    if (params.cursor && !cursorId) {
+      throw new BadRequestException("Cursor de paginación no válido.");
+    }
+
+    const workWhere: Prisma.WorkWhereInput = { ...visible };
+    const workType = normalizeQuery(params.type);
+    if (workType) {
+      if (!WORK_TYPES.has(workType as WorkType)) {
+        throw new BadRequestException("Tipo de obra no válido.");
+      }
+      workWhere.type = workType as WorkType;
+    }
+
+    const rows = await this.db.chapter.findMany({
+      where: { ...published, work: workWhere },
+      orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      select: {
+        ...chapterFields,
+        work: {
+          select: {
+            id: true,
+            slug: true,
+            title: true,
+            type: true,
+            status: true,
+            coverObjectKey: true,
+          },
+        },
+        currentRevision: {
+          select: {
+            chapterId: true,
+            pages: {
+              orderBy: { position: "asc" },
+              take: 1,
+              select: { id: true },
+            },
+          },
+        },
+      },
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor =
+      hasMore && page.length > 0
+        ? encodeCursor(page[page.length - 1].id)
+        : null;
+
+    return {
+      items: page.map(({ currentRevision, work, ...chapter }) => {
+        const fallbackPageId = currentRevision?.pages[0]?.id ?? null;
+        return {
+          id: chapter.id,
+          title: chapter.title,
+          number: chapter.number.toString(),
+          publishedAt: chapter.publishedAt
+            ? chapter.publishedAt.toISOString()
+            : null,
+          editorialOrder: chapter.editorialOrder,
+          work: {
+            id: work.id,
+            slug: work.slug,
+            title: work.title,
+            type: String(work.type),
+            status: String(work.status),
+            cover: fallbackPageId,
+            coverUrl: work.coverObjectKey
+              ? `/api/media/covers/${work.id}`
+              : fallbackPageId
+                ? `/media/pages/${fallbackPageId}`
+                : null,
+          },
+        };
+      }),
+      nextCursor,
+      hasMore,
+    };
+  }
+
+  async workChapters(
+    id: string,
+    params: { order?: string; q?: string; limit?: string; cursor?: string },
+  ) {
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    const workExists = await this.db.work.findFirst({
+      where: { id, ...visible, chapters: { some: published } },
+      select: { id: true },
+    });
+    if (!workExists) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+
+    const limit = parseLimit(params.limit, 50, 200);
+    const cursorId = decodeCursor(params.cursor);
+    if (params.cursor && !cursorId) {
+      throw new BadRequestException("Cursor de paginación no válido.");
+    }
+
+    const direction: Prisma.SortOrder =
+      params.order === "desc" ? "desc" : "asc";
+    const where: Prisma.ChapterWhereInput = { workId: id, ...published };
+    const queryText = normalizeQuery(params.q);
+    if (queryText) {
+      const numeric = Number(queryText);
+      where.OR = [
+        { title: { contains: queryText, mode: "insensitive" } },
+        ...(Number.isFinite(numeric) ? [{ number: numeric }] : []),
+      ];
+    }
+
+    const rows = await this.db.chapter.findMany({
+      where,
+      orderBy: [{ editorialOrder: direction }, { id: direction }],
+      take: limit + 1,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      select: chapterFields,
+    });
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const nextCursor =
+      hasMore && page.length > 0
+        ? encodeCursor(page[page.length - 1].id)
+        : null;
+
+    return {
+      items: page.map((c) => ({
+        id: c.id,
+        title: c.title,
+        number: c.number.toString(),
+        publishedAt: c.publishedAt ? c.publishedAt.toISOString() : null,
+        editorialOrder: c.editorialOrder,
+      })),
+      nextCursor,
+      hasMore,
+    };
   }
 
   async genres() {

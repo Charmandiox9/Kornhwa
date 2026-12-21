@@ -8,6 +8,8 @@ export type ZipEntryMeta = {
   offset: number;
 };
 
+export const ZIP_FLAGS_UTF8_DATA_DESCRIPTOR = 0x0808;
+
 export async function consumeStream(stream: Readable): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of stream) {
@@ -34,11 +36,12 @@ export function buildLocalHeader(
   size: number,
   dosTime: number,
   dosDate: number,
+  flags = 0x0800,
 ): Buffer {
   const localHeader = Buffer.allocUnsafe(30 + nameBytes.length);
   localHeader.writeUInt32LE(0x04034b50, 0);
   localHeader.writeUInt16LE(20, 4);
-  localHeader.writeUInt16LE(0x0800, 6);
+  localHeader.writeUInt16LE(flags, 6);
   localHeader.writeUInt16LE(0, 8);
   localHeader.writeUInt16LE(dosTime, 10);
   localHeader.writeUInt16LE(dosDate, 12);
@@ -51,17 +54,27 @@ export function buildLocalHeader(
   return localHeader;
 }
 
+export function buildDataDescriptor(crc: number, size: number): Buffer {
+  const descriptor = Buffer.allocUnsafe(16);
+  descriptor.writeUInt32LE(0x08074b50, 0);
+  descriptor.writeUInt32LE(crc, 4);
+  descriptor.writeUInt32LE(size, 8);
+  descriptor.writeUInt32LE(size, 12);
+  return descriptor;
+}
+
 export function buildCentralHeader(
   entry: ZipEntryMeta,
   dosTime: number,
   dosDate: number,
+  flags = 0x0800,
 ): Buffer {
   const nameBytes = Buffer.from(entry.name, "utf8");
   const centralHeader = Buffer.allocUnsafe(46 + nameBytes.length);
   centralHeader.writeUInt32LE(0x02014b50, 0);
   centralHeader.writeUInt16LE(20, 4);
   centralHeader.writeUInt16LE(20, 6);
-  centralHeader.writeUInt16LE(0x0800, 8);
+  centralHeader.writeUInt16LE(flags, 8);
   centralHeader.writeUInt16LE(0, 10);
   centralHeader.writeUInt16LE(dosTime, 12);
   centralHeader.writeUInt16LE(dosDate, 14);

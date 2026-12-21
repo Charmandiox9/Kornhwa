@@ -2,20 +2,23 @@ import {
   Injectable,
   ForbiddenException,
   HttpException,
+  HttpStatus,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import type { ServerResponse } from "node:http";
+import type { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
 import { AuthService } from "../auth/auth.service";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 import { openPage } from "../../infrastructure/storage/object-storage";
 import {
   ZipEntryMeta,
-  consumeStream,
+  ZIP_FLAGS_UTF8_DATA_DESCRIPTOR,
   dosTimestamp,
   buildLocalHeader,
+  buildDataDescriptor,
   buildCentralHeader,
   buildEndOfCentralDir,
   writeChunk,
@@ -24,13 +27,51 @@ import {
 } from "./zip";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+const MAX_CONCURRENT_GLOBAL = Math.max(
+  1,
+  Number(process.env.DOWNLOAD_MAX_CONCURRENT_GLOBAL ?? 10),
+);
+const MAX_CONCURRENT_PER_USER = Math.max(
+  1,
+  Number(process.env.DOWNLOAD_MAX_CONCURRENT_PER_USER ?? 2),
+);
 
 @Injectable()
 export class DownloadsService {
+  private activeGlobal = 0;
+  private readonly activeByUser = new Map<string, number>();
+
   constructor(
     private readonly db: DatabaseService,
     private readonly auth: AuthService,
   ) {}
+
+  private acquireSlot(userId: string): () => void {
+    const userCount = this.activeByUser.get(userId) ?? 0;
+    if (
+      this.activeGlobal >= MAX_CONCURRENT_GLOBAL ||
+      userCount >= MAX_CONCURRENT_PER_USER
+    ) {
+      throw new HttpException(
+        "Demasiadas descargas simultáneas. Intenta de nuevo en unos segundos.",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.activeGlobal += 1;
+    this.activeByUser.set(userId, userCount + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeGlobal = Math.max(0, this.activeGlobal - 1);
+      const current = this.activeByUser.get(userId) ?? 1;
+      if (current <= 1) {
+        this.activeByUser.delete(userId);
+      } else {
+        this.activeByUser.set(userId, current - 1);
+      }
+    };
+  }
 
   async downloadChapter(
     headers: Record<string, string | string[] | undefined>,
@@ -97,16 +138,31 @@ export class DownloadsService {
       );
     }
 
+    const releaseSlot = this.acquireSlot(session.user.id);
     const filename = `${sanitizeSlug(chapter.work.slug)}-cap-${sanitizeNumber(chapter.number.toString())}.zip`;
     const { dosTime, dosDate } = dosTimestamp(new Date());
     const entries: ZipEntryMeta[] = [];
     let offset = 0;
     let started = false;
+    let activeStream: Readable | null = null;
+    let aborted = false;
+
+    const onClientClose = () => {
+      aborted = true;
+      if (activeStream && !activeStream.destroyed) {
+        activeStream.destroy();
+      }
+      releaseSlot();
+    };
+    res.once("close", onClientClose);
 
     try {
       for (const [index, page] of chapter.currentRevision.pages.entries()) {
+        if (aborted || res.destroyed || res.writableEnded) {
+          throw new Error("El cliente cerró la conexión.");
+        }
         const streamable = await openPage(page.objectKey);
-        const data = await consumeStream(streamable.getStream());
+        activeStream = streamable.getStream();
 
         if (!started) {
           started = true;
@@ -122,26 +178,46 @@ export class DownloadsService {
 
         const name = `${String(index + 1).padStart(3, "0")}.webp`;
         const nameBytes = Buffer.from(name, "utf8");
-        const size = data.length;
-        const crc = crc32(data) >>> 0;
         const localHeader = buildLocalHeader(
           nameBytes,
-          crc,
-          size,
+          0,
+          0,
           dosTime,
           dosDate,
+          ZIP_FLAGS_UTF8_DATA_DESCRIPTOR,
         );
-
         await writeChunk(res, localHeader);
-        await writeChunk(res, data);
+
+        let crc = 0;
+        let size = 0;
+        for await (const rawChunk of activeStream) {
+          if (aborted || res.destroyed || res.writableEnded) {
+            throw new Error("El cliente cerró la conexión.");
+          }
+          const chunk = Buffer.isBuffer(rawChunk)
+            ? rawChunk
+            : Buffer.from(rawChunk);
+          crc = crc32(chunk, crc) >>> 0;
+          size += chunk.length;
+          await writeChunk(res, chunk);
+        }
+        activeStream = null;
+
+        const descriptor = buildDataDescriptor(crc, size);
+        await writeChunk(res, descriptor);
 
         entries.push({ name, crc, size, offset });
-        offset += localHeader.length + size;
+        offset += localHeader.length + size + descriptor.length;
       }
 
       let centralDirSize = 0;
       for (const entry of entries) {
-        const centralHeader = buildCentralHeader(entry, dosTime, dosDate);
+        const centralHeader = buildCentralHeader(
+          entry,
+          dosTime,
+          dosDate,
+          ZIP_FLAGS_UTF8_DATA_DESCRIPTOR,
+        );
         centralDirSize += centralHeader.length;
         await writeChunk(res, centralHeader);
       }
@@ -170,6 +246,9 @@ export class DownloadsService {
         res.end();
       }
     } catch (error) {
+      if (activeStream && !activeStream.destroyed) {
+        activeStream.destroy();
+      }
       if (!started) {
         if (error instanceof HttpException) throw error;
         throw new ServiceUnavailableException("No se pudo leer la página.");
@@ -182,6 +261,12 @@ export class DownloadsService {
           res.end();
         }
       }
+    } finally {
+      res.off("close", onClientClose);
+      if (activeStream && !activeStream.destroyed) {
+        activeStream.destroy();
+      }
+      releaseSlot();
     }
   }
 }

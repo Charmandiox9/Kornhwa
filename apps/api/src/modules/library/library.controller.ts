@@ -23,6 +23,12 @@ export class LibraryController {
     return this.service.listCollection(req);
   }
 
+  @Get("state")
+  @Header("Cache-Control", "no-store")
+  async batchWorkStates(@Req() req: IncomingMessage) {
+    return this.service.batchWorkStates(req);
+  }
+
   @Get("works/:workId")
   @Header("Cache-Control", "no-store")
   async workState(
