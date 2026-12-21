@@ -2,7 +2,9 @@ import type { Metadata } from "next";
 import AuthPage from "../auth-page";
 
 export const metadata: Metadata = {
-  title: "Restablecer contraseña · Kornhwa",
+  title: "Restablecer contraseña",
+  description: "Elige una nueva contraseña para tu cuenta de Kornhwa.",
+  robots: { index: false, follow: false },
 };
 
 export default function ResetPasswordPage() {

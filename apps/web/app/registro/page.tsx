@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import AuthPage from "../auth-page";
 
 export const metadata: Metadata = {
-  title: "Crear cuenta · Kornhwa",
+  title: "Crear cuenta",
+  description:
+    "Crea tu cuenta gratuita en Kornhwa para seguir mangas y manhwas y guardar tu progreso de lectura.",
+  robots: { index: false, follow: false },
 };
 
 export default function RegisterPage() {

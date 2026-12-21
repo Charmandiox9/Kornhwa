@@ -489,3 +489,199 @@
     font-size: 12px;
   }
 }
+
+/* MyLibrary · ManhwaWeb / YupManga / LectorIkigai inspired layout */
+.lib-collection {
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+
+.lib-collection-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.lib-collection-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lib-collection-head h1 {
+  margin: 0;
+  font-size: clamp(1.55rem, 2.6vw, 2.1rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #f4f1ff;
+}
+
+.lib-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  background: #241b38;
+  border: 1px solid #4d3a78;
+  color: #d6c2ff;
+}
+
+.lib-library-intro {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: #9e99b0;
+  max-width: 60ch;
+}
+
+.lib-explore-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.lib-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid #262233;
+  margin-bottom: 28px;
+  padding-bottom: 0;
+  scrollbar-width: none;
+}
+
+.lib-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.lib-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: #a19cb3;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.lib-tab:hover {
+  color: #ece8fa;
+}
+
+.lib-tab.is-active {
+  color: #f6f3ff;
+  border-bottom-color: #935eff;
+}
+
+.lib-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #1b1826;
+  color: #8f8a9f;
+}
+
+.lib-tab.is-active .lib-tab-count {
+  background: #2f204e;
+  color: #dac6ff;
+}
+
+.lib-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 56px 24px;
+  margin: 8px 0 16px;
+  border-radius: 20px;
+  border: 1px solid #282238;
+  background: radial-gradient(
+      circle at 50% 0%,
+      rgba(134, 80, 252, 0.14),
+      transparent 55%
+    ),
+    #14111c;
+}
+
+.lib-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #271b40, #1a1528);
+  border: 1px solid #493673;
+  color: #c29fff;
+  margin-bottom: 4px;
+}
+
+.lib-empty-card h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 750;
+  color: #f4f1ff;
+}
+
+.lib-empty-card p {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #9e99b0;
+}
+
+.lib-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 0 24px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.lib-loading {
+  color: #a49fb5;
+  padding: 32px 0;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .lib-collection {
+    padding-top: 20px;
+  }
+
+  .lib-empty-card {
+    padding: 40px 18px;
+  }
+}

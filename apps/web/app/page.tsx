@@ -457,7 +457,7 @@ export default function Home() {
         )}
       </main>
       <footer className="wrap">
-        Kornhwa · Catálogo de demostración{" "}
+        Kornhwa · Manga, manhwa y cómic en español{" "}
         <a href="#demo-estudio">
           <PenLine />
           Estudio de muestra

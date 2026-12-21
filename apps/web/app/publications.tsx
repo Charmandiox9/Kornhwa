@@ -1541,34 +1541,64 @@ export function MyLibrary({
 
   if (!user) {
     return (
-      <div className="lib-state-box">
-        <p>
-          Inicia sesión para guardar tus series, organizar tu lista y sincronizar
-          tu progreso de lectura.
-        </p>
-        <a className="primary" href="/ingresar">
-          Iniciar sesión
-        </a>
-      </div>
+      <section className="lib-collection" aria-label="Mi colección">
+        <div className="lib-collection-head">
+          <div>
+            <h1>Mis manhwas</h1>
+            <p className="lib-library-intro">
+              Guarda tus series y sincroniza tu progreso en todos tus dispositivos.
+            </p>
+          </div>
+        </div>
+        <div className="lib-empty-card">
+          <div className="lib-empty-icon" aria-hidden="true">
+            <BookOpen size={28} />
+          </div>
+          <h2>Inicia sesión para ver tu lista</h2>
+          <p>
+            Organiza tus lecturas por estado (Siguiendo, Pendiente, Terminado y
+            más) y retoma siempre desde la última página.
+          </p>
+          <a className="primary lib-empty-cta" href="/ingresar">
+            Iniciar sesión
+          </a>
+        </div>
+      </section>
     );
   }
 
-  const filterChoices: { value: string; label: string }[] = [
-    { value: "", label: "Todos" },
+  const filterChoices: {
+    value: string;
+    label: string;
+    count: number;
+  }[] = [
+    { value: "", label: "Todos", count: items.length },
     ...COLLECTION_STATUS_OPTIONS.map((option) => ({
       value: option.label,
       label: option.label,
+      count: items.filter((entry) => entry.status === option.value).length,
     })),
   ];
 
   return (
-    <section aria-label="Mi colección">
-      <p className="lib-library-intro">
-        Organiza tus series por estado. Si quitas una obra de tu lista, tu
-        progreso de lectura se conserva.
-      </p>
+    <section className="lib-collection" aria-label="Mi colección">
+      <div className="lib-collection-head">
+        <div>
+          <div className="lib-collection-title-row">
+            <h1>Mis manhwas</h1>
+            <span className="lib-count-pill">{items.length}</span>
+          </div>
+          <p className="lib-library-intro">
+            Organiza tus series por estado. Si quitas una obra de tu lista, tu
+            progreso de lectura se conserva.
+          </p>
+        </div>
+        <a className="secondary lib-explore-btn" href="#biblioteca">
+          Explorar biblioteca
+        </a>
+      </div>
 
-      <div className="filters">
+      <div className="lib-tabs" role="tablist" aria-label="Filtrar por estado">
         {filterChoices.map((choice) => {
           const isSelected =
             choice.value === ""
@@ -1577,11 +1607,14 @@ export function MyLibrary({
           return (
             <button
               type="button"
+              role="tab"
+              aria-selected={isSelected}
               key={choice.label}
               onClick={() => setFilter(choice.value)}
-              className={isSelected ? "primary" : "secondary"}
+              className={`lib-tab${isSelected ? " is-active" : ""}`}
             >
-              {choice.label}
+              <span>{choice.label}</span>
+              <span className="lib-tab-count">{choice.count}</span>
             </button>
           );
         })}
@@ -1614,28 +1647,46 @@ export function MyLibrary({
       )}
 
       {loading ? (
-        <p>Cargando tus manhwas…</p>
+        <p className="lib-loading">Cargando tus manhwas…</p>
       ) : failed ? (
-        <div className="lib-state-box">
+        <div className="lib-empty-card">
+          <div className="lib-empty-icon" aria-hidden="true">
+            <RotateCcw size={26} />
+          </div>
+          <h2>No pudimos cargar tu colección</h2>
           <p>{errorMessage || "No se pudo cargar Mis manhwas."}</p>
-          <button type="button" className="secondary" onClick={reload}>
+          <button type="button" className="secondary lib-empty-cta" onClick={reload}>
             <RotateCcw size={16} />
             Reintentar
           </button>
         </div>
       ) : items.length === 0 ? (
-        <div className="lib-state-box">
-          <p>Todavía no has guardado obras en Mis manhwas.</p>
-          <a className="primary" href="#biblioteca">
+        <div className="lib-empty-card">
+          <div className="lib-empty-icon" aria-hidden="true">
+            <BookOpen size={28} />
+          </div>
+          <h2>Tu biblioteca personal está vacía</h2>
+          <p>
+            Explora el catálogo y guarda tus mangas, manhwas o cómics favoritos
+            para seguir su avance y no perder ningún capítulo.
+          </p>
+          <a className="primary lib-empty-cta" href="#biblioteca">
             Explorar biblioteca
           </a>
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="lib-state-box">
-          <p>No tienes obras en el estado seleccionado.</p>
+        <div className="lib-empty-card">
+          <div className="lib-empty-icon" aria-hidden="true">
+            <BookOpen size={26} />
+          </div>
+          <h2>Sin obras en este estado</h2>
+          <p>
+            Aún no tienes series marcadas con este filtro. Prueba ver todas tus
+            obras guardadas.
+          </p>
           <button
             type="button"
-            className="secondary"
+            className="secondary lib-empty-cta"
             onClick={() => setFilter("")}
           >
             Ver todas
