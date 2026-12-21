@@ -81,9 +81,8 @@ services:
       retries: 30
 
   seaweedfs-init:
-    build:
-      context: .
-      dockerfile: apps/api/Dockerfile
+    image: kornhwa-api:prod
+    pull_policy: never
     restart: "no"
     working_dir: /app/apps/api
     depends_on:
@@ -142,6 +141,7 @@ services:
         });
 
   api:
+    image: kornhwa-api:prod
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -156,7 +156,6 @@ services:
       seaweedfs-init:
         condition: service_completed_successfully
     environment:
-      NODE_ENV: production
       PORT: 4000
       TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
@@ -202,7 +201,6 @@ services:
       seaweedfs-init:
         condition: service_completed_successfully
     environment:
-      NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
@@ -239,7 +237,6 @@ services:
       api:
         condition: service_healthy
     environment:
-      NODE_ENV: production
       PORT: 3000
       API_ORIGIN: ${API_ORIGIN:-http://api:4000}
       MEDIA_ORIGIN: ${MEDIA_ORIGIN:-}
