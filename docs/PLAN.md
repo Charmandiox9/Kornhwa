@@ -14,6 +14,13 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 12   | Historial, listas, recomendaciones, tendencias y administración  | 8 y 9, integración con 10 y 11   |
 | 13   | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas                |
 
+## Auditoría de fase 13 (validación local parcial · VM pendiente)
+
+- **Validación de configuración.** `docker compose -f compose.prod.yaml config --quiet` validó correctamente con variables de prueba (`exit 0`).
+- **Pruebas integradas previas (con Docker activo en esta misma sesión).** `pnpm test:web` (5/5), `pnpm test:media`, `pnpm test:phase5`, `pnpm test:library`, `pnpm test:studio`, `pnpm test:auth` e `inventory-orphans.mjs` (`dry-run`) pasaron tras aplicar `20261221050000_work_metadata`.
+- **Re-ejecución final.** Al lanzar la pasada final de fase 13, **Docker Desktop** estaba detenido (`dockerDesktopLinuxEngine` no disponible), por lo que las pruebas que requieren PostgreSQL/Redis/SeaweedFS/Mailpit/Nginx no pudieron completarse en esa segunda pasada. No se reportan como re-verificadas tras los últimos commits de fase 11C/12.
+- **Pendiente en VM/Coolify (fuera del entorno local).** Ensayo de capacidad bajo carga simultánea (`13A`), backup y restauración aislada de PostgreSQL + SeaweedFS (`13B`), SMTP productivo, verificación con/sin Nginx multimedia y autorización de despliegue (`13C`).
+
 ## Auditoría de fase 12 (API base implementada)
 
 - **12A · Historial privado (API).** `GET /api/library/history` (cronológico, búsqueda, paginación `limit`/`offset`), `DELETE /api/library/history/:chapterId` y `DELETE /api/library/history` en `LibraryController`/`LibraryService`.

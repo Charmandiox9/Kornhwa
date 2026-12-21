@@ -112,9 +112,9 @@ Usar el ID estable internamente para progreso y permisos. Normalizar decimales, 
 
 **Responsables** — Plataforma y QA independiente. Usar los Dockerfiles y `compose.prod.yaml` existentes. Seguir el [procedimiento para Coolify](DESPLIEGUE-COOLIFY.md).
 
-- [ ] **13A · Capacidad.** Repetir pruebas con navegación, lector, importaciones y descargas simultáneas. Registrar CPU, memoria, disco, tráfico, latencia p95, errores y demora de cola. Fijar límites de concurrencia según la VM medida y comparar con 8. Documentar coste de miniaturas, versiones y respaldos.
-- [ ] **13B · Recuperación.** Ensayar instalación limpia y actualización, creación del bucket privado, alta del administrador inicial, SMTP y recuperación de cuenta. Restaurar PostgreSQL y objetos en un entorno aislado, reconstruir la cola y comprobar lectura y descarga. Registrar tiempos, pérdida máxima observada y procedimiento para volver a la versión compatible.
-- [ ] **13C · Entrega.** Probar con y sin Nginx multimedia, comprobar retirada tras caché, revisar permisos y ejecutar los recorridos integrados. Registrar versión, evidencias, límites, incidencias, responsables y decisión de lanzamiento. El despliegue real requiere autorización explícita.
+- [ ] **13A · Capacidad.** Repetir pruebas con navegación, lector, importaciones y descargas simultáneas. Registrar CPU, memoria, disco, tráfico, latencia p95, errores y demora de cola. Fijar límites de concurrencia según la VM medida y comparar con 8. Documentar coste de miniaturas, versiones y respaldos. _(Pendiente de ejecución en la VM de destino.)_
+- [ ] **13B · Recuperación.** Ensayar instalación limpia y actualización, creación del bucket privado, alta del administrador inicial, SMTP y recuperación de cuenta. Restaurar PostgreSQL y objetos en un entorno aislado, reconstruir la cola y comprobar lectura y descarga. _(Configuración `compose.prod.yaml` validada en local; pendiente de ensayo real en la VM.)_
+- [ ] **13C · Entrega.** Probar con y sin Nginx multimedia, comprobar retirada tras caché, revisar permisos y ejecutar los recorridos integrados. _(Pruebas integradas locales en verde con Docker activo tras Fase 8–10; repetir con Docker activo tras los últimos cambios de Fase 11C/12 y autorizar despliegue explícito.)_
 
 **Cierre.** Bloquear la entrega ante pérdida de datos, exposición de borradores, permisos incorrectos, fallo del recorrido principal o restauración fallida. Distinguir pruebas locales de las ejecutadas en la VM. Registrar como pendientes las comprobaciones remotas que no hayan podido realizarse.
 
