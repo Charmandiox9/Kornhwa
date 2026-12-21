@@ -90,7 +90,7 @@ export default function Home() {
   useEffect(() => {
     setSaved(JSON.parse(localStorage.getItem(listKey) || "{}"));
   }, [listKey]);
-  const [section, arg] = path.split("/"),
+  const [section, arg, subarg] = path.split("/"),
     home = section === "inicio",
     detail = section === "obra",
     collection = section === "mis-manhwas";
@@ -229,7 +229,11 @@ export default function Home() {
               : "Comprobando acceso…"}
           </p>
         ) : !query && section === "estudio" ? (
-          <Publisher />
+          <Publisher
+            key={`${arg || ""}:${subarg || ""}`}
+            initialWorkId={arg}
+            initialAction={subarg}
+          />
         ) : !query && section === "serie" ? (
           <WorkDetail key={arg} id={arg} user={user} />
         ) : !query && collection ? (

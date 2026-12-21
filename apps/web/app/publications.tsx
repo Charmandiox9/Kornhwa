@@ -8,13 +8,16 @@ import {
   ChevronLeft,
   ChevronRight,
   RotateCcw,
+  Settings,
   Trash2,
+  Upload,
 } from "lucide-react";
 import "./library.css";
 
 export type LibraryUser = {
   id: string;
   name?: string | null;
+  roles?: string[];
 };
 
 export type CollectionStatus =
@@ -717,6 +720,23 @@ export function WorkDetail({
                   <a className="secondary" href="/ingresar">
                     Inicia sesión para seguir
                   </a>
+                )}
+                {user?.roles?.some(
+                  (role) => role === "ADMIN" || role === "PUBLISHER",
+                ) && (
+                  <>
+                    <a
+                      className="secondary"
+                      href={"#estudio/" + work.id + "/nuevo-capitulo"}
+                    >
+                      <Upload size={16} />
+                      Subir capítulo
+                    </a>
+                    <a className="secondary" href={"#estudio/" + work.id}>
+                      <Settings size={16} />
+                      Editar obra
+                    </a>
+                  </>
                 )}
               </div>
               {collectionMessage && (

@@ -124,9 +124,15 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
-export default function Publisher() {
+export default function Publisher({
+  initialWorkId,
+  initialAction,
+}: {
+  initialWorkId?: string;
+  initialAction?: string;
+} = {}) {
   const [works, setWorks] = useState<Work[]>([]),
-    [workId, setWorkId] = useState(""),
+    [workId, setWorkId] = useState(initialWorkId || ""),
     [chapterId, setChapterId] = useState(""),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -148,6 +154,15 @@ export default function Publisher() {
     [chapterUploadDrag, setChapterUploadDrag] = useState(false),
     [draggingPageIndex, setDraggingPageIndex] = useState<number | null>(null),
     [dragOverPageIndex, setDragOverPageIndex] = useState<number | null>(null);
+  const appliedInitialRef = useRef(false);
+  useEffect(() => {
+    if (appliedInitialRef.current || !initialWorkId || !works.length) return;
+    if (works.some((w) => w.id === initialWorkId)) {
+      setWorkId(initialWorkId);
+      if (initialAction === "nuevo-capitulo") setForm("chapter");
+      appliedInitialRef.current = true;
+    }
+  }, [initialWorkId, initialAction, works]);
   const drag = useRef(-1),
     input = useRef<HTMLInputElement>(null),
     createCoverInput = useRef<HTMLInputElement>(null),
