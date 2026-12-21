@@ -1,0 +1,1735 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import "./library.css";
+
+export type LibraryUser = {
+  id: string;
+  name?: string | null;
+};
+
+export type CollectionStatus =
+  | "FOLLOWING"
+  | "PENDING"
+  | "COMPLETED"
+  | "ON_HOLD"
+  | "DROPPED";
+
+export type WorkType = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
+export type WorkStatus = "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED";
+
+export type ChapterSummary = {
+  id: string;
+  title: string | null;
+  number: string;
+  publishedAt: string;
+  editorialOrder?: number;
+};
+
+export type WorkSummary = {
+  id: string;
+  title: string;
+  author: string | null;
+  synopsis: string;
+  type: string;
+  status?: string;
+  genres: string[];
+  downloadsEnabled?: boolean;
+  cover: string;
+  chapters: ChapterSummary[];
+};
+
+export type ReaderPage = {
+  id: string;
+  stableId?: string;
+  width: number;
+  height: number;
+};
+
+export type ChapterDetail = ChapterSummary & {
+  work: { id: string; title: string; type?: string };
+  prevChapterId?: string | null;
+  nextChapterId?: string | null;
+  pages: ReaderPage[];
+};
+
+export type ReadingProgress = {
+  chapterId: string;
+  pageId: string;
+  position: string;
+  version: number;
+  updatedAt: string;
+};
+
+export type LibraryWorkState = {
+  collection: { status: CollectionStatus; updatedAt: string } | null;
+  progress: ReadingProgress | null;
+  readChapterIds: string[];
+};
+
+export type CollectionEntry = {
+  workId: string;
+  status: CollectionStatus;
+  updatedAt: string;
+  work: {
+    id: string;
+    title: string;
+    type: string;
+    status: string;
+    cover: string | null;
+    latestChapter: {
+      id: string;
+      number: string;
+      title: string | null;
+      publishedAt: string;
+    } | null;
+  };
+  progress: ReadingProgress | null;
+};
+
+const WORK_TYPE_LABELS: Record<string, string> = {
+  MANHWA: "Manhwa",
+  MANHUA: "Manhua",
+  MANGA: "Manga",
+  COMIC: "Cómic",
+};
+
+const WORK_STATUS_LABELS: Record<string, string> = {
+  ONGOING: "En curso",
+  COMPLETED: "Terminado",
+  HIATUS: "En pausa",
+  CANCELLED: "Cancelado",
+};
+
+const COLLECTION_STATUS_LABELS: Record<CollectionStatus, string> = {
+  FOLLOWING: "Siguiendo",
+  PENDING: "Pendiente",
+  COMPLETED: "Terminado",
+  ON_HOLD: "En pausa",
+  DROPPED: "Abandonado",
+};
+
+const COLLECTION_STATUS_OPTIONS: { value: CollectionStatus; label: string }[] = [
+  { value: "FOLLOWING", label: "Siguiendo" },
+  { value: "PENDING", label: "Pendiente" },
+  { value: "COMPLETED", label: "Terminado" },
+  { value: "ON_HOLD", label: "En pausa" },
+  { value: "DROPPED", label: "Abandonado" },
+];
+
+const TYPE_PARAM_BY_FILTER: Record<string, WorkType> = {
+  MANHWA: "MANHWA",
+  Manhwa: "MANHWA",
+  MANHUA: "MANHUA",
+  Manhua: "MANHUA",
+  MANGA: "MANGA",
+  Manga: "MANGA",
+  COMIC: "COMIC",
+  Cómic: "COMIC",
+};
+
+const WORK_STATUS_PARAM_BY_FILTER: Record<string, WorkStatus> = {
+  ONGOING: "ONGOING",
+  "En curso": "ONGOING",
+  COMPLETED: "COMPLETED",
+  Terminado: "COMPLETED",
+  HIATUS: "HIATUS",
+  "En pausa": "HIATUS",
+  CANCELLED: "CANCELLED",
+  Cancelado: "CANCELLED",
+};
+
+const COLLECTION_STATUS_BY_FILTER: Record<string, CollectionStatus> = {
+  FOLLOWING: "FOLLOWING",
+  Siguiendo: "FOLLOWING",
+  PENDING: "PENDING",
+  Pendiente: "PENDING",
+  COMPLETED: "COMPLETED",
+  Terminado: "COMPLETED",
+  ON_HOLD: "ON_HOLD",
+  "En pausa": "ON_HOLD",
+  DROPPED: "DROPPED",
+  Abandonado: "DROPPED",
+};
+
+function media(id: string) {
+  return "/media/pages/" + id;
+}
+
+class ApiError extends Error {
+  status: number;
+  body: Record<string, unknown>;
+
+  constructor(
+    status: number,
+    message: string,
+    body: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function fetchJson<T>(
+  path: string,
+  init: RequestInit = {},
+  signal?: AbortSignal,
+): Promise<T> {
+  const isMutation =
+    init.method !== undefined && init.method.toUpperCase() !== "GET";
+  const headers = new Headers(init.headers);
+  if (isMutation && path.startsWith("/api/library")) {
+    headers.set("X-Kornhwa", "library");
+  }
+  if (
+    init.body !== undefined &&
+    !(init.body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+
+  const data = (await response.json().catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  if (!response.ok) {
+    const message =
+      typeof data.message === "string" && data.message
+        ? data.message
+        : "No se pudo completar la solicitud.";
+    throw new ApiError(response.status, message, data);
+  }
+  return data as T;
+}
+
+function useResource<T>(path: string | null) {
+  const [result, setResult] = useState<T | undefined>(undefined);
+  const [loading, setLoading] = useState(Boolean(path));
+  const [failed, setFailed] = useState(false);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  const reload = useCallback(() => {
+    setRetry((i) => i + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!path) {
+      setResult(undefined);
+      setLoading(false);
+      setFailed(false);
+      setErrorStatus(null);
+      setErrorMessage("");
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true);
+    setFailed(false);
+    setErrorStatus(null);
+    setErrorMessage("");
+
+    fetchJson<T>(path, {}, controller.signal)
+      .then((data) => {
+        if (!active) return;
+        setResult(data);
+        setLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setFailed(true);
+        setLoading(false);
+        if (error instanceof ApiError) {
+          setErrorStatus(error.status);
+          setErrorMessage(error.message);
+        } else {
+          setErrorStatus(null);
+          setErrorMessage("No se pudo cargar la información.");
+        }
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [path, retry]);
+
+  return { result, loading, failed, errorStatus, errorMessage, reload };
+}
+
+export function useGenres() {
+  const resource = useResource<string[]>("/api/catalog/genres");
+  return {
+    genres: resource.result ?? [],
+    loading: resource.loading,
+    failed: resource.failed,
+    reload: resource.reload,
+  };
+}
+
+export function usePublications(
+  section: string,
+  query: string,
+  filter: string,
+  extra?: { genre?: string; status?: string },
+) {
+  const trimmedQuery = query.trim();
+  const mappedType = !trimmedQuery ? TYPE_PARAM_BY_FILTER[filter] : undefined;
+  const mappedGenre = !trimmedQuery ? extra?.genre?.trim() : undefined;
+  const mappedStatus = !trimmedQuery && extra?.status
+    ? WORK_STATUS_PARAM_BY_FILTER[extra.status.trim()]
+    : undefined;
+
+  const catalogPath = useMemo(() => {
+    const params = new URLSearchParams();
+    if (trimmedQuery) params.set("q", trimmedQuery);
+    if (mappedType) params.set("type", mappedType);
+    if (mappedGenre) params.set("genre", mappedGenre);
+    if (mappedStatus) params.set("status", mappedStatus);
+    const qs = params.toString();
+    return qs ? `/api/catalog?${qs}` : "/api/catalog";
+  }, [trimmedQuery, mappedType, mappedGenre, mappedStatus]);
+
+  const resource = useResource<WorkSummary[]>(catalogPath);
+  const genresResource = useGenres();
+  const { result = [], reload, loading, failed } = resource;
+
+  useEffect(() => {
+    if (
+      section === "inicio" ||
+      section === "biblioteca" ||
+      section === "ultimos"
+    ) {
+      reload();
+    }
+  }, [section, reload]);
+
+  const rows = useMemo(() => {
+    const lowerQuery = trimmedQuery.toLowerCase();
+    return result
+      .filter((w) => {
+        if (lowerQuery) {
+          return (
+            w.title.toLowerCase().includes(lowerQuery) ||
+            (w.author ? w.author.toLowerCase().includes(lowerQuery) : false)
+          );
+        }
+        if (mappedType && w.type !== mappedType) return false;
+        if (mappedGenre && !w.genres.includes(mappedGenre)) return false;
+        if (mappedStatus && w.status && w.status !== mappedStatus) return false;
+        return true;
+      })
+      .flatMap((w) => {
+        const latest = [...w.chapters].sort((a, b) =>
+          b.publishedAt.localeCompare(a.publishedAt),
+        );
+        return (
+          section === "ultimos" && !trimmedQuery ? latest : latest.slice(0, 1)
+        ).map((c) => ({ w, c }));
+      })
+      .sort((a, b) => b.c.publishedAt.localeCompare(a.c.publishedAt));
+  }, [result, trimmedQuery, mappedType, mappedGenre, mappedStatus, section]);
+
+  const empty = !loading && !failed && rows.length === 0;
+
+  return {
+    rows,
+    genres: genresResource.genres,
+    empty,
+    ...resource,
+  };
+}
+
+export function PublishedCards({
+  rows,
+}: {
+  rows: ReturnType<typeof usePublications>["rows"];
+}) {
+  return rows.map(({ w, c }) => {
+    const typeLabel = WORK_TYPE_LABELS[w.type] ?? w.type;
+    const statusLabel = w.status ? WORK_STATUS_LABELS[w.status] : undefined;
+    return (
+      <article key={c.id}>
+        <a className="cover" href={"#serie/" + w.id}>
+          <img loading="lazy" src={media(w.cover)} alt={w.title} />
+          <span>{typeLabel}</span>
+          {statusLabel && (
+            <span className="lib-card-status">{statusLabel}</span>
+          )}
+        </a>
+        <a className="title" href={"#serie/" + w.id}>
+          {w.title}
+        </a>
+        <a className="chapter" href={"#publicado/" + c.id}>
+          Capítulo {c.number}
+          <ChevronRight />
+        </a>
+      </article>
+    );
+  });
+}
+
+export function WorkDetail({
+  id,
+  user = null,
+}: {
+  id: string;
+  user?: LibraryUser | null;
+}) {
+  const workPath = id ? `/api/catalog/works/${encodeURIComponent(id)}` : null;
+  const {
+    result: work,
+    loading,
+    failed,
+    errorStatus,
+    errorMessage,
+    reload,
+  } = useResource<WorkSummary>(workPath);
+
+  const [library, setLibrary] = useState<LibraryWorkState | null>(null);
+  const [libraryError, setLibraryError] = useState("");
+  const [savingCollection, setSavingCollection] = useState(false);
+  const [collectionMessage, setCollectionMessage] = useState("");
+  const [collectionError, setCollectionError] = useState("");
+  const [togglingChapterIds, setTogglingChapterIds] = useState<string[]>([]);
+
+  const loadLibrary = useCallback(async (workId: string, signal?: AbortSignal) => {
+    setLibraryError("");
+    try {
+      const data = await fetchJson<LibraryWorkState>(
+        `/api/library/works/${encodeURIComponent(workId)}`,
+        {},
+        signal,
+      );
+      if (!signal?.aborted) setLibrary(data);
+    } catch (error: unknown) {
+      if (signal?.aborted) return;
+      setLibraryError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo cargar tu estado de seguimiento.",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id || !id) {
+      setLibrary(null);
+      setLibraryError("");
+      setCollectionError("");
+      setCollectionMessage("");
+      return;
+    }
+    const controller = new AbortController();
+    void loadLibrary(id, controller.signal);
+    return () => controller.abort();
+  }, [id, user?.id, loadLibrary]);
+
+  async function handleCollectionChange(nextValue: string) {
+    if (!work || !user) return;
+    setCollectionError("");
+    setCollectionMessage("");
+    setSavingCollection(true);
+    try {
+      if (!nextValue) {
+        await fetchJson<{ removed: boolean }>(
+          `/api/library/collection/${encodeURIComponent(work.id)}`,
+          { method: "DELETE" },
+        );
+        setLibrary((prev) => ({
+          collection: null,
+          progress: prev?.progress ?? null,
+          readChapterIds: prev?.readChapterIds ?? [],
+        }));
+        setCollectionMessage(
+          "Quitado de Mis manhwas. Tu progreso de lectura se conserva.",
+        );
+      } else {
+        const status = nextValue as CollectionStatus;
+        const saved = await fetchJson<{
+          workId: string;
+          status: CollectionStatus;
+          updatedAt: string;
+        }>(`/api/library/collection/${encodeURIComponent(work.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({ status }),
+        });
+        setLibrary((prev) => ({
+          collection: { status: saved.status, updatedAt: saved.updatedAt },
+          progress: prev?.progress ?? null,
+          readChapterIds: prev?.readChapterIds ?? [],
+        }));
+        setCollectionMessage(
+          `Guardado en Mis manhwas como «${COLLECTION_STATUS_LABELS[saved.status]}».`,
+        );
+      }
+    } catch (error: unknown) {
+      setCollectionError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo guardar el estado en tu lista.",
+      );
+    } finally {
+      setSavingCollection(false);
+    }
+  }
+
+  async function handleToggleRead(chapterId: string, currentlyRead: boolean) {
+    if (!user) return;
+    setCollectionError("");
+    setTogglingChapterIds((prev) =>
+      prev.includes(chapterId) ? prev : [...prev, chapterId],
+    );
+    try {
+      const response = await fetchJson<{ chapterId: string; read: boolean }>(
+        `/api/library/read/${encodeURIComponent(chapterId)}`,
+        { method: currentlyRead ? "DELETE" : "POST" },
+      );
+      setLibrary((prev) => {
+        const existing = prev?.readChapterIds ?? [];
+        const nextRead = response.read
+          ? Array.from(new Set([...existing, chapterId]))
+          : existing.filter((entry) => entry !== chapterId);
+        return {
+          collection: prev?.collection ?? null,
+          progress: prev?.progress ?? null,
+          readChapterIds: nextRead,
+        };
+      });
+    } catch (error: unknown) {
+      setCollectionError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo actualizar el estado del capítulo.",
+      );
+    } finally {
+      setTogglingChapterIds((prev) => prev.filter((item) => item !== chapterId));
+    }
+  }
+
+  const readSet = useMemo(
+    () => new Set(library?.readChapterIds ?? []),
+    [library?.readChapterIds],
+  );
+
+  const progressChapter = useMemo(() => {
+    if (!work || !library?.progress?.chapterId) return null;
+    return (
+      work.chapters.find((c) => c.id === library.progress?.chapterId) ?? null
+    );
+  }, [work, library?.progress?.chapterId]);
+
+  const firstChapter = work?.chapters[0] ?? null;
+  const currentCollectionStatus = library?.collection?.status ?? "";
+  const typeLabel = work ? WORK_TYPE_LABELS[work.type] ?? work.type : "";
+  const statusLabel = work?.status
+    ? WORK_STATUS_LABELS[work.status] ?? work.status
+    : "";
+
+  return (
+    <>
+      <a href="#biblioteca" className="back">
+        <ArrowLeft />
+        Biblioteca
+      </a>
+      {loading ? (
+        <p>Cargando…</p>
+      ) : failed ? (
+        <div className="lib-state-box">
+          <p>
+            {errorStatus === 404
+              ? errorMessage || "Esta obra no está disponible."
+              : errorMessage || "No se pudo cargar la obra."}
+          </p>
+          {errorStatus !== 404 && (
+            <button type="button" className="secondary" onClick={reload}>
+              <RotateCcw size={16} />
+              Reintentar
+            </button>
+          )}
+        </div>
+      ) : !work ? (
+        <p>Esta obra no está disponible.</p>
+      ) : (
+        <>
+          <section className="detail lib-detail">
+            <img src={media(work.cover)} alt="" />
+            <div className="lib-detail-body">
+              <div className="lib-badges">
+                <span className="lib-badge">{typeLabel}</span>
+                {statusLabel && (
+                  <span className="lib-badge lib-badge-status">
+                    {statusLabel}
+                  </span>
+                )}
+              </div>
+              <h1>{work.title}</h1>
+              {work.author && (
+                <strong className="lib-author">{work.author}</strong>
+              )}
+              {work.genres.length > 0 && (
+                <div className="lib-genres" aria-label="Géneros">
+                  {work.genres.map((genre) => (
+                    <span className="lib-genre-chip" key={genre}>
+                      {genre}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p>{work.synopsis}</p>
+              <div className="actions">
+                {progressChapter ? (
+                  <a
+                    className="primary"
+                    href={"#publicado/" + progressChapter.id}
+                  >
+                    <BookOpen />
+                    Continuar Cap. {progressChapter.number}
+                  </a>
+                ) : (
+                  firstChapter && (
+                    <a
+                      className="primary"
+                      href={"#publicado/" + firstChapter.id}
+                    >
+                      <BookOpen />
+                      Empezar a leer
+                    </a>
+                  )
+                )}
+                {user ? (
+                  <div className="lib-collection-control">
+                    <select
+                      aria-label="Estado en Mis manhwas"
+                      value={currentCollectionStatus}
+                      disabled={savingCollection}
+                      onChange={(e) => void handleCollectionChange(e.target.value)}
+                    >
+                      <option value="">
+                        {currentCollectionStatus
+                          ? "Quitar de mi lista"
+                          : "Guardar en mi lista"}
+                      </option>
+                      {COLLECTION_STATUS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <a className="secondary" href="#ingresar">
+                    Inicia sesión para seguir
+                  </a>
+                )}
+              </div>
+              {collectionMessage && (
+                <p className="lib-hint" role="status">
+                  {collectionMessage}
+                </p>
+              )}
+              {libraryError && (
+                <div className="lib-alert" role="alert">
+                  <span>{libraryError}</span>
+                  <button
+                    type="button"
+                    className="lib-inline-btn"
+                    onClick={() => void loadLibrary(work.id)}
+                  >
+                    Reintentar
+                  </button>
+                </div>
+              )}
+              {collectionError && (
+                <div className="lib-alert" role="alert">
+                  <span>{collectionError}</span>
+                </div>
+              )}
+            </div>
+          </section>
+
+          <div className="lib-chapters-head">
+            <h2>Capítulos</h2>
+            {user && readSet.size > 0 && (
+              <span>
+                {readSet.size} de {work.chapters.length} leídos
+              </span>
+            )}
+          </div>
+          <div className="lib-chapter-list">
+            {[...work.chapters].reverse().map((c) => {
+              const isRead = readSet.has(c.id);
+              const isToggling = togglingChapterIds.includes(c.id);
+              return (
+                <div
+                  className={`lib-chapter-row${isRead ? " is-read" : ""}`}
+                  key={c.id}
+                >
+                  <a className="lib-chapter-link" href={"#publicado/" + c.id}>
+                    <span className="lib-chapter-title">
+                      Capítulo {c.number}
+                      {c.title ? " · " + c.title : ""}
+                    </span>
+                    <span className="lib-chapter-meta">
+                      {isRead && (
+                        <span className="lib-read-pill">
+                          <Check size={13} />
+                          Leído
+                        </span>
+                      )}
+                      <ChevronRight size={18} />
+                    </span>
+                  </a>
+                  {user && work.downloadsEnabled && (
+                    <a
+                      className="lib-read-toggle"
+                      href={"/api/downloads/chapters/" + encodeURIComponent(c.id)}
+                      aria-label={`Descargar capítulo ${c.number} en ZIP`}
+                    >
+                      ZIP
+                    </a>
+                  )}
+                  {user && (
+                    <button
+                      type="button"
+                      className="lib-read-toggle"
+                      aria-pressed={isRead}
+                      aria-label={
+                        isRead
+                          ? `Desmarcar capítulo ${c.number} como leído`
+                          : `Marcar capítulo ${c.number} como leído`
+                      }
+                      disabled={isToggling}
+                      onClick={() => void handleToggleRead(c.id, isRead)}
+                    >
+                      {isRead ? "Leído" : "Marcar leído"}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Panel({
+  page,
+  index,
+}: {
+  page: ReaderPage;
+  index: number;
+}) {
+  const [error, setError] = useState(false);
+  return error ? (
+    <button
+      type="button"
+      className="secondary lib-reader-page-retry"
+      onClick={() => setError(false)}
+    >
+      Reintentar página {index + 1}
+    </button>
+  ) : (
+    <img
+      loading={index ? "lazy" : "eager"}
+      src={media(page.id)}
+      alt={"Página " + (index + 1)}
+      width={page.width}
+      height={page.height}
+      style={{ height: "auto" }}
+      onError={() => setError(true)}
+    />
+  );
+}
+
+export function PublishedReader({
+  id,
+  user = null,
+}: {
+  id: string;
+  user?: LibraryUser | null;
+}) {
+  const chapterPath = id
+    ? "/api/catalog/chapters/" + encodeURIComponent(id)
+    : null;
+  const {
+    result,
+    loading,
+    failed,
+    errorMessage,
+    reload,
+  } = useResource<ChapterDetail>(chapterPath);
+
+  const [index, setIndex] = useState(0);
+  const [single, setSingle] = useState(false);
+  const [library, setLibrary] = useState<LibraryWorkState | null>(null);
+  const [libraryReady, setLibraryReady] = useState(false);
+  const [resumeNotice, setResumeNotice] = useState("");
+  const [conflictState, setConflictState] = useState<{
+    message: string;
+    pageIndex: number | null;
+  } | null>(null);
+  const [progressError, setProgressError] = useState("");
+  const [markingRead, setMarkingRead] = useState(false);
+
+  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const singleRef = useRef(single);
+  const activeContinuousIndexRef = useRef(0);
+  const versionRef = useRef(0);
+  const lastSavedStableIdRef = useRef<string | null>(null);
+  const savingProgressRef = useRef(false);
+  const queuedPageIndexRef = useRef<number | null>(null);
+  const scrollDebounceRef = useRef<number | null>(null);
+  const resumedChapterRef = useRef<string | null>(null);
+  const autoMarkedReadRef = useRef<string | null>(null);
+  const isReadRef = useRef(false);
+
+  singleRef.current = single;
+
+  const isRead = Boolean(
+    result && library?.readChapterIds.includes(result.id),
+  );
+  isReadRef.current = isRead;
+
+  useEffect(() => {
+    setIndex(0);
+    setResumeNotice("");
+    setConflictState(null);
+    setProgressError("");
+    activeContinuousIndexRef.current = 0;
+    lastSavedStableIdRef.current = null;
+    queuedPageIndexRef.current = null;
+    resumedChapterRef.current = null;
+    autoMarkedReadRef.current = null;
+    if (scrollDebounceRef.current !== null) {
+      window.clearTimeout(scrollDebounceRef.current);
+      scrollDebounceRef.current = null;
+    }
+  }, [id]);
+
+  const workId = result?.work.id ?? "";
+
+  useEffect(() => {
+    if (!user?.id || !workId) {
+      setLibrary(null);
+      setLibraryReady(false);
+      versionRef.current = 0;
+      return;
+    }
+    const controller = new AbortController();
+    setLibraryReady(false);
+    fetchJson<LibraryWorkState>(
+      `/api/library/works/${encodeURIComponent(workId)}`,
+      {},
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        setLibrary(data);
+        versionRef.current = data.progress?.version ?? 0;
+        setLibraryReady(true);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setLibraryReady(true);
+      });
+    return () => controller.abort();
+  }, [user?.id, workId]);
+
+  const scrollToContinuousPage = useCallback((targetIndex: number) => {
+    window.requestAnimationFrame(() => {
+      const target = pageRefs.current[targetIndex];
+      if (!target) return;
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      target.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    });
+  }, []);
+
+  // Apply resume once chapter and library state are both loaded
+  useEffect(() => {
+    if (!result || !user?.id || !libraryReady) return;
+    if (resumedChapterRef.current === result.id) return;
+    resumedChapterRef.current = result.id;
+
+    const saved = library?.progress;
+    if (!saved || saved.chapterId !== result.id) return;
+    const matchIndex = result.pages.findIndex(
+      (page) => page.stableId && page.stableId === saved.pageId,
+    );
+    if (matchIndex < 0) return;
+
+    lastSavedStableIdRef.current = result.pages[matchIndex]?.stableId ?? null;
+    if (matchIndex > 0) {
+      setIndex(matchIndex);
+      activeContinuousIndexRef.current = matchIndex;
+      setResumeNotice(`Retomaste en página ${matchIndex + 1}`);
+      if (!singleRef.current) {
+        scrollToContinuousPage(matchIndex);
+      }
+    }
+  }, [result, user?.id, libraryReady, library?.progress, scrollToContinuousPage]);
+
+  const markChapterRead = useCallback(
+    async (forceToggle = false) => {
+      if (!result || !user?.id) return;
+      const currentlyRead = isReadRef.current;
+      if (!forceToggle && currentlyRead) return;
+      const method = forceToggle && currentlyRead ? "DELETE" : "POST";
+      setMarkingRead(true);
+      try {
+        const response = await fetchJson<{ chapterId: string; read: boolean }>(
+          `/api/library/read/${encodeURIComponent(result.id)}`,
+          { method },
+        );
+        setLibrary((prev) => {
+          const existing = prev?.readChapterIds ?? [];
+          const nextRead = response.read
+            ? Array.from(new Set([...existing, result.id]))
+            : existing.filter((entry) => entry !== result.id);
+          return {
+            collection: prev?.collection ?? null,
+            progress: prev?.progress ?? null,
+            readChapterIds: nextRead,
+          };
+        });
+      } catch (error: unknown) {
+        setProgressError(
+          error instanceof Error
+            ? error.message
+            : "No se pudo marcar el capítulo como leído.",
+        );
+      } finally {
+        setMarkingRead(false);
+      }
+    },
+    [result, user?.id],
+  );
+
+  const enqueueProgressSave = useCallback(
+    async (targetPageIndex: number) => {
+      if (!result || !user?.id || !libraryReady) return;
+      if (savingProgressRef.current) {
+        queuedPageIndexRef.current = targetPageIndex;
+        return;
+      }
+
+      savingProgressRef.current = true;
+      let nextIndex: number | null = targetPageIndex;
+
+      try {
+        while (nextIndex !== null) {
+          const page = result.pages[nextIndex];
+          queuedPageIndexRef.current = null;
+          if (!page?.stableId || page.stableId === lastSavedStableIdRef.current) {
+            nextIndex = queuedPageIndexRef.current;
+            continue;
+          }
+
+          const total = result.pages.length;
+          const position =
+            total <= 1 ? 1 : Number((nextIndex / (total - 1)).toFixed(4));
+
+          try {
+            const saved = await fetchJson<
+              ReadingProgress & { workId: string }
+            >(`/api/library/progress/${encodeURIComponent(result.work.id)}`, {
+              method: "PUT",
+              body: JSON.stringify({
+                chapterId: result.id,
+                pageId: page.stableId,
+                position,
+                version: versionRef.current,
+              }),
+            });
+            versionRef.current = saved.version;
+            lastSavedStableIdRef.current = saved.pageId;
+            setProgressError("");
+            setLibrary((prev) => ({
+              collection: prev?.collection ?? null,
+              progress: {
+                chapterId: saved.chapterId,
+                pageId: saved.pageId,
+                position: saved.position,
+                version: saved.version,
+                updatedAt: saved.updatedAt,
+              },
+              readChapterIds: prev?.readChapterIds ?? [],
+            }));
+          } catch (error: unknown) {
+            if (error instanceof ApiError && error.status === 409) {
+              queuedPageIndexRef.current = null;
+              const currentBody = error.body.current as
+                | ReadingProgress
+                | undefined;
+              let freshState: LibraryWorkState | null = null;
+              try {
+                freshState = await fetchJson<LibraryWorkState>(
+                  `/api/library/works/${encodeURIComponent(result.work.id)}`,
+                );
+              } catch {
+                // Fall back to `current` included in 409 payload if refetch fails.
+              }
+              const resolvedProgress = freshState?.progress ?? currentBody ?? null;
+              if (resolvedProgress) {
+                versionRef.current = resolvedProgress.version;
+                lastSavedStableIdRef.current = resolvedProgress.pageId;
+              }
+              if (freshState) {
+                setLibrary(freshState);
+              } else if (currentBody) {
+                setLibrary((prev) => ({
+                  collection: prev?.collection ?? null,
+                  progress: currentBody,
+                  readChapterIds: prev?.readChapterIds ?? [],
+                }));
+              }
+              const matchedIndex =
+                resolvedProgress?.chapterId === result.id
+                  ? result.pages.findIndex(
+                      (item) =>
+                        item.stableId &&
+                        item.stableId === resolvedProgress.pageId,
+                    )
+                  : -1;
+              setConflictState({
+                message: "Tu progreso cambió en otro dispositivo.",
+                pageIndex: matchedIndex >= 0 ? matchedIndex : null,
+              });
+              break;
+            } else {
+              setProgressError(
+                error instanceof Error
+                  ? error.message
+                  : "No se pudo guardar tu progreso.",
+              );
+            }
+          }
+
+          nextIndex = queuedPageIndexRef.current;
+        }
+      } finally {
+        savingProgressRef.current = false;
+      }
+    },
+    [result, user?.id, libraryReady],
+  );
+
+  // Auto-mark chapter as read when reaching last page in single-page mode
+  useEffect(() => {
+    if (!result || !user?.id || !libraryReady || !single) return;
+    if (result.pages.length === 0) return;
+    if (index === result.pages.length - 1 && !isRead) {
+      if (autoMarkedReadRef.current === result.id) return;
+      autoMarkedReadRef.current = result.id;
+      void markChapterRead(false);
+    }
+  }, [result, user?.id, libraryReady, single, index, isRead, markChapterRead]);
+
+  // Observe visible pages in continuous mode for debounced progress saving & auto-read
+  useEffect(() => {
+    if (!result || single) return;
+    const total = result.pages.length;
+    if (total === 0) return;
+
+    function detectVisiblePage(): number {
+      const anchorY = window.innerHeight * 0.35;
+      let bestIndex = activeContinuousIndexRef.current;
+      let bestDistance = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < total; i += 1) {
+        const el = pageRefs.current[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= anchorY && rect.bottom >= anchorY) {
+          return i;
+        }
+        const distance = Math.min(
+          Math.abs(rect.top - anchorY),
+          Math.abs(rect.bottom - anchorY),
+        );
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          bestIndex = i;
+        }
+      }
+      return bestIndex;
+    }
+
+    function scheduleVisibleSave() {
+      const currentVisible = detectVisiblePage();
+      activeContinuousIndexRef.current = currentVisible;
+
+      if (
+        user?.id &&
+        libraryReady &&
+        currentVisible === total - 1 &&
+        !isReadRef.current &&
+        autoMarkedReadRef.current !== result?.id
+      ) {
+        autoMarkedReadRef.current = result?.id ?? null;
+        void markChapterRead(false);
+      }
+
+      if (!user?.id || !libraryReady) return;
+      if (scrollDebounceRef.current !== null) {
+        window.clearTimeout(scrollDebounceRef.current);
+      }
+      scrollDebounceRef.current = window.setTimeout(() => {
+        scrollDebounceRef.current = null;
+        void enqueueProgressSave(activeContinuousIndexRef.current);
+      }, 800);
+    }
+
+    const observer =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (entries) => {
+              let changed = false;
+              for (const entry of entries) {
+                if (entry.isIntersecting) {
+                  changed = true;
+                  const idx = Number(
+                    (entry.target as HTMLElement).dataset.pageIndex,
+                  );
+                  if (
+                    user?.id &&
+                    libraryReady &&
+                    idx === total - 1 &&
+                    !isReadRef.current &&
+                    autoMarkedReadRef.current !== result.id
+                  ) {
+                    autoMarkedReadRef.current = result.id;
+                    void markChapterRead(false);
+                  }
+                }
+              }
+              if (changed) {
+                const visible = detectVisiblePage();
+                if (visible !== activeContinuousIndexRef.current) {
+                  scheduleVisibleSave();
+                }
+              }
+            },
+            { threshold: [0.15, 0.5] },
+          )
+        : null;
+
+    if (observer) {
+      pageRefs.current.forEach((el) => {
+        if (el) observer.observe(el);
+      });
+    }
+
+    window.addEventListener("scroll", scheduleVisibleSave, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", scheduleVisibleSave);
+      if (scrollDebounceRef.current !== null) {
+        window.clearTimeout(scrollDebounceRef.current);
+        scrollDebounceRef.current = null;
+      }
+    };
+  }, [result, single, user?.id, libraryReady, enqueueProgressSave, markChapterRead]);
+
+  const goToSinglePage = useCallback(
+    (nextIndex: number) => {
+      if (!result) return;
+      const bounded = Math.max(0, Math.min(result.pages.length - 1, nextIndex));
+      setIndex(bounded);
+      window.scrollTo(0, 0);
+      if (user?.id && libraryReady) {
+        void enqueueProgressSave(bounded);
+      }
+    },
+    [result, user?.id, libraryReady, enqueueProgressSave],
+  );
+
+  // Keyboard navigation: Escape -> work detail, ArrowLeft / ArrowRight in single-page mode
+  useEffect(() => {
+    if (!result) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      if (event.key === "Escape") {
+        event.preventDefault();
+        window.location.hash = "#serie/" + result!.work.id;
+        return;
+      }
+
+      if (!single) return;
+      if (event.key === "ArrowRight") {
+        if (index + 1 < result!.pages.length) {
+          event.preventDefault();
+          goToSinglePage(index + 1);
+        }
+      } else if (event.key === "ArrowLeft") {
+        if (index > 0) {
+          event.preventDefault();
+          goToSinglePage(index - 1);
+        }
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [result, single, index, goToSinglePage]);
+
+  if (loading) {
+    return (
+      <main className="wrap">
+        <a className="back" href="#biblioteca">
+          <ArrowLeft />
+          Biblioteca
+        </a>
+        <p>Cargando capítulo…</p>
+      </main>
+    );
+  }
+
+  if (failed || !result) {
+    return (
+      <main className="wrap">
+        <a className="back" href="#biblioteca">
+          <ArrowLeft />
+          Biblioteca
+        </a>
+        <div className="lib-state-box">
+          <p>{errorMessage || "Capítulo no disponible."}</p>
+          <button type="button" className="secondary" onClick={reload}>
+            <RotateCcw size={16} />
+            Capítulo no disponible. Reintentar
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  const link = "#serie/" + result.work.id;
+  const currentSinglePage = result.pages[index] ?? result.pages[0];
+
+  function toggleMode() {
+    if (single) {
+      const targetIndex = index;
+      setSingle(false);
+      activeContinuousIndexRef.current = targetIndex;
+      scrollToContinuousPage(targetIndex);
+    } else {
+      const targetIndex = activeContinuousIndexRef.current;
+      setSingle(true);
+      setIndex(targetIndex);
+      window.scrollTo(0, 0);
+    }
+  }
+
+  return (
+    <div className="reader">
+      <div className="lib-reader-tools">
+        <div className="lib-reader-tools-left">
+          <a href={link} aria-label="Volver a la obra">
+            <ArrowLeft />
+          </a>
+          <strong className="lib-reader-title">
+            {result.work.title} · Cap. {result.number}
+          </strong>
+        </div>
+        <div className="lib-reader-tools-right">
+          {user && (
+            <button
+              type="button"
+              className="lib-reader-read-btn"
+              aria-pressed={isRead}
+              disabled={markingRead}
+              onClick={() => void markChapterRead(true)}
+            >
+              {isRead ? (
+                <>
+                  <Check size={15} />
+                  Leído
+                </>
+              ) : (
+                "Marcar como leído"
+              )}
+            </button>
+          )}
+          <button type="button" onClick={toggleMode}>
+            {single ? "Continuo" : "Por páginas"}
+          </button>
+        </div>
+      </div>
+
+      {(resumeNotice || conflictState || progressError) && (
+        <div className="lib-reader-banner-wrap">
+          {resumeNotice && (
+            <div className="lib-notice" role="status">
+              <span>{resumeNotice}</span>
+              <button
+                type="button"
+                className="lib-inline-btn"
+                onClick={() => setResumeNotice("")}
+              >
+                Cerrar
+              </button>
+            </div>
+          )}
+          {conflictState && (
+            <div className="lib-notice" role="status">
+              <span>{conflictState.message}</span>
+              <div className="lib-notice-actions">
+                {conflictState.pageIndex !== null && (
+                  <button
+                    type="button"
+                    className="lib-inline-btn"
+                    onClick={() => {
+                      const target = conflictState.pageIndex!;
+                      if (single) {
+                        setIndex(target);
+                        window.scrollTo(0, 0);
+                      } else {
+                        activeContinuousIndexRef.current = target;
+                        scrollToContinuousPage(target);
+                      }
+                      setConflictState(null);
+                    }}
+                  >
+                    Ir a página {conflictState.pageIndex + 1}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="lib-inline-btn"
+                  onClick={() => setConflictState(null)}
+                >
+                  Entendido
+                </button>
+              </div>
+            </div>
+          )}
+          {progressError && (
+            <div className="lib-alert" role="alert">
+              <span>{progressError}</span>
+              <button
+                type="button"
+                className="lib-inline-btn"
+                onClick={() => setProgressError("")}
+              >
+                Cerrar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {single ? (
+        currentSinglePage && (
+          <div className="lib-reader-pages">
+            <Panel
+              page={currentSinglePage}
+              index={index}
+              key={currentSinglePage.id}
+            />
+          </div>
+        )
+      ) : (
+        <div className="lib-reader-pages">
+          {result.pages.map((page, i) => (
+            <div
+              key={page.id}
+              className="lib-reader-page"
+              data-page-index={i}
+              ref={(el) => {
+                pageRefs.current[i] = el;
+              }}
+            >
+              <Panel page={page} index={i} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {single && result.pages.length > 0 && (
+        <div className="lib-reader-pager">
+          <button
+            type="button"
+            className="secondary"
+            disabled={!index}
+            onClick={() => goToSinglePage(index - 1)}
+          >
+            <ChevronLeft size={16} />
+            Anterior
+          </button>
+          <span className="lib-reader-counter">
+            {index + 1} / {result.pages.length}
+          </span>
+          <button
+            type="button"
+            className="secondary"
+            disabled={index + 1 >= result.pages.length}
+            onClick={() => goToSinglePage(index + 1)}
+          >
+            Siguiente
+            <ChevronRight size={16} />
+          </button>
+        </div>
+      )}
+
+      <nav className="lib-reader-nav" aria-label="Navegación de capítulos">
+        {result.prevChapterId && (
+          <a
+            href={"#publicado/" + result.prevChapterId}
+            className="secondary"
+          >
+            <ChevronLeft size={16} />
+            Capítulo anterior
+          </a>
+        )}
+        <a
+          href={link}
+          className={result.nextChapterId ? "secondary" : "primary"}
+        >
+          Volver a la obra
+        </a>
+        {result.nextChapterId && (
+          <a href={"#publicado/" + result.nextChapterId} className="primary">
+            Capítulo siguiente
+            <ChevronRight size={16} />
+          </a>
+        )}
+      </nav>
+    </div>
+  );
+}
+
+export function MyLibrary({
+  user,
+  filter,
+  onFilterChange,
+}: {
+  user: LibraryUser | null;
+  filter?: string;
+  onFilterChange?: (nextFilter: string) => void;
+}) {
+  const [internalFilter, setInternalFilter] = useState("");
+  const activeFilter = filter !== undefined ? filter : internalFilter;
+  const setFilter = useCallback(
+    (next: string) => {
+      if (onFilterChange) {
+        onFilterChange(next);
+      } else {
+        setInternalFilter(next);
+      }
+    },
+    [onFilterChange],
+  );
+
+  const collectionPath = user?.id ? "/api/library/collection" : null;
+  const {
+    result,
+    loading,
+    failed,
+    errorMessage,
+    reload,
+  } = useResource<CollectionEntry[]>(collectionPath);
+
+  const [items, setItems] = useState<CollectionEntry[]>([]);
+  const [busyWorkIds, setBusyWorkIds] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  useEffect(() => {
+    setItems(result ?? []);
+  }, [result]);
+
+  const normalizedFilter = COLLECTION_STATUS_BY_FILTER[activeFilter] ?? "";
+
+  const filteredItems = useMemo(() => {
+    if (!normalizedFilter) return items;
+    return items.filter((entry) => entry.status === normalizedFilter);
+  }, [items, normalizedFilter]);
+
+  async function handleStatusChange(workId: string, status: CollectionStatus) {
+    setActionError("");
+    setNotice("");
+    setBusyWorkIds((prev) => (prev.includes(workId) ? prev : [...prev, workId]));
+    try {
+      const saved = await fetchJson<{
+        workId: string;
+        status: CollectionStatus;
+        updatedAt: string;
+      }>(`/api/library/collection/${encodeURIComponent(workId)}`, {
+        method: "PUT",
+        body: JSON.stringify({ status }),
+      });
+      setItems((prev) =>
+        prev.map((entry) =>
+          entry.workId === workId
+            ? { ...entry, status: saved.status, updatedAt: saved.updatedAt }
+            : entry,
+        ),
+      );
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo actualizar el estado.",
+      );
+    } finally {
+      setBusyWorkIds((prev) => prev.filter((item) => item !== workId));
+    }
+  }
+
+  async function handleRemove(entry: CollectionEntry) {
+    setActionError("");
+    setNotice("");
+    setBusyWorkIds((prev) =>
+      prev.includes(entry.workId) ? prev : [...prev, entry.workId],
+    );
+    try {
+      await fetchJson<{ removed: boolean }>(
+        `/api/library/collection/${encodeURIComponent(entry.workId)}`,
+        { method: "DELETE" },
+      );
+      setItems((prev) => prev.filter((item) => item.workId !== entry.workId));
+      setNotice(
+        `Se quitó «${entry.work.title}» de tu lista. Tu progreso de lectura se conserva.`,
+      );
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo quitar la obra de tu lista.",
+      );
+    } finally {
+      setBusyWorkIds((prev) => prev.filter((item) => item !== entry.workId));
+    }
+  }
+
+  if (!user) {
+    return (
+      <div className="lib-state-box">
+        <p>
+          Inicia sesión para guardar tus series, organizar tu lista y sincronizar
+          tu progreso de lectura.
+        </p>
+        <a className="primary" href="#ingresar">
+          Iniciar sesión
+        </a>
+      </div>
+    );
+  }
+
+  const filterChoices: { value: string; label: string }[] = [
+    { value: "", label: "Todos" },
+    ...COLLECTION_STATUS_OPTIONS.map((option) => ({
+      value: option.label,
+      label: option.label,
+    })),
+  ];
+
+  return (
+    <section aria-label="Mi colección">
+      <p className="lib-library-intro">
+        Organiza tus series por estado. Si quitas una obra de tu lista, tu
+        progreso de lectura se conserva.
+      </p>
+
+      <div className="filters">
+        {filterChoices.map((choice) => {
+          const isSelected =
+            choice.value === ""
+              ? !normalizedFilter
+              : COLLECTION_STATUS_BY_FILTER[choice.value] === normalizedFilter;
+          return (
+            <button
+              type="button"
+              key={choice.label}
+              onClick={() => setFilter(choice.value)}
+              className={isSelected ? "primary" : "secondary"}
+            >
+              {choice.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {notice && (
+        <div className="lib-notice" role="status">
+          <span>{notice}</span>
+          <button
+            type="button"
+            className="lib-inline-btn"
+            onClick={() => setNotice("")}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="lib-alert" role="alert">
+          <span>{actionError}</span>
+          <button
+            type="button"
+            className="lib-inline-btn"
+            onClick={() => setActionError("")}
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <p>Cargando tus manhwas…</p>
+      ) : failed ? (
+        <div className="lib-state-box">
+          <p>{errorMessage || "No se pudo cargar Mis manhwas."}</p>
+          <button type="button" className="secondary" onClick={reload}>
+            <RotateCcw size={16} />
+            Reintentar
+          </button>
+        </div>
+      ) : items.length === 0 ? (
+        <div className="lib-state-box">
+          <p>Todavía no has guardado obras en Mis manhwas.</p>
+          <a className="primary" href="#biblioteca">
+            Explorar biblioteca
+          </a>
+        </div>
+      ) : filteredItems.length === 0 ? (
+        <div className="lib-state-box">
+          <p>No tienes obras en el estado seleccionado.</p>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setFilter("")}
+          >
+            Ver todas
+          </button>
+        </div>
+      ) : (
+        <div className="lib-collection-grid">
+          {filteredItems.map((entry) => {
+            const isBusy = busyWorkIds.includes(entry.workId);
+            const typeLabel =
+              WORK_TYPE_LABELS[entry.work.type] ?? entry.work.type;
+            const workStatusLabel =
+              WORK_STATUS_LABELS[entry.work.status] ?? entry.work.status;
+            const readHref = entry.progress?.chapterId
+              ? "#publicado/" + entry.progress.chapterId
+              : entry.work.latestChapter?.id
+                ? "#publicado/" + entry.work.latestChapter.id
+                : "#serie/" + entry.workId;
+            const readLabel = entry.progress?.chapterId
+              ? "Continuar"
+              : entry.work.latestChapter?.id
+                ? "Leer"
+                : "Ver obra";
+
+            return (
+              <article className="lib-collection-card" key={entry.workId}>
+                <a
+                  className="lib-collection-cover"
+                  href={"#serie/" + entry.workId}
+                >
+                  {entry.work.cover && (
+                    <img
+                      loading="lazy"
+                      src={media(entry.work.cover)}
+                      alt={entry.work.title}
+                    />
+                  )}
+                </a>
+                <div className="lib-collection-body">
+                  <a
+                    className="lib-collection-title"
+                    href={"#serie/" + entry.workId}
+                  >
+                    {entry.work.title}
+                  </a>
+                  <div className="lib-collection-meta">
+                    <span>{typeLabel}</span>
+                    {workStatusLabel && <span>· {workStatusLabel}</span>}
+                    {entry.work.latestChapter && (
+                      <span>· Cap. {entry.work.latestChapter.number}</span>
+                    )}
+                  </div>
+                  <div className="lib-collection-controls">
+                    <select
+                      aria-label={`Estado de ${entry.work.title}`}
+                      value={entry.status}
+                      disabled={isBusy}
+                      onChange={(e) =>
+                        void handleStatusChange(
+                          entry.workId,
+                          e.target.value as CollectionStatus,
+                        )
+                      }
+                    >
+                      {COLLECTION_STATUS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="lib-collection-actions">
+                      <a className="primary" href={readHref}>
+                        <BookOpen size={15} />
+                        {readLabel}
+                      </a>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={isBusy}
+                        aria-label={`Quitar ${entry.work.title} de mi lista`}
+                        title="Quitar de la lista (tu progreso se conserva)"
+                        onClick={() => void handleRemove(entry)}
+                      >
+                        <Trash2 size={15} />
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
