@@ -16,7 +16,7 @@ La prioridad de producto es la lectura. El primer recorrido demostrable tras est
 
 ## 7 · Recuperar una base verificable
 
-**Responsables** — Plataforma, web y QA. Puntos de partida en `compose.prod.yaml`, `apps/api/src/health.controller.ts`, `apps/web/app/page.tsx` y `apps/api/test/studio.integration.mjs`.
+**Responsables** — Plataforma, web y QA. Puntos de partida en `compose.prod.yaml`, `apps/api/src/modules/health/health.controller.ts`, `apps/web/app/page.tsx` y `apps/api/test/studio.integration.mjs`.
 
 - [x] **7A · Esquema.** Verificar el estado de Prisma en una base vacía y en una copia anterior a `20261221050000_work_metadata`. Automatizar una ejecución única de `prisma migrate deploy` antes de habilitar API y worker. Documentar respaldo, compatibilidad y recuperación ante fallo. Evitar resetear bases existentes.
 - [x] **7B · Disponibilidad.** Mantener una señal de proceso vivo y añadir una comprobación de disponibilidad con tiempos máximos. Comprobar base y esquema, distinguir degradación de cola y almacenamiento, conectar los controles de Compose y exponer detalles operativos solo a administración.
@@ -29,15 +29,17 @@ La prioridad de producto es la lectura. El primer recorrido demostrable tras est
 
 **Responsables** — API y datos para 8A, worker y almacenamiento para 8B, descargas para 8C. El orquestador integra los cambios de esquema y tipos compartidos.
 
-- [ ] **8A · Catálogo.** Separar resumen, detalle y capítulos en `catalog.controller.ts`. Dar a cada tarjeta portada, metadatos breves, conteo y última publicación. Consultar el estado privado del lector por lote. Paginar obras, capítulos y novedades con límites, orden estable y desempate por ID. Conservar temporalmente el contrato anterior hasta migrar sus consumidores. Optimizar Prisma, medir consultas y revisar índices con planes de ejecución para título, alias, filtros y fechas.
+- [ ] **8A · Catálogo.** Separar resumen, detalle y capítulos en `modules/catalog/catalog.service.ts`. Dar a cada tarjeta portada, metadatos breves, conteo y última publicación. Consultar el estado privado del lector por lote. Paginar obras, capítulos y novedades con límites, orden estable y desempate por ID. Conservar temporalmente el contrato anterior hasta migrar sus consumidores. Optimizar Prisma, medir consultas y revisar índices con planes de ejecución para título, alias, filtros y fechas.
 - [ ] **8B · Importaciones.** Ampliar la reconciliación de `apps/worker/src/main.ts`. Recorrer lotes sin bloquear trabajos posteriores, registrar vencimiento de la reserva y renovar mientras haya actividad. Distinguir fallos transitorios de terminales, limitar reintentos con espera creciente y exigir una reserva vigente para confirmar. Revalidar revisión, rol y asignación. Conservar PostgreSQL como registro durable y BullMQ como cola.
-- [ ] **8C · ZIP.** En `downloads.controller.ts`, transmitir cada objeto por fragmentos, calcular CRC incrementalmente y respetar el ritmo de escritura del cliente. Limitar concurrencia por usuario y global, liberar recursos al cancelar y verificar permisos. Mantener orden, nombres y compatibilidad del archivo.
+- [ ] **8C · ZIP.** En `modules/downloads/downloads.service.ts`, transmitir cada objeto por fragmentos, calcular CRC incrementalmente y respetar el ritmo de escritura del cliente. Limitar concurrencia por usuario y global, liberar recursos al cancelar y verificar permisos. Mantener orden, nombres y compatibilidad del archivo.
 - [ ] **8D · Objetos.** Generar miniaturas adaptativas y servir el tamaño apropiado. Inventariar objetos huérfanos tras fallos y reintentos. Empezar con informe sin borrado, aplicar un periodo de gracia y comprobar de nuevo referencias, versiones restaurables e importaciones en curso antes de eliminar.
 - [ ] **8E · Caché.** Comparar consultas optimizadas con una caché Redis independiente de la cola si la carga lo justifica. Limitar memoria y caducidad, incluir filtros y cursor en la clave e invalidar al editar, publicar o retirar. Mantener datos personales fuera de la caché compartida. Nginx sigue siendo opcional y exclusivo para multimedia con autorización vigente.
 
 **Cierre.** Comparar antes y después con el mismo catálogo sintético, registrando consultas, bytes, latencia p95 y memoria máxima. Multiplicar por diez los capítulos de una obra sin aumentar proporcionalmente el resumen. Simular más de 100 trabajos inválidos seguidos de uno válido, reiniciar Redis y worker y comprobar que se publica una sola revisión. Extraer y comparar ZIP concurrentes, cortar una descarga y comprobar que libera su plaza. Verificar retirada con caché caliente. Registrar el resultado aunque se decida omitir la caché.
 
 ### Modularización durante las entregas
+
+La [organización del backend](../apps/api/README.md) se adelantó al inicio de la fase 8. Las áreas de capítulos y publicación comparten el módulo `studio`. Las cuentas se gestionan en `identity` y la administración en `admin`. Las optimizaciones de las fases siguientes se implementarán sobre esos módulos.
 
 Extraer por flujo después de cubrirlo con pruebas. Conservar Next.js, NestJS como monolito modular, Prisma, PostgreSQL 17.10 Alpine, Redis 7.0 Alpine, SeaweedFS y worker independiente. Mantener las rutas de Next en `app/` y mover lógica y componentes a `apps/web/features/`. En `apps/api/src/modules/` separar controladores HTTP, servicios y consultas.
 

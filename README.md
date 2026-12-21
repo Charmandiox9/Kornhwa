@@ -10,7 +10,7 @@ Plataforma autohospedable en español para leer y publicar manga, manhwa, manhua
 - **Descargas ZIP** (`/api/downloads/chapters/:chapterId`): generación en modo STORE para obras con `downloadsEnabled: true`, con sesión verificada y validación por solicitud.
 - **Administración** (`#admin`): pestañas de **Usuarios y roles**, **Asignaciones** y **Auditoría** (`AuditEvent`), exclusivas para `ADMIN`.
 
-> El [Estudio de muestra](http://localhost:3000/#demo-estudio) y las portadas iniciales siguen disponibles como demostración visual.
+Consulta la [estructura de la API NestJS](apps/api/README.md) para localizar cada módulo, sus pruebas y sus dependencias.
 
 ## Requisitos locales
 

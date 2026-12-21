@@ -10,7 +10,7 @@ Antes de usar `compose.prod.yaml` en producción, verificar estos puntos señala
 
 1. Comprobar que el worker y la API reciben la misma contraseña Redis que el servicio de cola.
 2. Verificar el valor de `TRUST_PROXY` y la dirección y esquema recibidos por la API detrás del proxy de Coolify.
-3. **Resiliencia puntual y descargas ZIP:** resolver el `try/catch` en `new URL(expected).origin` dentro de `apps/api/src/studio.controller.ts` y la mitigación de memoria en `apps/api/src/downloads.controller.ts` (streaming ZIP o límite estricto de concurrencia).
+3. **Resiliencia puntual y descargas ZIP:** verificar el manejo de errores de `new URL(expected).origin` dentro de `apps/api/src/modules/studio/studio-access.service.ts` y la mitigación de memoria en `apps/api/src/modules/downloads/downloads.service.ts` (streaming ZIP o límite estricto de concurrencia).
 
 ---
 
@@ -67,7 +67,7 @@ El servicio one-shot `seaweedfs-init` esperará automáticamente a `seaweedfs` s
 
 ## 3. Correo SMTP productivo y registros DNS
 
-La verificación de correo (`requireEmailVerification: true`) y la recuperación de contraseña dependen del transporte SMTP configurado en `apps/api/src/auth.ts`.
+La verificación de correo (`requireEmailVerification: true`) y la recuperación de contraseña dependen del transporte SMTP configurado en `apps/api/src/modules/auth/auth.service.ts`.
 
 ### 3.1 Registros DNS mínimos del dominio remitente (`SMTP_FROM`)
 Configurar en el panel DNS del dominio usado en `SMTP_FROM` (recomendado un subdominio dedicado como `mail.tu-dominio.com`):
