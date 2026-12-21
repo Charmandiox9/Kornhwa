@@ -102,6 +102,24 @@ export class StudioController {
     return this.chapterService.restoreRevision(req, id, revisionId);
   }
 
+  @Post("chapters/:id/revisions/:revisionId/copy-current")
+  async copyCurrentIntoRevision(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Param("revisionId") revisionId: string,
+  ) {
+    return this.chapterService.copyCurrentIntoRevision(req, id, revisionId);
+  }
+
+  @Delete("chapters/:id/revisions/:revisionId")
+  async discardRevision(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Param("revisionId") revisionId: string,
+  ) {
+    return this.chapterService.discardRevision(req, id, revisionId);
+  }
+
   @Post("chapters/:id/revisions")
   async revision(@Req() req: IncomingMessage, @Param("id") id: string) {
     return this.chapterService.revision(req, id);
@@ -126,6 +144,22 @@ export class StudioController {
   @Post("chapters/:id/retry")
   async retry(@Req() req: IncomingMessage, @Param("id") id: string) {
     return this.chapterService.retry(req, id);
+  }
+
+  @Post("chapters/:id/cover")
+  async uploadChapterCover(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+  ) {
+    return this.chapterService.uploadCover(req, id);
+  }
+
+  @Delete("chapters/:id/cover")
+  async removeChapterCover(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+  ) {
+    return this.chapterService.removeCover(req, id);
   }
 
   @Get("pages/:id")

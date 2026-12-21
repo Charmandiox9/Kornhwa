@@ -20,6 +20,7 @@ import {
   openPage,
   discardFiles,
 } from "../../infrastructure/storage/object-storage";
+import { saveChapterCover } from "../../infrastructure/storage/covers";
 import { StudioAccessService } from "./studio-access.service";
 import { chapterDto, extractJobProgress } from "./studio.mapper";
 
@@ -401,6 +402,172 @@ export class ChaptersService {
       throw error;
     }
   }
+  async copyCurrentIntoRevision(
+    req: IncomingMessage,
+    id: string,
+    revisionId: string,
+  ) {
+    if (!idPattern.test(revisionId)) {
+      throw new NotFoundException("No se encontró la revisión indicada.");
+    }
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    if (!c.currentRevisionId) {
+      throw new ConflictException(
+        "El capítulo no tiene una versión publicada para copiar.",
+      );
+    }
+    const target = await this.db.chapterRevision.findFirst({
+      where: { id: revisionId, chapterId: id },
+      include: { pages: { select: { id: true } } },
+    });
+    if (
+      !target ||
+      target.id === c.currentRevisionId ||
+      !["DRAFT", "FAILED"].includes(target.status) ||
+      target.pages.length > 0
+    ) {
+      throw new ConflictException(
+        "Solo puedes copiar páginas a un borrador de corrección vacío.",
+      );
+    }
+    const source = await this.db.chapterRevision.findFirst({
+      where: { id: c.currentRevisionId, chapterId: id },
+      include: { pages: { orderBy: { position: "asc" } } },
+    });
+    if (!source || source.pages.length === 0) {
+      throw new NotFoundException(
+        "La versión publicada no tiene páginas para copiar.",
+      );
+    }
+    const copiedKeys: string[] = [];
+    try {
+      const clonedPages: Array<{
+        stableId: string;
+        revisionId: string;
+        position: number;
+        objectKey: string;
+        width: number;
+        height: number;
+        bytes: bigint;
+        mimeType: string;
+        warning: string | null;
+        originalName: string | null;
+      }> = [];
+      for (const page of source.pages) {
+        const destKey = `revisions/${target.id}/pages/${page.position}.webp`;
+        await copyObject(page.objectKey, destKey);
+        copiedKeys.push(destKey);
+        await copyObject(
+          `${page.objectKey}.thumb.webp`,
+          `${destKey}.thumb.webp`,
+        ).catch(() => undefined);
+        clonedPages.push({
+          stableId: page.stableId,
+          revisionId: target.id,
+          position: page.position,
+          objectKey: destKey,
+          width: page.width,
+          height: page.height,
+          bytes: page.bytes,
+          mimeType: page.mimeType,
+          warning: page.warning,
+          originalName: page.originalName,
+        });
+      }
+      await this.db.$transaction(async (tx) => {
+        await this.access.authorizeWrite(tx, c.workId, u.id);
+        await tx.page.createMany({ data: clonedPages });
+        await tx.chapterRevision.update({
+          where: { id: target.id },
+          data: {
+            status: "READY",
+            pageCount: clonedPages.length,
+            version: { increment: 1 },
+          },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "REVISION_PAGES_COPIED",
+            subjectType: "Chapter",
+            subjectId: id,
+            metadata: {
+              sourceRevisionId: source.id,
+              targetRevisionId: target.id,
+              pageCount: clonedPages.length,
+            },
+          },
+        });
+      });
+      return { id: target.id, status: "READY", pageCount: clonedPages.length };
+    } catch (error) {
+      await discardFiles(copiedKeys.map((key) => ({ key })));
+      throw error;
+    }
+  }
+  async discardRevision(req: IncomingMessage, id: string, revisionId: string) {
+    if (!idPattern.test(revisionId)) {
+      throw new NotFoundException("No se encontró la revisión indicada.");
+    }
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    if (c.currentRevisionId === revisionId) {
+      throw new ConflictException(
+        "No puedes descartar la versión actualmente publicada.",
+      );
+    }
+    const target = await this.db.chapterRevision.findFirst({
+      where: { id: revisionId, chapterId: id },
+      include: { pages: { select: { objectKey: true } } },
+    });
+    if (!target || !["DRAFT", "READY", "FAILED"].includes(target.status)) {
+      throw new ConflictException(
+        "Solo puedes descartar borradores o correcciones sin publicar.",
+      );
+    }
+    const activeJob = await this.db.job.findFirst({
+      where: {
+        revisionId: target.id,
+        status: { in: ["QUEUED", "RUNNING"] },
+      },
+      select: { id: true },
+    });
+    if (activeJob) {
+      throw new ConflictException(
+        "Espera a que termine la importación en curso antes de descartar este borrador.",
+      );
+    }
+    const revisionCount = await this.db.chapterRevision.count({
+      where: { chapterId: id },
+    });
+    if (revisionCount <= 1) {
+      throw new ConflictException(
+        "No puedes descartar la única revisión del capítulo.",
+      );
+    }
+    await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      await tx.chapterRevision.delete({ where: { id: target.id } });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "REVISION_DISCARDED",
+          subjectType: "Chapter",
+          subjectId: id,
+          metadata: { revisionId: target.id, revision: target.revision },
+        },
+      });
+    });
+    const keysToDelete = target.pages.flatMap((p) => [
+      { key: p.objectKey },
+      { key: `${p.objectKey}.thumb.webp` },
+    ]);
+    if (keysToDelete.length > 0) {
+      await discardFiles(keysToDelete);
+    }
+    return { discarded: true, id: target.id };
+  }
   async revision(req: IncomingMessage, id: string) {
     const u = await this.access.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
@@ -494,6 +661,80 @@ export class ChaptersService {
       await discardFiles(accepted.files);
       throw e;
     }
+  }
+
+  async uploadCover(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    await this.db.$transaction((tx) =>
+      this.access.authorizeWrite(tx, c.workId, u.id),
+    );
+    const saved = await saveChapterCover(id, req);
+    let previousKey: string | null = null;
+    try {
+      previousKey = await this.db.$transaction(async (tx) => {
+        await this.access.authorizeWrite(tx, c.workId, u.id);
+        const current = await tx.chapter.findUnique({
+          where: { id },
+          select: { coverObjectKey: true },
+        });
+        await tx.chapter.update({
+          where: { id },
+          data: { coverObjectKey: saved.key },
+        });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "CHAPTER_COVER_UPDATED",
+            subjectType: "Chapter",
+            subjectId: id,
+            metadata: { key: saved.key },
+          },
+        });
+        return current?.coverObjectKey ?? null;
+      });
+    } catch (error) {
+      await discardFiles([{ key: saved.key }]);
+      throw error;
+    }
+    if (
+      previousKey &&
+      previousKey !== saved.key &&
+      previousKey.startsWith("covers/")
+    ) {
+      await discardFiles([{ key: previousKey }]);
+    }
+    return { id, coverUrl: `/api/media/chapters/${id}/cover` };
+  }
+
+  async removeCover(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(id, u.id, u.admin);
+    const previousKey = await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      const current = await tx.chapter.findUnique({
+        where: { id },
+        select: { coverObjectKey: true },
+      });
+      await tx.chapter.update({
+        where: { id },
+        data: { coverObjectKey: null },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "CHAPTER_COVER_REMOVED",
+          subjectType: "Chapter",
+          subjectId: id,
+          metadata: { key: current?.coverObjectKey ?? null },
+        },
+      });
+      return current?.coverObjectKey ?? null;
+    });
+    if (previousKey && previousKey.startsWith("covers/")) {
+      await discardFiles([{ key: previousKey }]);
+    }
+    return { id, coverUrl: null };
   }
 
   async replacePage(req: IncomingMessage, id: string, version: string) {

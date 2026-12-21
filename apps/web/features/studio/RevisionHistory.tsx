@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { History, RotateCcw } from "lucide-react";
+import { History, RotateCcw, Trash2 } from "lucide-react";
 import { request } from "./api";
 import { sileo } from "sileo";
 import { formatPagesCount, stateLabel } from "./presentation";
@@ -32,6 +32,7 @@ export function RevisionHistory({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [discardingId, setDiscardingId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
@@ -81,6 +82,32 @@ export function RevisionHistory({
       sileo.error({ title: msg });
     } finally {
       setRestoringId(null);
+    }
+  }
+
+  async function discard(revisionId: string, revisionNum: number) {
+    setDiscardingId(revisionId);
+    setError("");
+    setNotice("");
+    try {
+      await request(
+        `/chapters/${encodeURIComponent(chapterId)}/revisions/${encodeURIComponent(revisionId)}`,
+        { method: "DELETE" },
+      );
+      const msg = `Borrador v${revisionNum} descartado.`;
+      setNotice(msg);
+      sileo.info({ title: msg });
+      await load();
+      await onRestored();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo descartar el borrador.";
+      setError(msg);
+      sileo.error({ title: msg });
+    } finally {
+      setDiscardingId(null);
     }
   }
 
@@ -144,19 +171,38 @@ export function RevisionHistory({
                       {rev.createdBy ? ` · ${rev.createdBy.name}` : ""}
                     </span>
                   </div>
-                  {canRestore && !rev.isCurrent && rev.pageCount > 0 && (
-                    <button
-                      type="button"
-                      className="pub-secondary min-h-9"
-                      disabled={restoringId !== null}
-                      onClick={() => void restore(rev.id, rev.revision)}
-                    >
-                      <RotateCcw size={14} />
-                      {restoringId === rev.id
-                        ? "Restaurando…"
-                        : "Restaurar como borrador"}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!rev.isCurrent &&
+                      rows.length > 1 &&
+                      ["DRAFT", "READY", "FAILED"].includes(rev.status) && (
+                        <button
+                          type="button"
+                          className="pub-secondary danger min-h-9"
+                          disabled={
+                            discardingId !== null || restoringId !== null
+                          }
+                          onClick={() => void discard(rev.id, rev.revision)}
+                        >
+                          <Trash2 size={14} />
+                          {discardingId === rev.id
+                            ? "Descartando…"
+                            : "Descartar"}
+                        </button>
+                      )}
+                    {canRestore && !rev.isCurrent && rev.pageCount > 0 && (
+                      <button
+                        type="button"
+                        className="pub-secondary min-h-9"
+                        disabled={restoringId !== null || discardingId !== null}
+                        onClick={() => void restore(rev.id, rev.revision)}
+                      >
+                        <RotateCcw size={14} />
+                        {restoringId === rev.id
+                          ? "Restaurando…"
+                          : "Restaurar como borrador"}
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>

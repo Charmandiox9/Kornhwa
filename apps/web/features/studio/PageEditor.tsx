@@ -3,8 +3,11 @@ import {
   ArrowDown,
   ArrowUp,
   CheckSquare,
+  Copy,
   Eye,
   FileUp,
+  Image as ImageIcon,
+  ImagePlus,
   LayoutGrid,
   List,
   LoaderCircle,
@@ -21,6 +24,8 @@ import {
   useReaderPrefs,
 } from "@/features/reader/useReaderPrefs";
 import { stateLabel, formatPagesCount } from "./presentation";
+import { sileo } from "sileo";
+import { request } from "./api";
 import { RevisionHistory } from "./RevisionHistory";
 import { PageLightbox } from "./PageLightbox";
 import { type PublisherModel } from "./useStudio";
@@ -56,10 +61,19 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     editable,
     canPublish,
     chapterLiveStatus,
+    chapterCoverSrc,
+    workCoverSrc,
+    uploadingChapterCover,
+    chapterCoverInput,
+    handleUpdateChapterCover,
+    handleRemoveChapterCover,
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [revisionBusy, setRevisionBusy] = useState<"copy" | "discard" | null>(
+    null,
+  );
   const { prefs: readerPrefs } = useReaderPrefs();
 
   useEffect(() => {
@@ -70,6 +84,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
 
   const selectedSet = new Set(selectedIds);
   const validSelectedCount = pages.filter((p) => selectedSet.has(p.id)).length;
+  const displayedChapterCover = chapterCoverSrc ?? workCoverSrc;
 
   function toggleSelected(id: string) {
     setSelectedIds((prev) =>
@@ -109,6 +124,64 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     setDraftPages(remaining);
     setSelectedIds([]);
   }
+  const isCorrectionDraft = Boolean(
+    chapter.currentRevisionId &&
+    chapter.revisionId &&
+    chapter.currentRevisionId !== chapter.revisionId &&
+    ["DRAFT", "READY", "FAILED"].includes(chapter.revisionStatus),
+  );
+
+  async function copyCurrentPages() {
+    if (!chapter?.revisionId) return;
+    setRevisionBusy("copy");
+    try {
+      await request(
+        `/chapters/${encodeURIComponent(chapter.id)}/revisions/${encodeURIComponent(chapter.revisionId)}/copy-current`,
+        { method: "POST" },
+      );
+      sileo.success({
+        title: "Páginas copiadas desde la versión publicada",
+      });
+      await model.refresh();
+    } catch (err: unknown) {
+      sileo.error({
+        title:
+          err instanceof Error
+            ? err.message
+            : "No se pudieron copiar las páginas actuales.",
+      });
+    } finally {
+      setRevisionBusy(null);
+    }
+  }
+
+  async function discardCurrentDraft() {
+    if (!chapter?.revisionId) return;
+    setRevisionBusy("discard");
+    try {
+      await request(
+        `/chapters/${encodeURIComponent(chapter.id)}/revisions/${encodeURIComponent(chapter.revisionId)}`,
+        { method: "DELETE" },
+      );
+      setDraftPages(null);
+      setUndoPages(null);
+      setPreview(false);
+      sileo.info({
+        title: "Borrador descartado · Volviste a la versión publicada",
+      });
+      await model.refresh();
+    } catch (err: unknown) {
+      sileo.error({
+        title:
+          err instanceof Error
+            ? err.message
+            : "No se pudo descartar el borrador.",
+      });
+    } finally {
+      setRevisionBusy(null);
+    }
+  }
+
   return (
     <>
       <div className="pub-title">
@@ -164,6 +237,19 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 Crear corrección
               </button>
             )}
+          {isCorrectionDraft && (
+            <button
+              type="button"
+              className="pub-secondary danger"
+              disabled={revisionBusy !== null || progress !== null}
+              onClick={() => void discardCurrentDraft()}
+            >
+              <Trash2 size={16} />
+              {revisionBusy === "discard"
+                ? "Descartando…"
+                : "Descartar borrador"}
+            </button>
+          )}
           {chapter.status === "PUBLISHED" && (
             <button
               type="button"
@@ -184,6 +270,71 @@ export function PageEditor({ model }: { model: PublisherModel }) {
               Publicar
             </button>
           )}
+        </div>
+      </div>
+      <div className="pub-chapter-cover-card">
+        <div className="pub-chapter-cover-thumb">
+          {displayedChapterCover ? (
+            <img
+              src={displayedChapterCover}
+              alt={`Portada del capítulo ${chapter.number}`}
+            />
+          ) : (
+            <ImageIcon size={20} aria-hidden="true" />
+          )}
+        </div>
+        <div className="pub-chapter-cover-copy">
+          <strong>Portada del capítulo</strong>
+          <p>
+            {chapter.coverUrl
+              ? "Este capítulo tiene su propia portada."
+              : "Sin portada propia: se usa la portada de la obra."}
+          </p>
+          <div className="pub-chapter-cover-actions">
+            <button
+              type="button"
+              className="pub-secondary pub-btn-sm"
+              disabled={work.status === "WITHDRAWN" || uploadingChapterCover}
+              onClick={() => chapterCoverInput.current?.click()}
+            >
+              {uploadingChapterCover ? (
+                <LoaderCircle
+                  size={15}
+                  className="pub-spin"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ImagePlus size={15} aria-hidden="true" />
+              )}
+              {uploadingChapterCover
+                ? "Subiendo…"
+                : chapter.coverUrl
+                  ? "Cambiar portada"
+                  : "Subir portada"}
+            </button>
+            {chapter.coverUrl && (
+              <button
+                type="button"
+                className="pub-secondary danger pub-btn-sm"
+                disabled={work.status === "WITHDRAWN" || uploadingChapterCover}
+                onClick={() => void handleRemoveChapterCover()}
+              >
+                Quitar portada
+              </button>
+            )}
+            <input
+              ref={chapterCoverInput}
+              hidden
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              aria-label="Seleccionar portada del capítulo"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                if (file) void handleUpdateChapterCover(file);
+              }}
+            />
+          </div>
         </div>
       </div>
       {["DRAFT", "FAILED"].includes(chapter.revisionStatus) &&
@@ -219,6 +370,19 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 </p>
               </div>
             </div>
+            {isCorrectionDraft && pages.length === 0 && (
+              <button
+                type="button"
+                className="pub-secondary"
+                disabled={revisionBusy !== null || progress !== null}
+                onClick={() => void copyCurrentPages()}
+              >
+                <Copy size={16} />
+                {revisionBusy === "copy"
+                  ? "Copiando…"
+                  : "Copiar páginas actuales"}
+              </button>
+            )}
             <button
               type="button"
               className="pub-secondary"
