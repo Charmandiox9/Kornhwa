@@ -6,14 +6,62 @@
   overflow-wrap: anywhere;
 }
 
+.cover .lib-card-type {
+  left: 8px;
+  right: auto;
+  top: 8px;
+  bottom: auto;
+  max-width: calc(50% - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(13, 11, 20, 0.88);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f6f4ff;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+}
+
+.cover .lib-card-demography {
+  left: auto;
+  right: 8px;
+  top: 8px;
+  bottom: auto;
+  max-width: calc(50% - 10px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(45, 26, 86, 0.9);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(182, 154, 255, 0.45);
+  color: #eadfff;
+  line-height: 1.15;
+}
+
 .cover .lib-card-status {
   left: auto;
-  right: 10px;
+  right: 8px;
   top: auto;
-  bottom: 10px;
-  background: #171326e6;
-  border: 1px solid #8a64e859;
+  bottom: 8px;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(18, 15, 30, 0.9);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(138, 100, 232, 0.42);
   color: #e2d4ff;
+  line-height: 1.15;
+}
+
+@media (max-width: 480px) {
+  .cover .lib-card-type,
+  .cover .lib-card-demography,
+  .cover .lib-card-status {
+    padding: 4px 6px;
+    font-size: 10px;
+  }
 }
 
 .lib-state-box {
@@ -118,6 +166,58 @@
   background: #1c1b23;
   border-color: #343340;
   color: #dedce8;
+}
+
+.lib-badge-demography {
+  background: #2b1d4a;
+  border-color: #6a4ab8;
+  color: #eee4ff;
+}
+
+.lib-badge-rating {
+  background: #241b2a;
+  border-color: #5a3c6a;
+  color: #f0d7ff;
+}
+
+.lib-aliases {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b4aec4;
+}
+
+.lib-meta-grid {
+  margin: 8px 0 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #16151d;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 18px;
+}
+
+.lib-meta-item {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.lib-meta-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9e99b0;
+}
+
+.lib-meta-value {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ece9f6;
+  overflow-wrap: anywhere;
 }
 
 .lib-genres {

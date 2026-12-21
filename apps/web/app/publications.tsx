@@ -39,6 +39,13 @@ export type WorkSummary = {
   id: string;
   title: string;
   author: string | null;
+  artist?: string | null;
+  demography?: string | null;
+  category?: string | null;
+  contentRating?: string | null;
+  releaseYear?: number | null;
+  aliases?: string[];
+  coverUrl?: string | null;
   synopsis: string;
   type: string;
   status?: string;
@@ -86,6 +93,7 @@ export type CollectionEntry = {
     type: string;
     status: string;
     cover: string | null;
+    coverUrl?: string | null;
     latestChapter: {
       id: string;
       number: string;
@@ -163,6 +171,10 @@ const COLLECTION_STATUS_BY_FILTER: Record<string, CollectionStatus> = {
 
 function media(id: string) {
   return "/media/pages/" + id;
+}
+
+function workCover(w: { coverUrl?: string | null; cover?: string | null }) {
+  return w.coverUrl || (w.cover ? media(w.cover) : "");
 }
 
 class ApiError extends Error {
@@ -331,7 +343,10 @@ export function usePublications(
         if (lowerQuery) {
           return (
             w.title.toLowerCase().includes(lowerQuery) ||
-            (w.author ? w.author.toLowerCase().includes(lowerQuery) : false)
+            (w.author ? w.author.toLowerCase().includes(lowerQuery) : false) ||
+            (w.artist ? w.artist.toLowerCase().includes(lowerQuery) : false) ||
+            (w.aliases?.some((a) => a.toLowerCase().includes(lowerQuery)) ??
+              false)
           );
         }
         if (mappedType && w.type !== mappedType) return false;
@@ -371,8 +386,11 @@ export function PublishedCards({
     return (
       <article key={c.id}>
         <a className="cover" href={"#serie/" + w.id}>
-          <img loading="lazy" src={media(w.cover)} alt={w.title} />
-          <span>{typeLabel}</span>
+          <img loading="lazy" src={workCover(w)} alt={w.title} />
+          <span className="lib-card-type">{typeLabel}</span>
+          {w.demography && (
+            <span className="lib-card-demography">{w.demography}</span>
+          )}
           {statusLabel && (
             <span className="lib-card-status">{statusLabel}</span>
           )}
@@ -573,19 +591,77 @@ export function WorkDetail({
       ) : (
         <>
           <section className="detail lib-detail">
-            <img src={media(work.cover)} alt="" />
+            <img src={workCover(work)} alt={`Portada de ${work.title}`} />
             <div className="lib-detail-body">
               <div className="lib-badges">
                 <span className="lib-badge">{typeLabel}</span>
+                {work.demography && (
+                  <span className="lib-badge lib-badge-demography">
+                    {work.demography}
+                  </span>
+                )}
                 {statusLabel && (
                   <span className="lib-badge lib-badge-status">
                     {statusLabel}
                   </span>
                 )}
+                {work.contentRating && (
+                  <span className="lib-badge lib-badge-rating">
+                    {work.contentRating}
+                  </span>
+                )}
               </div>
               <h1>{work.title}</h1>
-              {work.author && (
-                <strong className="lib-author">{work.author}</strong>
+              {work.aliases && work.aliases.length > 0 && (
+                <p className="lib-aliases">
+                  <span className="lib-meta-label">Nombres asociados:</span>{" "}
+                  {work.aliases.join(" · ")}
+                </p>
+              )}
+              {(work.author ||
+                work.artist ||
+                work.demography ||
+                work.category ||
+                work.contentRating ||
+                work.releaseYear != null) && (
+                <dl className="lib-meta-grid">
+                  {work.author && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Autoría</dt>
+                      <dd className="lib-meta-value">{work.author}</dd>
+                    </div>
+                  )}
+                  {work.artist && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Ilustrador</dt>
+                      <dd className="lib-meta-value">{work.artist}</dd>
+                    </div>
+                  )}
+                  {work.demography && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Demografía</dt>
+                      <dd className="lib-meta-value">{work.demography}</dd>
+                    </div>
+                  )}
+                  {work.category && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Categoría</dt>
+                      <dd className="lib-meta-value">{work.category}</dd>
+                    </div>
+                  )}
+                  {work.contentRating && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Clasificación</dt>
+                      <dd className="lib-meta-value">{work.contentRating}</dd>
+                    </div>
+                  )}
+                  {work.releaseYear != null && (
+                    <div className="lib-meta-item">
+                      <dt className="lib-meta-label">Año</dt>
+                      <dd className="lib-meta-value">{work.releaseYear}</dd>
+                    </div>
+                  )}
+                </dl>
               )}
               {work.genres.length > 0 && (
                 <div className="lib-genres" aria-label="Géneros">
@@ -1717,10 +1793,10 @@ export function MyLibrary({
                   className="lib-collection-cover"
                   href={"#serie/" + entry.workId}
                 >
-                  {entry.work.cover && (
+                  {(entry.work.coverUrl || entry.work.cover) && (
                     <img
                       loading="lazy"
-                      src={media(entry.work.cover)}
+                      src={workCover(entry.work)}
                       alt={entry.work.title}
                     />
                   )}

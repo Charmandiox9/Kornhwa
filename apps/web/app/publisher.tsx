@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Check,
   Eye,
   FileUp,
   Image as ImageIcon,
+  ImagePlus,
   LoaderCircle,
   Plus,
   RotateCcw,
@@ -37,7 +37,14 @@ type Work = {
   id: string;
   title: string;
   synopsis: string;
-  author: string;
+  author: string | null;
+  artist?: string | null;
+  demography?: string | null;
+  category?: string | null;
+  contentRating?: string | null;
+  releaseYear?: number | null;
+  aliases?: string[];
+  coverUrl?: string | null;
   type: string;
   status: string;
   downloadsEnabled: boolean;
@@ -46,6 +53,10 @@ type Work = {
 };
 const stateLabel: Record<string, string> = {
   DRAFT: "Borrador",
+  ONGOING: "En curso",
+  COMPLETED: "Terminado",
+  HIATUS: "En pausa",
+  CANCELLED: "Cancelado",
   PROCESSING: "Procesando",
   READY: "Listo para revisar",
   PUBLISHED: "Publicado",
@@ -55,6 +66,43 @@ const stateLabel: Record<string, string> = {
   RUNNING: "Procesando",
   SUCCEEDED: "Completado",
 };
+const workTypeLabel: Record<string, string> = {
+  MANHWA: "Manhwa",
+  MANGA: "Manga",
+  MANHUA: "Manhua",
+  COMIC: "Cómic",
+};
+const DEMOGRAPHY_OPTIONS = [
+  "Shonen",
+  "Seinen",
+  "Shojo",
+  "Josei",
+  "Kodomo",
+] as const;
+const CATEGORY_OPTIONS = [
+  "Webtoon",
+  "Serie original",
+  "Adaptación",
+  "One-shot",
+  "Antología",
+] as const;
+const CONTENT_RATING_OPTIONS = [
+  "Todo público",
+  "Adolescente",
+  "Maduro +16",
+  "Adulto +18",
+] as const;
+const COVER_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function isSupportedCoverFile(file: File): boolean {
+  if (file.type) return COVER_MIME_TYPES.has(file.type);
+  return /\.(jpe?g|png|webp)$/i.test(file.name);
+}
+
+function appendCacheBust(url: string, version?: number): string {
+  if (!version) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
+}
 const headers = { "X-Kornhwa": "studio" };
 const terminal = ["SUCCEEDED", "FAILED"];
 
@@ -85,20 +133,58 @@ export default function Publisher() {
     [notice, setNotice] = useState(""),
     [progress, setProgress] = useState<number | null>(null),
     [preview, setPreview] = useState(false),
-    [destination, setDestination] = useState(""),
     [undoPages, setUndoPages] = useState<Page[] | null>(null),
     [confirm, setConfirm] = useState(false),
     [withdrawConfirm, setWithdrawConfirm] = useState(false),
     [form, setForm] = useState<"work" | "chapter" | null>(null),
-    [draftPages, setDraftPages] = useState<Page[] | null>(null);
+    [savingForm, setSavingForm] = useState(false),
+    [draftPages, setDraftPages] = useState<Page[] | null>(null),
+    [createCoverFile, setCreateCoverFile] = useState<File | null>(null),
+    [createCoverPreview, setCreateCoverPreview] = useState<string | null>(null),
+    [createCoverDrag, setCreateCoverDrag] = useState(false),
+    [workCoverDrag, setWorkCoverDrag] = useState(false),
+    [uploadingCover, setUploadingCover] = useState(false),
+    [coverBust, setCoverBust] = useState<Record<string, number>>({}),
+    [chapterUploadDrag, setChapterUploadDrag] = useState(false),
+    [draggingPageIndex, setDraggingPageIndex] = useState<number | null>(null),
+    [dragOverPageIndex, setDragOverPageIndex] = useState<number | null>(null);
   const drag = useRef(-1),
-    input = useRef<HTMLInputElement>(null);
+    input = useRef<HTMLInputElement>(null),
+    createCoverInput = useRef<HTMLInputElement>(null),
+    workCoverInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     setPreview(false);
     setDraftPages(null);
     setUndoPages(null);
+    setChapterUploadDrag(false);
+    setWorkCoverDrag(false);
+    setDraggingPageIndex(null);
+    setDragOverPageIndex(null);
     setError("");
   }, [workId, chapterId]);
+  useEffect(() => {
+    return () => {
+      if (createCoverPreview) URL.revokeObjectURL(createCoverPreview);
+    };
+  }, [createCoverPreview]);
+  useEffect(() => {
+    if (!form && !confirm && !withdrawConfirm) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (form && !savingForm) {
+        setForm(null);
+        setCreateCoverFile(null);
+        setCreateCoverPreview(null);
+        setCreateCoverDrag(false);
+      } else if (confirm) {
+        setConfirm(false);
+      } else if (withdrawConfirm) {
+        setWithdrawConfirm(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [form, savingForm, confirm, withdrawConfirm]);
   const work = works.find((item) => item.id === workId) ?? null;
   const chapter = work?.chapters.find((item) => item.id === chapterId) ?? null;
   const refresh = useCallback(async () => {
@@ -145,48 +231,167 @@ export default function Publisher() {
       setError((e as Error).message);
     }
   }
+  function closeFormModal() {
+    if (savingForm) return;
+    setForm(null);
+    setCreateCoverFile(null);
+    setCreateCoverPreview(null);
+    setCreateCoverDrag(false);
+  }
+  function selectCreateCover(file: File | null) {
+    if (!file) {
+      setCreateCoverFile(null);
+      setCreateCoverPreview(null);
+      return;
+    }
+    if (!isSupportedCoverFile(file)) {
+      setError("La portada debe ser una imagen JPG, PNG o WebP.");
+      return;
+    }
+    setError("");
+    setCreateCoverFile(file);
+    setCreateCoverPreview(URL.createObjectURL(file));
+  }
+  async function uploadWorkCover(targetWorkId: string, file: File) {
+    if (!isSupportedCoverFile(file)) {
+      throw new Error("La portada debe ser una imagen JPG, PNG o WebP.");
+    }
+    const body = new FormData();
+    body.append("file", file);
+    const result = await request<{ coverUrl?: string | null }>(
+      `/works/${encodeURIComponent(targetWorkId)}/cover`,
+      { method: "POST", body },
+    );
+    const version = Date.now();
+    setCoverBust((prev) => ({ ...prev, [targetWorkId]: version }));
+    if (result?.coverUrl) {
+      setWorks((current) =>
+        current.map((item) =>
+          item.id === targetWorkId
+            ? { ...item, coverUrl: result.coverUrl }
+            : item,
+        ),
+      );
+    }
+  }
+  async function handleUpdateWorkCover(file: File | null) {
+    if (!file || !work || work.status === "WITHDRAWN" || uploadingCover) return;
+    setError("");
+    setNotice("");
+    setUploadingCover(true);
+    try {
+      await uploadWorkCover(work.id, file);
+      await refresh();
+      setNotice("Portada actualizada.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploadingCover(false);
+    }
+  }
   async function createWork(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingForm) return;
     const data = new FormData(event.currentTarget);
-    await action(async () => {
-      const result = await request<{ id: string }>("/works", {
-        method: "POST",
-        body: JSON.stringify({
-          title: String(data.get("title")).trim(),
-          synopsis: String(data.get("synopsis")).trim(),
-          author: String(data.get("author")).trim(),
-          type: String(data.get("type")),
-          genres: String(data.get("genres"))
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          downloadsEnabled: data.has("downloadsEnabled"),
-        }),
+    const rawYear = String(data.get("releaseYear") ?? "").trim();
+    const parsedYear = rawYear ? Number.parseInt(rawYear, 10) : null;
+    if (
+      rawYear &&
+      (!/^\d{4}$/.test(rawYear) ||
+        !Number.isInteger(parsedYear) ||
+        parsedYear! < 1900 ||
+        parsedYear! > 2100)
+    ) {
+      setError("El año de publicación debe ser un número entre 1900 y 2100.");
+      return;
+    }
+    const artist = String(data.get("artist") ?? "").trim();
+    const demography = String(data.get("demography") ?? "").trim();
+    const category = String(data.get("category") ?? "").trim();
+    const contentRating = String(data.get("contentRating") ?? "").trim();
+    const aliases = String(data.get("aliases") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const genres = String(data.get("genres") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const pendingCover = createCoverFile;
+    setSavingForm(true);
+    try {
+      await action(async () => {
+        const result = await request<{ id: string }>("/works", {
+          method: "POST",
+          body: JSON.stringify({
+            title: String(data.get("title") ?? "").trim(),
+            aliases,
+            author: String(data.get("author") ?? "").trim(),
+            artist: artist || null,
+            type: String(data.get("type") ?? "MANHWA"),
+            demography: demography || null,
+            category: category || null,
+            contentRating: contentRating || null,
+            releaseYear: parsedYear,
+            genres,
+            synopsis: String(data.get("synopsis") ?? "").trim(),
+            downloadsEnabled: data.has("downloadsEnabled"),
+          }),
+        });
+        let coverError = "";
+        if (pendingCover) {
+          try {
+            await uploadWorkCover(result.id, pendingCover);
+          } catch (err) {
+            coverError = (err as Error).message;
+          }
+        }
+        await refresh();
+        setWorkId(result.id);
+        setChapterId("");
+        setForm(null);
+        setCreateCoverFile(null);
+        setCreateCoverPreview(null);
+        setCreateCoverDrag(false);
+        if (coverError) {
+          setError(
+            `Obra creada, pero no se pudo subir la portada: ${coverError}`,
+          );
+        } else {
+          setNotice(
+            pendingCover ? "Obra y portada creadas." : "Obra creada.",
+          );
+        }
       });
-      await refresh();
-      setWorkId(result.id);
-      setChapterId("");
-      setForm(null);
-      setNotice("Obra creada.");
-    });
+    } finally {
+      setSavingForm(false);
+    }
   }
   async function createChapter(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!work) return;
+    if (!work || savingForm) return;
     const data = new FormData(event.currentTarget);
-    await action(async () => {
-      const c = await request<{ id: string }>(`/works/${work.id}/chapters`, {
-        method: "POST",
-        body: JSON.stringify({
-          number: String(data.get("number")).trim(),
-          title: String(data.get("title")).trim(),
-        }),
+    setSavingForm(true);
+    try {
+      await action(async () => {
+        const c = await request<{ id: string }>(
+          `/works/${work.id}/chapters`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              number: String(data.get("number")).trim(),
+              title: String(data.get("title")).trim(),
+            }),
+          },
+        );
+        await refresh();
+        setChapterId(c.id);
+        setForm(null);
+        setNotice("Borrador creado.");
       });
-      await refresh();
-      setChapterId(c.id);
-      setForm(null);
-      setNotice("Borrador creado.");
-    });
+    } finally {
+      setSavingForm(false);
+    }
   }
   function updateChapter(next: Chapter) {
     setWorks((all) =>
@@ -327,6 +532,9 @@ export default function Publisher() {
       setNotice("Publicación retirada.");
     });
   }
+  const workCoverSrc = work?.coverUrl
+    ? appendCacheBust(work.coverUrl, coverBust[work.id])
+    : null;
   const pages = draftPages ?? chapter?.pages ?? [];
   const editable =
     chapter?.revisionStatus === "READY" &&
@@ -345,9 +553,16 @@ export default function Publisher() {
           <h1>Publicaciones</h1>
           <p>Prepara, revisa y publica capítulos.</p>
         </div>
-        <button className="pub-primary" onClick={() => setForm("work")}>
-          <Plus size={18} /> Nueva obra
-        </button>
+            <button
+              type="button"
+              className="pub-primary"
+              onClick={() => {
+                setError("");
+                setForm("work");
+              }}
+            >
+              <Plus size={18} /> Nueva obra
+            </button>
       </header>
       {error && (
         <div className="pub-alert" role="alert">
@@ -384,6 +599,38 @@ export default function Publisher() {
                 </option>
               ))}
             </select>
+            {work && (
+              <div className="pub-sidebar-work">
+                <div className="pub-sidebar-thumb">
+                  {workCoverSrc ? (
+                    <img src={workCoverSrc} alt={`Portada de ${work.title}`} />
+                  ) : (
+                    <ImageIcon size={18} aria-hidden="true" />
+                  )}
+                </div>
+                <div className="pub-sidebar-meta">
+                  <strong>{work.title}</strong>
+                  <span>
+                    {workTypeLabel[work.type] ?? work.type}
+                    {work.demography ? ` · ${work.demography}` : ""}
+                  </span>
+                  {chapter && (
+                    <button
+                      type="button"
+                      className="pub-sidebar-link"
+                      onClick={() => {
+                        setChapterId("");
+                        setPreview(false);
+                        setDraftPages(null);
+                        setUndoPages(null);
+                      }}
+                    >
+                      Portada y ficha
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="pub-chapter-head">
               <h2>Capítulos</h2>
               <button
@@ -428,24 +675,170 @@ export default function Publisher() {
                 <p>Crea una obra y añade su primer capítulo.</p>
               </div>
             ) : !chapter ? (
-              <div className="pub-empty">
-                <h2>{work.title}</h2>
-                <p>Selecciona un capítulo o crea un borrador.</p>
-                <button
-                  className="pub-primary"
-                  disabled={work.status === "WITHDRAWN"}
-                  onClick={() => setForm("chapter")}
-                >
-                  <Plus size={17} /> Crear capítulo
-                </button>
-                {!["DRAFT", "WITHDRAWN"].includes(work.status) && (
-                  <button
-                    className="pub-secondary danger"
-                    onClick={() => setWithdrawConfirm(true)}
+              <div className="pub-work-overview">
+                <div className="pub-work-hero">
+                  <div
+                    className={`pub-cover-drop pub-cover-panel${
+                      workCoverDrag ? " is-drag-over" : ""
+                    }${work.status === "WITHDRAWN" ? " is-disabled" : ""}`}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (work.status !== "WITHDRAWN" && !uploadingCover) {
+                        setWorkCoverDrag(true);
+                      }
+                    }}
+                    onDragLeave={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                        setWorkCoverDrag(false);
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setWorkCoverDrag(false);
+                      if (work.status === "WITHDRAWN" || uploadingCover) return;
+                      const droppedFile = e.dataTransfer.files?.[0] ?? null;
+                      if (droppedFile) void handleUpdateWorkCover(droppedFile);
+                    }}
                   >
-                    Retirar obra
-                  </button>
-                )}
+                    <div className="pub-cover-thumb">
+                      {workCoverSrc ? (
+                        <img
+                          src={workCoverSrc}
+                          alt={`Portada de ${work.title}`}
+                        />
+                      ) : (
+                        <div className="pub-cover-placeholder">
+                          <ImageIcon size={28} aria-hidden="true" />
+                          <span>Sin portada</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="pub-cover-drop-copy">
+                      <strong>Portada de la obra</strong>
+                      <p>
+                        {workCoverDrag
+                          ? "Suelta la imagen para actualizar la portada."
+                          : "Arrastra una imagen aquí o selecciona un archivo (JPG, PNG, WebP)."}
+                      </p>
+                      <button
+                        type="button"
+                        className="pub-secondary"
+                        disabled={
+                          work.status === "WITHDRAWN" || uploadingCover
+                        }
+                        onClick={() => workCoverInput.current?.click()}
+                      >
+                        {uploadingCover ? (
+                          <>
+                            <LoaderCircle size={16} className="pub-spin" />
+                            Subiendo portada…
+                          </>
+                        ) : (
+                          <>
+                            <ImagePlus size={16} />
+                            {workCoverSrc
+                              ? "Actualizar portada"
+                              : "Subir portada"}
+                          </>
+                        )}
+                      </button>
+                      <input
+                        ref={workCoverInput}
+                        hidden
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        aria-label="Seleccionar nueva portada"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          e.target.value = "";
+                          if (file) void handleUpdateWorkCover(file);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pub-work-meta">
+                    <div className="pub-work-badges">
+                      <span className="pub-status">
+                        {workTypeLabel[work.type] ?? work.type}
+                      </span>
+                      {work.demography && (
+                        <span className="pub-status pub-status-accent">
+                          {work.demography}
+                        </span>
+                      )}
+                      {work.category && (
+                        <span className="pub-status">{work.category}</span>
+                      )}
+                      {work.contentRating && (
+                        <span className="pub-status">{work.contentRating}</span>
+                      )}
+                      <span className="pub-status">
+                        {stateLabel[work.status] ?? work.status}
+                      </span>
+                    </div>
+                    <h2>{work.title}</h2>
+                    {work.aliases && work.aliases.length > 0 && (
+                      <p className="pub-work-aliases">
+                        Nombres asociados: {work.aliases.join(" · ")}
+                      </p>
+                    )}
+                    <dl className="pub-work-dl">
+                      {work.author && (
+                        <div>
+                          <dt>Autoría</dt>
+                          <dd>{work.author}</dd>
+                        </div>
+                      )}
+                      {work.artist && (
+                        <div>
+                          <dt>Ilustrador</dt>
+                          <dd>{work.artist}</dd>
+                        </div>
+                      )}
+                      {work.releaseYear && (
+                        <div>
+                          <dt>Año</dt>
+                          <dd>{work.releaseYear}</dd>
+                        </div>
+                      )}
+                    </dl>
+                    {work.genres.length > 0 && (
+                      <div className="pub-work-genres">
+                        {work.genres.map((genre) => (
+                          <span className="pub-genre-chip" key={genre}>
+                            {genre}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {work.synopsis && (
+                      <p className="pub-work-synopsis">{work.synopsis}</p>
+                    )}
+                    <div className="pub-work-actions">
+                      <button
+                        type="button"
+                        className="pub-primary"
+                        disabled={work.status === "WITHDRAWN"}
+                        onClick={() => {
+                          setError("");
+                          setForm("chapter");
+                        }}
+                      >
+                        <Plus size={17} /> Crear capítulo
+                      </button>
+                      {!["DRAFT", "WITHDRAWN"].includes(work.status) && (
+                        <button
+                          type="button"
+                          className="pub-secondary danger"
+                          onClick={() => setWithdrawConfirm(true)}
+                        >
+                          Retirar obra
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             ) : (
               <>
@@ -504,18 +897,41 @@ export default function Publisher() {
                 </div>
                 {["DRAFT", "FAILED"].includes(chapter.revisionStatus) &&
                   work.status !== "WITHDRAWN" && (
-                    <div className="pub-upload">
+                    <div
+                      className={`pub-upload${
+                        chapterUploadDrag ? " is-drag-over" : ""
+                      }`}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        if (progress === null) setChapterUploadDrag(true);
+                      }}
+                      onDragLeave={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                          setChapterUploadDrag(false);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setChapterUploadDrag(false);
+                        if (progress !== null) return;
+                        if (e.dataTransfer.files?.length) {
+                          upload(e.dataTransfer.files);
+                        }
+                      }}
+                    >
                       <div>
                         <FileUp />
                         <div>
                           <strong>Importar páginas</strong>
                           <p>
-                            Un PDF o un lote de JPG, PNG o WebP. Máximo 150 MB,
-                            15 MB por imagen y 200 páginas.
+                            {chapterUploadDrag
+                              ? "Suelta aquí el PDF o las imágenes para subirlas."
+                              : "Arrastra un PDF o imágenes JPG, PNG o WebP, o elígelos desde tu equipo. Máximo 150 MB, 15 MB por imagen y 200 páginas."}
                           </p>
                         </div>
                       </div>
                       <button
+                        type="button"
                         className="pub-secondary"
                         disabled={progress !== null}
                         onClick={() => input.current?.click()}
@@ -612,12 +1028,57 @@ export default function Publisher() {
                     {pages.map((p, i) => (
                       <article
                         key={p.id + ":" + chapter.version}
+                        className={`${draggingPageIndex === i ? "is-dragging" : ""}${
+                          dragOverPageIndex === i ? " is-drag-over" : ""
+                        }`.trim()}
                         draggable={editable}
-                        onDragStart={() => (drag.current = i)}
-                        onDragEnd={() => (drag.current = -1)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => {
-                          if (editable) move(drag.current, i);
+                        onDragStart={(e) => {
+                          drag.current = i;
+                          setDraggingPageIndex(i);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", String(i));
+                        }}
+                        onDragEnd={() => {
+                          drag.current = -1;
+                          setDraggingPageIndex(null);
+                          setDragOverPageIndex(null);
+                        }}
+                        onDragOver={(e) => {
+                          if (!editable) return;
+                          e.preventDefault();
+                          if (drag.current !== -1 && drag.current !== i) {
+                            setDragOverPageIndex(i);
+                          } else if (
+                            drag.current === -1 &&
+                            !draftPages &&
+                            progress === null &&
+                            Array.from(e.dataTransfer.types).includes("Files")
+                          ) {
+                            setDragOverPageIndex(i);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDragOverPageIndex((current) =>
+                              current === i ? null : current,
+                            );
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (editable && drag.current !== -1) {
+                            move(drag.current, i);
+                          } else if (
+                            editable &&
+                            !draftPages &&
+                            progress === null &&
+                            e.dataTransfer.files?.length
+                          ) {
+                            upload(e.dataTransfer.files, p.id);
+                          }
+                          drag.current = -1;
+                          setDraggingPageIndex(null);
+                          setDragOverPageIndex(null);
                         }}
                       >
                         <img
@@ -728,45 +1189,214 @@ export default function Publisher() {
       {form && (
         <div className="pub-modal-backdrop">
           <form
-            className="pub-modal pub-form"
+            className={`pub-modal pub-form${
+              form === "work" ? " pub-modal-work" : ""
+            }`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pub-modal-title"
             onSubmit={(e) =>
               void (form === "work" ? createWork(e) : createChapter(e))
             }
           >
-            {error && <p role="alert">{error}</p>}
-            <h2>{form === "work" ? "Crear obra" : "Crear capítulo"}</h2>
+            <div className="pub-modal-head">
+              <h2 id="pub-modal-title">
+                {form === "work" ? "Crear obra" : "Crear capítulo"}
+              </h2>
+              <button
+                type="button"
+                className="pub-modal-close"
+                aria-label="Cerrar ventana"
+                disabled={savingForm}
+                onClick={closeFormModal}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {error && (
+              <p className="pub-form-error" role="alert">
+                {error}
+              </p>
+            )}
             {form === "work" ? (
-              <>
+              <div className="pub-form-scroll">
+                <div
+                  className={`pub-cover-drop${
+                    createCoverDrag ? " is-drag-over" : ""
+                  }`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setCreateCoverDrag(true);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setCreateCoverDrag(false);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setCreateCoverDrag(false);
+                    const file = e.dataTransfer.files?.[0] ?? null;
+                    if (file) selectCreateCover(file);
+                  }}
+                >
+                  <div className="pub-cover-thumb pub-cover-thumb-sm">
+                    {createCoverPreview ? (
+                      <img
+                        src={createCoverPreview}
+                        alt="Vista previa de la portada"
+                      />
+                    ) : (
+                      <div className="pub-cover-placeholder">
+                        <ImagePlus size={22} aria-hidden="true" />
+                        <span>Portada</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="pub-cover-drop-copy">
+                    <strong>Portada / Carátula (opcional)</strong>
+                    <p>
+                      {createCoverDrag
+                        ? "Suelta la imagen aquí."
+                        : "Arrastra una imagen JPG, PNG o WebP o elígela desde tu equipo."}
+                    </p>
+                    <div className="pub-cover-drop-actions">
+                      <button
+                        type="button"
+                        className="pub-secondary"
+                        onClick={() => createCoverInput.current?.click()}
+                      >
+                        <Upload size={15} />
+                        {createCoverPreview
+                          ? "Cambiar portada"
+                          : "Elegir portada"}
+                      </button>
+                      {createCoverPreview && (
+                        <button
+                          type="button"
+                          className="pub-secondary danger"
+                          onClick={() => selectCreateCover(null)}
+                        >
+                          <Trash2 size={15} />
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      ref={createCoverInput}
+                      hidden
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      aria-label="Seleccionar portada de la obra"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null;
+                        e.target.value = "";
+                        if (file) selectCreateCover(file);
+                      }}
+                    />
+                  </div>
+                </div>
+
                 <label>
                   Título
-                  <input name="title" required />
+                  <input name="title" required maxLength={200} />
                 </label>
+
                 <label>
-                  Autoría
-                  <input name="author" required />
+                  Nombres asociados / alternativos (separados por coma)
+                  <input
+                    name="aliases"
+                    placeholder="Ej. Título original, Romaji, Inglés"
+                  />
                 </label>
-                <label>
-                  Formato
-                  <select name="type">
-                    <option value="MANHWA">Manhwa</option>
-                    <option value="MANGA">Manga</option>
-                    <option value="MANHUA">Manhua</option>
-                    <option value="COMIC">Cómic</option>
-                  </select>
-                </label>
-                <label>
-                  Géneros (separados por coma)
-                  <input name="genres" />
-                </label>
+
+                <div className="pub-form-row">
+                  <label>
+                    Autoría
+                    <input name="author" required maxLength={200} />
+                  </label>
+                  <label>
+                    Ilustrador / Artista
+                    <input name="artist" maxLength={200} />
+                  </label>
+                </div>
+
+                <div className="pub-form-row">
+                  <label>
+                    Formato
+                    <select name="type" defaultValue="MANHWA">
+                      <option value="MANHWA">Manhwa</option>
+                      <option value="MANGA">Manga</option>
+                      <option value="MANHUA">Manhua</option>
+                      <option value="COMIC">Cómic</option>
+                    </select>
+                  </label>
+                  <label>
+                    Demografía
+                    <select name="demography" defaultValue="">
+                      <option value="">Sin especificar</option>
+                      {DEMOGRAPHY_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="pub-form-row">
+                  <label>
+                    Categoría
+                    <select name="category" defaultValue="">
+                      <option value="">Sin especificar</option>
+                      {CATEGORY_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Clasificación
+                    <select name="contentRating" defaultValue="">
+                      <option value="">Sin especificar</option>
+                      {CONTENT_RATING_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="pub-form-row">
+                  <label>
+                    Año de publicación
+                    <input
+                      name="releaseYear"
+                      type="number"
+                      min={1900}
+                      max={2100}
+                      inputMode="numeric"
+                      placeholder="Ej. 2025"
+                    />
+                  </label>
+                  <label>
+                    Géneros (separados por coma)
+                    <input name="genres" placeholder="Acción, Fantasía, Drama" />
+                  </label>
+                </div>
+
                 <label>
                   Sinopsis
-                  <textarea name="synopsis" rows={4} />
+                  <textarea name="synopsis" rows={4} maxLength={10000} />
                 </label>
-                <label>
-                  <input name="downloadsEnabled" type="checkbox" /> Permitir
-                  descargas
+
+                <label className="pub-checkbox">
+                  <input name="downloadsEnabled" type="checkbox" />
+                  <span>Permitir descargas</span>
                 </label>
-              </>
+              </div>
             ) : (
               <>
                 <label>
@@ -779,15 +1409,25 @@ export default function Publisher() {
                 </label>
               </>
             )}
-            <div>
+            <div className="pub-modal-actions">
               <button
                 type="button"
                 className="pub-secondary"
-                onClick={() => setForm(null)}
+                disabled={savingForm}
+                onClick={closeFormModal}
               >
                 Cancelar
               </button>
-              <button className="pub-primary">Guardar</button>
+              <button className="pub-primary" disabled={savingForm}>
+                {savingForm ? (
+                  <>
+                    <LoaderCircle size={16} className="pub-spin" />
+                    Guardando…
+                  </>
+                ) : (
+                  "Guardar"
+                )}
+              </button>
             </div>
           </form>
         </div>
