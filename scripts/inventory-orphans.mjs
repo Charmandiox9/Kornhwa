@@ -1,5 +1,30 @@
-import { PrismaClient } from "@kornhwa/database";
-import { ListObjectsV2Command, S3Client } from "@aws-sdk/client-s3";
+import { createRequire } from "node:module";
+
+async function loadPrismaClient() {
+  try {
+    const mod = await import("@kornhwa/database");
+    if (mod?.PrismaClient) return mod.PrismaClient;
+  } catch {
+    // Fallback al paquete compilado cuando se ejecuta desde la raíz.
+  }
+  const localUrl = new URL(
+    "../packages/database/dist/index.js",
+    import.meta.url,
+  );
+  const mod = await import(localUrl.href);
+  return mod.PrismaClient;
+}
+
+async function loadS3() {
+  try {
+    return await import("@aws-sdk/client-s3");
+  } catch {
+    const req = createRequire(
+      new URL("../apps/api/package.json", import.meta.url),
+    );
+    return req("@aws-sdk/client-s3");
+  }
+}
 
 const required = (key) => {
   const value = process.env[key];
@@ -10,6 +35,9 @@ const required = (key) => {
 const graceHours = Math.max(0, Number(process.env.ORPHAN_GRACE_HOURS ?? 24));
 const graceCutoff = new Date(Date.now() - graceHours * 3_600_000);
 const bucket = required("S3_BUCKET");
+
+const PrismaClient = await loadPrismaClient();
+const { ListObjectsV2Command, S3Client } = await loadS3();
 
 const s3 = new S3Client({
   endpoint: required("S3_ENDPOINT"),
