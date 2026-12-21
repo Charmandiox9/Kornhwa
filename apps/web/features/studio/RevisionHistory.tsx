@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { History, RotateCcw } from "lucide-react";
 import { request } from "./api";
+import { sileo } from "sileo";
 import { formatPagesCount, stateLabel } from "./presentation";
 
 type RevisionRow = {
@@ -66,17 +67,18 @@ export function RevisionHistory({
         `/chapters/${encodeURIComponent(chapterId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
         { method: "POST" },
       );
-      setNotice(
-        `Versión v${revisionNum} restaurada como borrador listo para revisar.`,
-      );
+      const msg = `Versión v${revisionNum} restaurada como borrador listo para revisar.`;
+      setNotice(msg);
+      sileo.success({ title: msg });
       await load();
       await onRestored();
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "No se pudo restaurar la versión seleccionada.",
-      );
+          : "No se pudo restaurar la versión seleccionada.";
+      setError(msg);
+      sileo.error({ title: msg });
     } finally {
       setRestoringId(null);
     }

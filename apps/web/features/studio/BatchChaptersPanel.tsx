@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Layers } from "lucide-react";
 import { request } from "./api";
+import { sileo } from "sileo";
 
 type BatchResult = {
   created: Array<{ id: string; number: string; title: string | null }>;
@@ -51,16 +52,25 @@ export function BatchChaptersPanel({
         },
       );
       setSummary(result);
+      sileo.success({
+        title: `Creados ${result.created.length} capítulos`,
+        ...(result.skipped.length > 0
+          ? {
+              description: `Omitidos por duplicado: ${result.skipped.map((s) => s.number).join(", ")}`,
+            }
+          : {}),
+      });
       if (result.created.length > 0) {
         setRaw("");
         await onCreated();
       }
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "No se pudieron crear los capítulos en lote.",
-      );
+          : "No se pudieron crear los capítulos en lote.";
+      setError(msg);
+      sileo.error({ title: msg });
     } finally {
       setBusy(false);
     }

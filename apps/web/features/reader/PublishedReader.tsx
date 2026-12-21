@@ -17,6 +17,7 @@ import {
   LibraryWorkState,
 } from "@/features/catalog/types";
 import { ApiError, fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 import { Panel } from "@/features/reader/Panel";
 import {
@@ -189,12 +190,20 @@ export function PublishedReader({
             readChapterIds: nextRead,
           };
         });
+        if (forceToggle) {
+          sileo.success({
+            title: response.read
+              ? "Capítulo marcado como leído"
+              : "Capítulo desmarcado",
+          });
+        }
       } catch (error: unknown) {
-        setProgressError(
+        const msg =
           error instanceof Error
             ? error.message
-            : "No se pudo marcar el capítulo como leído.",
-        );
+            : "No se pudo marcar el capítulo como leído.";
+        setProgressError(msg);
+        sileo.error({ title: msg });
       } finally {
         setMarkingRead(false);
       }
@@ -295,6 +304,9 @@ export function PublishedReader({
               setConflictState({
                 message: "Tu progreso cambió en otro dispositivo.",
                 pageIndex: matchedIndex >= 0 ? matchedIndex : null,
+              });
+              sileo.warning({
+                title: "Tu progreso cambió en otro dispositivo",
               });
               break;
             } else {

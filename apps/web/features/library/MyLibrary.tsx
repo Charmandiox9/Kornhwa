@@ -14,6 +14,7 @@ import {
 } from "@/features/catalog/labels";
 import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 import { HistoryPanel } from "./HistoryPanel";
 
@@ -81,12 +82,14 @@ export function MyLibrary({
             : entry,
         ),
       );
+      sileo.success({ title: "Estado actualizado" });
     } catch (error: unknown) {
-      setActionError(
+      const msg =
         error instanceof Error
           ? error.message
-          : "No se pudo actualizar el estado.",
-      );
+          : "No se pudo actualizar el estado.";
+      setActionError(msg);
+      sileo.error({ title: msg });
     } finally {
       setBusyWorkIds((prev) => prev.filter((item) => item !== workId));
     }
@@ -107,12 +110,14 @@ export function MyLibrary({
       setNotice(
         `Se quitó «${entry.work.title}» de tu lista. Tu progreso de lectura se conserva.`,
       );
+      sileo.info({ title: `Quitado: ${entry.work.title}` });
     } catch (error: unknown) {
-      setActionError(
+      const msg =
         error instanceof Error
           ? error.message
-          : "No se pudo quitar la obra de tu lista.",
-      );
+          : "No se pudo quitar la obra de tu lista.";
+      setActionError(msg);
+      sileo.error({ title: msg });
     } finally {
       setBusyWorkIds((prev) => prev.filter((item) => item !== entry.workId));
     }

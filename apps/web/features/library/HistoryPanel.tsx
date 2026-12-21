@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BookOpen, History, Search, Trash2 } from "lucide-react";
 import { WORK_TYPE_LABELS } from "@/features/catalog/labels";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 
 type HistoryItem = {
   chapterId: string;
@@ -78,12 +79,14 @@ export function HistoryPanel() {
         method: "DELETE",
       });
       setItems((prev) => prev.filter((item) => item.chapterId !== chapterId));
+      sileo.success({ title: "Entrada quitada del historial" });
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "No se pudo quitar la entrada del historial.",
-      );
+          : "No se pudo quitar la entrada del historial.";
+      setError(msg);
+      sileo.error({ title: msg });
     }
   }
 
@@ -93,10 +96,12 @@ export function HistoryPanel() {
       setItems([]);
       setHasMore(false);
       setNextOffset(null);
+      sileo.success({ title: "Historial vaciado" });
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "No se pudo vaciar el historial.",
-      );
+      const msg =
+        err instanceof Error ? err.message : "No se pudo vaciar el historial.";
+      setError(msg);
+      sileo.error({ title: msg });
     }
   }
 

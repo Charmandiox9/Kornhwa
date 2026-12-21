@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { sileo } from "sileo";
 
 export type AccountUser = {
   id: string;
@@ -139,11 +140,12 @@ export default function Account({ section, user, refresh }: Props) {
       await refresh();
       location.assign("/ingresar");
     } catch (caught) {
-      setError(
+      const msg =
         caught instanceof Error
           ? caught.message
-          : "No se pudo cerrar la sesión.",
-      );
+          : "No se pudo cerrar la sesión.";
+      setError(msg);
+      sileo.error({ title: msg });
     } finally {
       setBusy(false);
     }
@@ -175,12 +177,14 @@ export default function Account({ section, user, refresh }: Props) {
       }
       await refresh();
       setMessage("Nombre actualizado.");
+      sileo.success({ title: "Nombre actualizado" });
     } catch (caught) {
-      setError(
+      const msg =
         caught instanceof Error
           ? caught.message
-          : "No se pudo actualizar el nombre.",
-      );
+          : "No se pudo actualizar el nombre.";
+      setError(msg);
+      sileo.error({ title: msg });
     } finally {
       setBusy(false);
     }

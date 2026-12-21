@@ -14,6 +14,7 @@ import { PublishedCards, type CardLibraryState } from "./PublishedCards";
 import { CardSkeleton } from "./CardSkeleton";
 import { workCover } from "./covers";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 import type { CollectionEntry, LibraryUser } from "./types";
 
 export function CatalogView({
@@ -111,6 +112,7 @@ export function CatalogView({
               readCount: prev[workId]?.readCount ?? 0,
             },
           }));
+          sileo.info({ title: "Quitado de Mis manhwas" });
         } else {
           const saved = await fetchJson<{
             workId: string;
@@ -128,9 +130,10 @@ export function CatalogView({
               readCount: prev[workId]?.readCount ?? 0,
             },
           }));
+          sileo.success({ title: "Guardado en Mis manhwas" });
         }
       } catch {
-        // Dejar estado previo si la petición falla.
+        sileo.error({ title: "No se pudo actualizar tu lista" });
       } finally {
         setSavingIds((prev) => {
           const next = new Set(prev);

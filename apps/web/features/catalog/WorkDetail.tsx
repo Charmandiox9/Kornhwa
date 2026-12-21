@@ -25,6 +25,7 @@ import {
 } from "@/features/catalog/labels";
 import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 
 export function WorkDetail({
@@ -107,6 +108,7 @@ export function WorkDetail({
         setCollectionMessage(
           "Quitado de Mis manhwas. Tu progreso de lectura se conserva.",
         );
+        sileo.info({ title: "Quitado de Mis manhwas" });
       } else {
         const status = nextValue as CollectionStatus;
         const saved = await fetchJson<{
@@ -122,16 +124,17 @@ export function WorkDetail({
           progress: prev?.progress ?? null,
           readChapterIds: prev?.readChapterIds ?? [],
         }));
-        setCollectionMessage(
-          `Guardado en Mis manhwas como «${COLLECTION_STATUS_LABELS[saved.status]}».`,
-        );
+        const msg = `Guardado en Mis manhwas como «${COLLECTION_STATUS_LABELS[saved.status]}».`;
+        setCollectionMessage(msg);
+        sileo.success({ title: msg });
       }
     } catch (error: unknown) {
-      setCollectionError(
+      const msg =
         error instanceof Error
           ? error.message
-          : "No se pudo guardar el estado en tu lista.",
-      );
+          : "No se pudo guardar el estado en tu lista.";
+      setCollectionError(msg);
+      sileo.error({ title: msg });
     } finally {
       setSavingCollection(false);
     }
@@ -159,12 +162,18 @@ export function WorkDetail({
           readChapterIds: nextRead,
         };
       });
+      sileo.success({
+        title: response.read
+          ? "Capítulo marcado como leído"
+          : "Capítulo desmarcado",
+      });
     } catch (error: unknown) {
-      setCollectionError(
+      const msg =
         error instanceof Error
           ? error.message
-          : "No se pudo actualizar el estado del capítulo.",
-      );
+          : "No se pudo actualizar el estado del capítulo.";
+      setCollectionError(msg);
+      sileo.error({ title: msg });
     } finally {
       setTogglingChapterIds((prev) =>
         prev.filter((item) => item !== chapterId),

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 
 type OverviewData = {
   counts: {
@@ -134,13 +135,15 @@ export function OverviewPanel() {
         },
       );
       setNotice("Trabajo reencolado correctamente.");
+      sileo.success({ title: "Trabajo reencolado" });
       await load();
     } catch (err: unknown) {
-      setError(
+      const msg =
         err instanceof Error
           ? err.message
-          : "No se pudo reintentar el trabajo.",
-      );
+          : "No se pudo reintentar el trabajo.";
+      setError(msg);
+      sileo.error({ title: msg });
     } finally {
       setRetryingId(null);
     }
