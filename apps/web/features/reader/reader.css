@@ -1,0 +1,77 @@
+.reader {
+  @apply min-h-screen bg-[#09090b];
+}
+.reader img {
+  @apply block mx-auto w-[min(100%,720px)];
+} /* Reader */
+.lib-reader-tools {
+  @apply sticky top-0 z-6 flex items-center justify-between gap-y-2.5 gap-x-3.5 text-[14px];
+  background: #141419f5;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 4%;
+}
+
+.lib-reader-tools-left,
+.lib-reader-tools-right {
+  @apply flex items-center gap-2.5 min-w-0;
+}
+
+.lib-reader-tools-left {
+  @apply flex-1;
+}
+
+.lib-reader-tools-right {
+  @apply flex-none flex-wrap;
+}
+
+.lib-reader-tools button {
+  @apply min-h-10 py-0 px-3 rounded-[9px] text-[13px] font-[650];
+  background: #292733de;
+  border: 1px solid #ffffff26;
+}
+
+.lib-reader-tools .lib-reader-read-btn[aria-pressed="true"] {
+  @apply text-[#d7ffea];
+  background: #1d3128;
+  border-color: #3d6c58;
+}
+
+.lib-reader-banner-wrap {
+  width: min(92%, 720px);
+  margin: 12px auto 0;
+}
+
+.lib-reader-pages {
+  @apply grid gap-1 py-2 px-0;
+}
+
+.lib-reader-page {
+  scroll-margin-top: 72px;
+}
+
+.lib-reader-page-retry {
+  @apply my-6 mx-auto flex;
+}
+
+.lib-reader-nav {
+  @apply flex items-center justify-center flex-wrap gap-3;
+  padding: 20px 16px 36px;
+}
+
+@media (max-width: 640px) {
+  .lib-reader-tools {
+    @apply flex-wrap py-2.5 px-3.5;
+  }
+
+  .lib-reader-tools-left {
+    flex: 1 1 100%;
+  }
+
+  .lib-reader-tools-right {
+    @apply w-full justify-end;
+  }
+
+  .lib-reader-tools button {
+    @apply min-h-9.5 text-[12px];
+  }
+}

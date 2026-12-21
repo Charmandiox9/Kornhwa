@@ -1,0 +1,816 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { Page, Chapter, Work, WithdrawTarget } from "./types";
+import {
+  DEMOGRAPHY_OPTIONS,
+  terminal,
+  isSupportedCoverFile,
+  appendCacheBust,
+  normalizeSearch,
+  getChapterLiveStatus,
+} from "./presentation";
+import { request } from "./api";
+
+export function useStudio({
+  initialWorkId,
+  initialAction,
+}: {
+  initialWorkId?: string;
+  initialAction?: string;
+} = {}) {
+  const [works, setWorks] = useState<Work[]>([]);
+  const [workId, setWorkId] = useState(initialWorkId || "");
+  const [chapterId, setChapterId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [progress, setProgress] = useState<number | null>(null);
+  const [preview, setPreview] = useState(false);
+  const [undoPages, setUndoPages] = useState<Page[] | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [withdrawTarget, setWithdrawTarget] = useState<WithdrawTarget>(null);
+  const [form, setForm] = useState<
+    "create-work" | "edit-work" | "chapter" | null
+  >(null);
+  const [editingWork, setEditingWork] = useState<Work | null>(null);
+  const [savingForm, setSavingForm] = useState(false);
+  const [draftPages, setDraftPages] = useState<Page[] | null>(null);
+  const [modalCoverFile, setModalCoverFile] = useState<File | null>(null);
+  const [modalCoverPreview, setModalCoverPreview] = useState<string | null>(
+    null,
+  );
+  const [modalCoverDrag, setModalCoverDrag] = useState(false);
+  const [workCoverDrag, setWorkCoverDrag] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverBust, setCoverBust] = useState<Record<string, number>>({});
+  const [chapterUploadDrag, setChapterUploadDrag] = useState(false);
+  const [draggingPageIndex, setDraggingPageIndex] = useState<number | null>(
+    null,
+  );
+  const [dragOverPageIndex, setDragOverPageIndex] = useState<number | null>(
+    null,
+  );
+
+  // Dashboard filter & view state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterFormat, setFilterFormat] = useState("");
+  const [filterDemography, setFilterDemography] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+
+  const appliedInitialRef = useRef(false);
+  useEffect(() => {
+    if (appliedInitialRef.current || !initialWorkId || !works.length) return;
+    if (works.some((w) => w.id === initialWorkId)) {
+      setWorkId(initialWorkId);
+      if (initialAction === "nuevo-capitulo") setForm("chapter");
+      appliedInitialRef.current = true;
+    }
+  }, [initialWorkId, initialAction, works]);
+
+  const drag = useRef(-1);
+  const input = useRef<HTMLInputElement>(null);
+  const modalCoverInput = useRef<HTMLInputElement>(null);
+  const workCoverInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setPreview(false);
+    setDraftPages(null);
+    setUndoPages(null);
+    setChapterUploadDrag(false);
+    setWorkCoverDrag(false);
+    setDraggingPageIndex(null);
+    setDragOverPageIndex(null);
+    setError("");
+  }, [workId, chapterId]);
+
+  useEffect(() => {
+    return () => {
+      if (modalCoverPreview) URL.revokeObjectURL(modalCoverPreview);
+    };
+  }, [modalCoverPreview]);
+
+  useEffect(() => {
+    if (!form && !confirm && !withdrawTarget) return;
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      if (form && !savingForm) {
+        setForm(null);
+        setEditingWork(null);
+        setModalCoverFile(null);
+        setModalCoverPreview(null);
+        setModalCoverDrag(false);
+        setError("");
+      } else if (confirm) {
+        setConfirm(false);
+      } else if (withdrawTarget) {
+        setWithdrawTarget(null);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [form, savingForm, confirm, withdrawTarget]);
+
+  const work = works.find((item) => item.id === workId) ?? null;
+  const chapter = work?.chapters.find((item) => item.id === chapterId) ?? null;
+
+  const refresh = useCallback(async () => {
+    const data = await request<Work[]>("/works");
+    setWorks(data);
+    return data;
+  }, []);
+
+  useEffect(() => {
+    void refresh()
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [refresh]);
+
+  // Live poll for active chapter job
+  useEffect(() => {
+    if (!chapterId || !chapter?.job || terminal.includes(chapter.job.status))
+      return;
+    const timer = window.setInterval(
+      () =>
+        void request<Chapter>(`/chapters/${chapterId}`)
+          .then((fresh) => {
+            setWorks((current) =>
+              current.map((w) =>
+                w.id === workId
+                  ? {
+                      ...w,
+                      chapters: w.chapters.map((c) =>
+                        c.id === chapterId ? fresh : c,
+                      ),
+                    }
+                  : w,
+              ),
+            );
+          })
+          .catch((e: Error) => setError(e.message)),
+      1800,
+    );
+    return () => window.clearInterval(timer);
+  }, [chapterId, chapter?.job?.status, workId]);
+
+  // Live poll across catalog when any background job is queued or running (outside single-chapter view)
+  const hasAnyActiveBackgroundJob = useMemo(
+    () =>
+      works.some((w) =>
+        w.chapters.some(
+          (c) =>
+            c.id !== chapterId &&
+            ((c.job && !terminal.includes(c.job.status)) ||
+              c.revisionStatus === "PROCESSING"),
+        ),
+      ),
+    [works, chapterId],
+  );
+
+  useEffect(() => {
+    if (!hasAnyActiveBackgroundJob) return;
+    const timer = window.setInterval(() => {
+      void refresh().catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasAnyActiveBackgroundJob, refresh]);
+
+  // KPI metrics calculated directly from works
+  const kpis = useMemo(() => {
+    let publishedWorks = 0;
+    let publishedChapters = 0;
+    let draftReviewChapters = 0;
+    let jobsInQueueOrError = 0;
+
+    for (const w of works) {
+      if (w.status !== "DRAFT" && w.status !== "WITHDRAWN") {
+        publishedWorks += 1;
+      }
+      for (const c of w.chapters) {
+        if (c.status === "PUBLISHED") {
+          publishedChapters += 1;
+        }
+        if (
+          ["DRAFT", "READY", "PROCESSING"].includes(c.status) ||
+          ["DRAFT", "READY", "PROCESSING"].includes(c.revisionStatus)
+        ) {
+          draftReviewChapters += 1;
+        }
+        if (c.job && ["QUEUED", "RUNNING", "FAILED"].includes(c.job.status)) {
+          jobsInQueueOrError += 1;
+        }
+      }
+    }
+    return {
+      publishedWorks,
+      publishedChapters,
+      draftReviewChapters,
+      jobsInQueueOrError,
+    };
+  }, [works]);
+
+  const demographyFilterOptions = useMemo(() => {
+    const set = new Set<string>(DEMOGRAPHY_OPTIONS);
+    for (const w of works) {
+      if (w.demography) set.add(w.demography);
+    }
+    return Array.from(set);
+  }, [works]);
+
+  const filteredWorks = useMemo(() => {
+    const q = normalizeSearch(searchQuery);
+    return works.filter((w) => {
+      if (filterFormat && w.type !== filterFormat) return false;
+      if (filterDemography && (w.demography ?? "") !== filterDemography)
+        return false;
+      if (filterStatus && w.status !== filterStatus) return false;
+      if (q) {
+        const matchesTitle = normalizeSearch(w.title).includes(q);
+        const matchesAuthor = normalizeSearch(w.author ?? "").includes(q);
+        const matchesAlias = (w.aliases ?? []).some((alias) =>
+          normalizeSearch(alias).includes(q),
+        );
+        if (!matchesTitle && !matchesAuthor && !matchesAlias) return false;
+      }
+      return true;
+    });
+  }, [works, searchQuery, filterFormat, filterDemography, filterStatus]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() || filterFormat || filterDemography || filterStatus,
+  );
+
+  function clearFilters() {
+    setSearchQuery("");
+    setFilterFormat("");
+    setFilterDemography("");
+    setFilterStatus("");
+  }
+
+  function openWorkWorkspace(targetWorkId: string) {
+    setWorkId(targetWorkId);
+    setChapterId("");
+    setError("");
+    setNotice("");
+  }
+
+  function openCreateWorkModal() {
+    setError("");
+    setEditingWork(null);
+    setModalCoverFile(null);
+    setModalCoverPreview(null);
+    setModalCoverDrag(false);
+    setForm("create-work");
+  }
+
+  function openEditWorkModal(targetWork: Work) {
+    setError("");
+    setEditingWork(targetWork);
+    setModalCoverFile(null);
+    setModalCoverPreview(null);
+    setModalCoverDrag(false);
+    setForm("edit-work");
+  }
+
+  function openCreateChapterModal(targetWork?: Work) {
+    if (targetWork && targetWork.id !== workId) {
+      setWorkId(targetWork.id);
+      setChapterId("");
+    }
+    setError("");
+    setForm("chapter");
+  }
+
+  async function action(run: () => Promise<void>) {
+    setError("");
+    setNotice("");
+    try {
+      await run();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  function closeFormModal() {
+    if (savingForm) return;
+    setForm(null);
+    setEditingWork(null);
+    setModalCoverFile(null);
+    setModalCoverPreview(null);
+    setModalCoverDrag(false);
+    setError("");
+  }
+
+  function selectModalCover(file: File | null) {
+    if (!file) {
+      setModalCoverFile(null);
+      setModalCoverPreview(null);
+      return;
+    }
+    if (!isSupportedCoverFile(file)) {
+      setError("La portada debe ser una imagen JPG, PNG o WebP.");
+      return;
+    }
+    setError("");
+    setModalCoverFile(file);
+    setModalCoverPreview(URL.createObjectURL(file));
+  }
+
+  async function uploadWorkCover(targetWorkId: string, file: File) {
+    if (!isSupportedCoverFile(file)) {
+      throw new Error("La portada debe ser una imagen JPG, PNG o WebP.");
+    }
+    const body = new FormData();
+    body.append("file", file);
+    const result = await request<{ coverUrl?: string | null }>(
+      `/works/${encodeURIComponent(targetWorkId)}/cover`,
+      { method: "POST", body },
+    );
+    const version = Date.now();
+    setCoverBust((prev) => ({ ...prev, [targetWorkId]: version }));
+    if (result?.coverUrl) {
+      setWorks((current) =>
+        current.map((item) =>
+          item.id === targetWorkId
+            ? { ...item, coverUrl: result.coverUrl }
+            : item,
+        ),
+      );
+    }
+  }
+
+  async function handleUpdateWorkCover(file: File | null) {
+    if (!file || !work || work.status === "WITHDRAWN" || uploadingCover) return;
+    setError("");
+    setNotice("");
+    setUploadingCover(true);
+    try {
+      await uploadWorkCover(work.id, file);
+      await refresh();
+      setNotice("Portada actualizada.");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  async function submitWorkForm(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingForm) return;
+    const isEdit = form === "edit-work" && editingWork !== null;
+    const data = new FormData(event.currentTarget);
+    const rawYear = String(data.get("releaseYear") ?? "").trim();
+    const parsedYear = rawYear ? Number.parseInt(rawYear, 10) : null;
+    if (
+      rawYear &&
+      (!/^\d{4}$/.test(rawYear) ||
+        !Number.isInteger(parsedYear) ||
+        parsedYear! < 1900 ||
+        parsedYear! > 2100)
+    ) {
+      setError("El año de publicación debe ser un número entre 1900 y 2100.");
+      return;
+    }
+    const artist = String(data.get("artist") ?? "").trim();
+    const demography = String(data.get("demography") ?? "").trim();
+    const category = String(data.get("category") ?? "").trim();
+    const contentRating = String(data.get("contentRating") ?? "").trim();
+    const aliases = String(data.get("aliases") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const genres = String(data.get("genres") ?? "")
+      .split(",")
+      .map((v) => v.trim())
+      .filter(Boolean);
+    const basePayload = {
+      title: String(data.get("title") ?? "").trim(),
+      aliases,
+      author: String(data.get("author") ?? "").trim(),
+      artist: artist || null,
+      type: String(data.get("type") ?? "MANHWA"),
+      demography: demography || null,
+      category: category || null,
+      contentRating: contentRating || null,
+      releaseYear: parsedYear,
+      genres,
+      synopsis: String(data.get("synopsis") ?? "").trim(),
+      downloadsEnabled: data.has("downloadsEnabled"),
+    };
+    const pendingCover = modalCoverFile;
+    setSavingForm(true);
+    try {
+      await action(async () => {
+        if (isEdit && editingWork) {
+          const nextStatus = String(
+            data.get("status") ?? editingWork.status,
+          ).trim();
+          await request(`/works/${encodeURIComponent(editingWork.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              ...basePayload,
+              status: nextStatus || editingWork.status,
+            }),
+          });
+          let coverError = "";
+          if (pendingCover) {
+            try {
+              await uploadWorkCover(editingWork.id, pendingCover);
+            } catch (err) {
+              coverError = (err as Error).message;
+            }
+          }
+          await refresh();
+          setForm(null);
+          setEditingWork(null);
+          setModalCoverFile(null);
+          setModalCoverPreview(null);
+          setModalCoverDrag(false);
+          if (coverError) {
+            setError(
+              `Obra actualizada, pero no se pudo subir la portada: ${coverError}`,
+            );
+          } else {
+            setNotice(
+              pendingCover
+                ? "Obra y portada actualizadas."
+                : "Obra actualizada.",
+            );
+          }
+          return;
+        }
+
+        const result = await request<{ id: string }>("/works", {
+          method: "POST",
+          body: JSON.stringify(basePayload),
+        });
+        let coverError = "";
+        if (pendingCover) {
+          try {
+            await uploadWorkCover(result.id, pendingCover);
+          } catch (err) {
+            coverError = (err as Error).message;
+          }
+        }
+        await refresh();
+        setWorkId(result.id);
+        setChapterId("");
+        setForm(null);
+        setEditingWork(null);
+        setModalCoverFile(null);
+        setModalCoverPreview(null);
+        setModalCoverDrag(false);
+        if (coverError) {
+          setError(
+            `Obra creada, pero no se pudo subir la portada: ${coverError}`,
+          );
+        } else {
+          setNotice(pendingCover ? "Obra y portada creadas." : "Obra creada.");
+        }
+      });
+    } finally {
+      setSavingForm(false);
+    }
+  }
+
+  async function createChapter(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!work || savingForm) return;
+    const data = new FormData(event.currentTarget);
+    setSavingForm(true);
+    try {
+      await action(async () => {
+        const c = await request<{ id: string }>(`/works/${work.id}/chapters`, {
+          method: "POST",
+          body: JSON.stringify({
+            number: String(data.get("number")).trim(),
+            title: String(data.get("title")).trim(),
+          }),
+        });
+        await refresh();
+        setChapterId(c.id);
+        setForm(null);
+        setNotice("Capítulo creado. Ya puedes importar las páginas.");
+      });
+    } finally {
+      setSavingForm(false);
+    }
+  }
+
+  useEffect(() => {
+    function handlePaste(event: ClipboardEvent) {
+      const items = event.clipboardData?.items;
+      if (!items) return;
+      const images: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext =
+              blob.type === "image/jpeg"
+                ? "jpg"
+                : blob.type === "image/webp"
+                  ? "webp"
+                  : "png";
+            const named =
+              blob.name && blob.name !== "image.png"
+                ? blob
+                : new File(
+                    [blob],
+                    `pegado-${Date.now()}-${images.length + 1}.${ext}`,
+                    {
+                      type: blob.type,
+                    },
+                  );
+            images.push(named);
+          }
+        }
+      }
+      if (!images.length) return;
+      if (form === "create-work" || form === "edit-work") {
+        event.preventDefault();
+        selectModalCover(images[0]);
+        setNotice("Portada pegada desde el portapapeles.");
+      } else if (chapter && !form && !confirm) {
+        event.preventDefault();
+        upload(images);
+        setNotice(
+          images.length === 1
+            ? "Imagen pegada desde el portapapeles."
+            : `${images.length} imágenes pegadas desde el portapapeles.`,
+        );
+      } else if (work && work.status !== "WITHDRAWN" && !form && !confirm) {
+        event.preventDefault();
+        void handleUpdateWorkCover(images[0]);
+      }
+    }
+    window.addEventListener("paste", handlePaste);
+    return () => window.removeEventListener("paste", handlePaste);
+  });
+
+  function updateChapter(next: Chapter) {
+    setWorks((all) =>
+      all.map((w) =>
+        w.id === workId
+          ? {
+              ...w,
+              chapters: w.chapters.map((c) => (c.id === next.id ? next : c)),
+            }
+          : w,
+      ),
+    );
+  }
+
+  function upload(files: FileList | File[] | null, replaceId?: string) {
+    if (!files || !chapter) return;
+    const selected = Array.from(files);
+    if (!selected.length) return;
+    const body = new FormData();
+    selected.forEach((file) => body.append("files", file));
+    const xhr = new XMLHttpRequest();
+    setError("");
+    setNotice("");
+    setProgress(0);
+    xhr.open(
+      "POST",
+      replaceId
+        ? "/api/studio/pages/" +
+            replaceId +
+            "/replace?version=" +
+            chapter.version
+        : `/api/studio/chapters/${chapter.id}/import`,
+    );
+    xhr.setRequestHeader("X-Kornhwa", "studio");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable)
+        setProgress(Math.round((event.loaded / event.total) * 100));
+    };
+    xhr.onload = () => {
+      setProgress(null);
+      try {
+        const result = JSON.parse(xhr.responseText);
+        if (xhr.status !== 202)
+          throw new Error(result.message || "Falló la carga.");
+        setNotice("");
+        void request<Chapter>(`/chapters/${chapter.id}`)
+          .then(updateChapter)
+          .catch((e: Error) => setError(e.message));
+      } catch (e) {
+        setError((e as Error).message);
+      }
+    };
+    xhr.onerror = () => {
+      setProgress(null);
+      setError("Se interrumpió la carga. Puedes volver a intentarlo.");
+    };
+    xhr.send(body);
+  }
+
+  async function retry(targetChapter?: Chapter) {
+    const target = targetChapter ?? chapter;
+    if (!target) return;
+    await action(async () => {
+      await request(`/chapters/${target.id}/retry`, { method: "POST" });
+      const fresh = await request<Chapter>(`/chapters/${target.id}`);
+      updateChapter(fresh);
+    });
+  }
+
+  async function correct() {
+    if (!chapter) return;
+    await action(async () => {
+      await request(`/chapters/${chapter.id}/revisions`, { method: "POST" });
+      updateChapter(await request<Chapter>(`/chapters/${chapter.id}`));
+      setNotice("Nueva revisión lista para corregir.");
+    });
+  }
+
+  async function savePages(next: Page[]) {
+    if (!chapter?.revisionId || !next.length) return;
+    try {
+      const result = await request<Chapter | { version: number }>(
+        `/chapters/${chapter.id}/pages`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            revisionId: chapter.revisionId,
+            version: chapter.version,
+            pageIds: next.map((p) => p.id),
+          }),
+        },
+      );
+      if ("pages" in result) updateChapter(result);
+      else updateChapter({ ...chapter, pages: next, version: result.version });
+      setDraftPages(null);
+      setNotice("Orden guardado.");
+      setUndoPages(null);
+    } catch (e) {
+      setDraftPages(null);
+      setUndoPages(null);
+      updateChapter(await request<Chapter>(`/chapters/${chapter.id}`));
+      throw e;
+    }
+  }
+
+  function move(from: number, to: number) {
+    if (
+      !chapter ||
+      from < 0 ||
+      from === to ||
+      to < 0 ||
+      from >= pages.length ||
+      to >= pages.length
+    )
+      return;
+    const base = draftPages ?? chapter.pages;
+    const next = [...base];
+    next.splice(to, 0, ...next.splice(from, 1));
+    setUndoPages(base);
+    setDraftPages(next);
+  }
+
+  async function publish() {
+    if (!chapter?.revisionId) return;
+    await action(async () => {
+      setConfirm(false);
+      await request(`/chapters/${chapter.id}/publish`, {
+        method: "POST",
+        body: JSON.stringify({
+          revisionId: chapter.revisionId,
+          version: chapter.version,
+          confirmed: true,
+        }),
+      });
+      await refresh();
+      setConfirm(false);
+      setPreview(false);
+      setNotice("Capítulo publicado.");
+    });
+  }
+
+  async function confirmWithdraw() {
+    if (!withdrawTarget) return;
+    await action(async () => {
+      if (withdrawTarget.kind === "chapter") {
+        await request(`/chapters/${withdrawTarget.chapter.id}/withdraw`, {
+          method: "POST",
+        });
+        await refresh();
+        setNotice("Capítulo retirado de lectura pública.");
+      } else {
+        await request(`/works/${withdrawTarget.work.id}/withdraw`, {
+          method: "POST",
+        });
+        await refresh();
+        setNotice("Obra retirada de lectura pública.");
+      }
+      setWithdrawTarget(null);
+    });
+  }
+
+  const workCoverSrc = work?.coverUrl
+    ? appendCacheBust(work.coverUrl, coverBust[work.id])
+    : null;
+  const pages = draftPages ?? chapter?.pages ?? [];
+  const editable =
+    chapter?.revisionStatus === "READY" &&
+    work?.status !== "WITHDRAWN" &&
+    progress === null;
+  const canPublish =
+    !draftPages &&
+    editable &&
+    !!chapter?.pages.length &&
+    chapter.revisionStatus === "READY";
+
+  const existingEditCoverUrl =
+    form === "edit-work" && editingWork?.coverUrl
+      ? appendCacheBust(editingWork.coverUrl, coverBust[editingWork.id])
+      : null;
+  const modalDisplayedCover = modalCoverPreview ?? existingEditCoverUrl;
+  const chapterLiveStatus = chapter ? getChapterLiveStatus(chapter) : null;
+
+  return {
+    works,
+    setWorkId,
+    chapterId,
+    setChapterId,
+    loading,
+    error,
+    setError,
+    notice,
+    progress,
+    preview,
+    setPreview,
+    undoPages,
+    setUndoPages,
+    confirm,
+    setConfirm,
+    withdrawTarget,
+    setWithdrawTarget,
+    form,
+    editingWork,
+    savingForm,
+    draftPages,
+    setDraftPages,
+    modalCoverPreview,
+    modalCoverDrag,
+    setModalCoverDrag,
+    workCoverDrag,
+    setWorkCoverDrag,
+    uploadingCover,
+    coverBust,
+    chapterUploadDrag,
+    setChapterUploadDrag,
+    draggingPageIndex,
+    setDraggingPageIndex,
+    dragOverPageIndex,
+    setDragOverPageIndex,
+    searchQuery,
+    setSearchQuery,
+    filterFormat,
+    setFilterFormat,
+    filterDemography,
+    setFilterDemography,
+    filterStatus,
+    setFilterStatus,
+    viewMode,
+    setViewMode,
+    drag,
+    input,
+    modalCoverInput,
+    workCoverInput,
+    work,
+    chapter,
+    kpis,
+    demographyFilterOptions,
+    filteredWorks,
+    hasActiveFilters,
+    clearFilters,
+    openWorkWorkspace,
+    openCreateWorkModal,
+    openEditWorkModal,
+    openCreateChapterModal,
+    action,
+    closeFormModal,
+    selectModalCover,
+    handleUpdateWorkCover,
+    submitWorkForm,
+    createChapter,
+    upload,
+    retry,
+    correct,
+    savePages,
+    move,
+    publish,
+    confirmWithdraw,
+    workCoverSrc,
+    pages,
+    editable,
+    canPublish,
+    modalDisplayedCover,
+    chapterLiveStatus,
+  };
+}
+export type PublisherModel = ReturnType<typeof useStudio>;

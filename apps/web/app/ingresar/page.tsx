@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import AuthPage from "../auth-page";
+import AuthPage from "@/features/account/AuthPage";
 
 export const metadata: Metadata = {
   title: "Iniciar sesión",

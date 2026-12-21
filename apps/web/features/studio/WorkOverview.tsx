@@ -1,0 +1,286 @@
+import {
+  Image as ImageIcon,
+  ImagePlus,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Upload,
+} from "lucide-react";
+import {
+  stateLabel,
+  workTypeLabel,
+  workStatusTone,
+  getChapterLiveStatus,
+  formatPagesCount,
+  formatPublishedChaptersSummary,
+} from "./presentation";
+import { type PublisherModel } from "./useStudio";
+
+export function WorkOverview({ model }: { model: PublisherModel }) {
+  const {
+    setChapterId,
+    setPreview,
+    setUndoPages,
+    setWithdrawTarget,
+    setDraftPages,
+    workCoverDrag,
+    setWorkCoverDrag,
+    uploadingCover,
+    workCoverInput,
+    work,
+    openEditWorkModal,
+    openCreateChapterModal,
+    handleUpdateWorkCover,
+    workCoverSrc,
+  } = model;
+  if (!work) return null;
+  return (
+    <div className="pub-work-overview grid gap-6">
+      <div className="pub-work-hero">
+        <div
+          className={`pub-cover-drop pub-cover-panel${
+            workCoverDrag ? " is-drag-over" : ""
+          }${work.status === "WITHDRAWN" ? " is-disabled" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (work.status !== "WITHDRAWN" && !uploadingCover) {
+              setWorkCoverDrag(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setWorkCoverDrag(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setWorkCoverDrag(false);
+            if (work.status === "WITHDRAWN" || uploadingCover) return;
+            const droppedFile = e.dataTransfer.files?.[0] ?? null;
+            if (droppedFile) void handleUpdateWorkCover(droppedFile);
+          }}
+        >
+          <div className="pub-cover-thumb">
+            {workCoverSrc ? (
+              <img src={workCoverSrc} alt={`Portada de ${work.title}`} />
+            ) : (
+              <div className="pub-cover-placeholder">
+                <ImageIcon size={28} aria-hidden="true" />
+                <span>Sin portada</span>
+              </div>
+            )}
+          </div>
+          <div className="pub-cover-drop-copy">
+            <strong>Portada de la obra</strong>
+            <p>
+              {workCoverDrag
+                ? "Suelta la imagen para actualizar la portada."
+                : "Arrastra una imagen aquí o selecciona un archivo (JPG, PNG, WebP)."}
+            </p>
+            <button
+              type="button"
+              className="pub-secondary"
+              disabled={work.status === "WITHDRAWN" || uploadingCover}
+              onClick={() => workCoverInput.current?.click()}
+            >
+              {uploadingCover ? (
+                <>
+                  <LoaderCircle size={16} className="pub-spin" />
+                  Subiendo portada…
+                </>
+              ) : (
+                <>
+                  <ImagePlus size={16} />
+                  {workCoverSrc ? "Actualizar portada" : "Subir portada"}
+                </>
+              )}
+            </button>
+            <input
+              ref={workCoverInput}
+              hidden
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              aria-label="Seleccionar nueva portada"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                if (file) void handleUpdateWorkCover(file);
+              }}
+            />
+          </div>
+        </div>
+
+        <div className="pub-work-meta">
+          <div className="pub-work-badges">
+            <span className="pub-status">
+              {workTypeLabel[work.type] ?? work.type}
+            </span>
+            {work.demography && (
+              <span className="pub-status pub-status-accent">
+                {work.demography}
+              </span>
+            )}
+            {work.category && (
+              <span className="pub-status">{work.category}</span>
+            )}
+            {work.contentRating && (
+              <span className="pub-status">{work.contentRating}</span>
+            )}
+            <span className={`pub-status ${workStatusTone(work.status)}`}>
+              {stateLabel[work.status] ?? work.status}
+            </span>
+            <span className="pub-status">
+              {work.downloadsEnabled ? "Descargas activas" : "Solo lectura"}
+            </span>
+          </div>
+          <h2>{work.title}</h2>
+          {work.aliases && work.aliases.length > 0 && (
+            <p className="pub-work-aliases">
+              Nombres asociados: {work.aliases.join(" · ")}
+            </p>
+          )}
+          <dl className="pub-work-dl">
+            {work.author && (
+              <div>
+                <dt>Autoría</dt>
+                <dd>{work.author}</dd>
+              </div>
+            )}
+            {work.artist && (
+              <div>
+                <dt>Ilustrador</dt>
+                <dd>{work.artist}</dd>
+              </div>
+            )}
+            {work.releaseYear && (
+              <div>
+                <dt>Año</dt>
+                <dd>{work.releaseYear}</dd>
+              </div>
+            )}
+          </dl>
+          {work.genres.length > 0 && (
+            <div className="pub-work-genres flex flex-wrap gap-1.5">
+              {work.genres.map((genre) => (
+                <span className="pub-genre-chip" key={genre}>
+                  {genre}
+                </span>
+              ))}
+            </div>
+          )}
+          {work.synopsis && (
+            <p className="pub-work-synopsis m-0 text-[#cfcadc] text-[14px] leading-[1.6] wrap-anywhere">
+              {work.synopsis}
+            </p>
+          )}
+          <div className="pub-work-actions flex flex-wrap gap-2.5 mt-1">
+            <button
+              type="button"
+              className="pub-primary"
+              disabled={work.status === "WITHDRAWN"}
+              onClick={() => openCreateChapterModal(work)}
+            >
+              <Upload size={16} aria-hidden="true" />
+              Subir capítulo
+            </button>
+            <button
+              type="button"
+              className="pub-secondary"
+              onClick={() => openEditWorkModal(work)}
+            >
+              <Pencil size={16} aria-hidden="true" />
+              Editar obra
+            </button>
+            {!["DRAFT", "WITHDRAWN"].includes(work.status) && (
+              <button
+                type="button"
+                className="pub-secondary danger"
+                onClick={() => setWithdrawTarget({ kind: "work", work })}
+              >
+                Retirar obra
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="pub-work-chapters">
+        <div className="pub-work-chapters-head">
+          <div>
+            <h3>Lista de capítulos</h3>
+            <span>{formatPublishedChaptersSummary(work)}</span>
+          </div>
+        </div>
+
+        {work.chapters.length === 0 ? (
+          <div className="pub-chapters-empty">
+            <p>
+              Esta obra aún no tiene capítulos. Crea el primero para importar
+              páginas en PDF, imágenes o .cbz / .zip.
+            </p>
+            <button
+              type="button"
+              className="pub-secondary"
+              disabled={work.status === "WITHDRAWN"}
+              onClick={() => openCreateChapterModal(work)}
+            >
+              <Plus size={16} aria-hidden="true" />
+              Subir primer capítulo
+            </button>
+          </div>
+        ) : (
+          <div className="pub-chapter-rows grid gap-2">
+            {work.chapters.map((c) => {
+              const live = getChapterLiveStatus(c);
+              return (
+                <div className="pub-chapter-row" key={c.id}>
+                  <div className="pub-chapter-row-main">
+                    <strong>
+                      Cap. {c.number}
+                      {c.title ? ` · ${c.title}` : ""}
+                    </strong>
+                    <div className="pub-chapter-row-meta flex flex-wrap items-center gap-2">
+                      <span className={`pub-live-pill is-${live.tone}`}>
+                        {(live.tone === "queued" ||
+                          live.tone === "processing") && (
+                          <LoaderCircle
+                            size={12}
+                            className="pub-spin"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {live.label}
+                      </span>
+                      {live.hasPendingCorrection && (
+                        <span className="pub-live-pill is-ready">
+                          Corrección en curso
+                        </span>
+                      )}
+                      <span className="pub-muted-sm">
+                        {formatPagesCount(c.pages.length)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="pub-chapter-row-actions flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="pub-secondary pub-btn-sm"
+                      onClick={() => {
+                        setChapterId(c.id);
+                        setPreview(false);
+                        setDraftPages(null);
+                        setUndoPages(null);
+                      }}
+                    >
+                      Gestionar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+.account-card {
+  @apply w-[min(100%,460px)] rounded-2xl border border-[#2d2b35] p-[clamp(24px,5vw,40px)] shadow-[0_18px_55px_#0003] max-[481px]:px-5 max-[481px]:py-6;
+  background: linear-gradient(145deg, #201d27, #18171d 65%);
+}
+.account-input {
+  @apply w-full min-h-12 px-[13px] py-0 rounded-[9px] border border-[#393641] bg-[#121116] text-ink outline-none focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2;
+}

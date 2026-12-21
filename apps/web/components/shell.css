@@ -1,0 +1,50 @@
+.site-header {
+  @apply border-b border-line bg-[#141418];
+}
+.bar {
+  @apply relative flex h-20 items-center gap-8 max-[1121px]:gap-[18px] max-[641px]:h-[66px] max-[641px]:gap-2.5;
+}
+.site-nav {
+  @apply flex h-full items-center gap-7 text-[14px] font-[550] text-[#bbb9c5] max-[1121px]:gap-4;
+}
+.site-nav a {
+  @apply relative h-full;
+}
+.site-nav .active {
+  @apply text-accent;
+}
+.site-nav .active:after {
+  content: "";
+  @apply absolute inset-x-0 bottom-0 h-[3px] bg-[#a17bff];
+}
+.site-nav svg,
+.mobile {
+  @apply hidden;
+}
+.search {
+  @apply ml-auto flex h-[42px] w-[245px] items-center gap-[9px] rounded-xl border border-[#303038] bg-[#202026] px-[14px] text-[#9c9ba9] max-[1121px]:w-[190px] max-[911px]:w-[40%] max-[641px]:h-9 max-[641px]:gap-[3px] max-[641px]:px-2;
+}
+.search svg {
+  @apply w-[18px];
+}
+.search:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.search input {
+  @apply w-full min-w-0 border-0 bg-transparent text-[14px] text-white outline-none max-[641px]:text-[12px];
+}
+footer.wrap {
+  @apply mt-[62px] mb-5 justify-between border-t border-line py-6 text-[13px] text-[#aaa7b5] max-[911px]:mb-[78px] max-[641px]:text-[11px];
+}
+@media (max-width: 910px) {
+  .mobile {
+    @apply fixed inset-x-0 bottom-0 z-3 flex h-[68px] justify-evenly gap-0 border-t border-line bg-[#16161c] text-[12px];
+  }
+  .mobile a {
+    @apply flex-col justify-center gap-1;
+  }
+  .mobile svg {
+    @apply block w-[21px];
+  }
+}

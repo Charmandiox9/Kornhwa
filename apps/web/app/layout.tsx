@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/manrope/index.css";
-import "./style.css";
+import "./globals.css";
 
 const siteUrl = process.env.BETTER_AUTH_URL || "https://kornhwa.didg.cl";
 

@@ -1,0 +1,190 @@
+"use client";
+import { useEffect, useState } from "react";
+import {
+  Bookmark,
+  Clock3,
+  Compass,
+  House,
+  LibraryBig,
+  PenLine,
+  Search,
+  UserRound,
+  X,
+} from "lucide-react";
+import { Brand } from "@/components/Brand";
+import { useSession } from "@/features/account/useSession";
+import { CatalogView } from "@/features/catalog/CatalogView";
+import { WorkDetail } from "@/features/catalog/WorkDetail";
+import { PublishedReader } from "@/features/reader/PublishedReader";
+import { MyLibrary } from "@/features/library/MyLibrary";
+import Admin from "@/features/admin/Admin";
+import Publisher from "@/features/studio/Publisher";
+const links = [
+  ["inicio", "Inicio", House],
+  ["biblioteca", "Biblioteca", Compass],
+  ["ultimos", "Últimos", Clock3],
+  ["mis-manhwas", "Mis manhwas", LibraryBig],
+] as const;
+export default function AppShell() {
+  const { user, ready } = useSession();
+  const publisher = user?.roles.some((r) => r === "PUBLISHER" || r === "ADMIN");
+  const isAdmin = user?.roles.includes("ADMIN");
+  const [path, setPath] = useState("inicio"),
+    [query, setQuery] = useState(""),
+    [filter, setFilter] = useState(""),
+    [menu, setMenu] = useState(false);
+  useEffect(() => {
+    function route() {
+      const next = location.hash.slice(1) || "inicio";
+      if (
+        ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(
+          next.split("/")[0],
+        )
+      ) {
+        location.replace("/" + next.split("/")[0] + location.search);
+        return;
+      }
+      setPath(next);
+      setQuery("");
+      setFilter("");
+      setMenu(false);
+      window.scrollTo(0, 0);
+    }
+    route();
+    window.addEventListener("hashchange", route);
+    return () => window.removeEventListener("hashchange", route);
+  }, []);
+  const [section, arg, subarg] = path.split("/"),
+    collection = section === "mis-manhwas";
+  const nav = links.map(([key, label, Icon]) => (
+    <a
+      key={key}
+      className={section === key && !query ? "active" : ""}
+      href={"#" + key}
+      onClick={() => {
+        setMenu(false);
+        setQuery("");
+      }}
+    >
+      <Icon />
+      {label}
+    </a>
+  ));
+
+  if (section === "publicado")
+    return <PublishedReader key={arg} id={arg} user={user} />;
+  return (
+    <>
+      <header className="site-header">
+        <div className="wrap bar">
+          <Brand href="#inicio" onClick={() => setQuery("")} />{" "}
+          <nav className="site-nav max-[911px]:hidden">{nav}</nav>
+          <label className="search">
+            <Search />
+            <input
+              aria-label="Buscar obras"
+              placeholder="Buscar obras..."
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setMenu(false);
+              }}
+            />
+            {query && (
+              <button aria-label="Borrar búsqueda" onClick={() => setQuery("")}>
+                <X />
+              </button>
+            )}
+          </label>
+          <button
+            className="size-[42px] shrink-0 rounded-full border border-[#57417f] bg-[#32274b] text-[#c5abff] max-[641px]:size-9"
+            aria-label="Cuenta"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            <UserRound />
+          </button>
+          {menu && (
+            <div className="absolute top-[72px] right-0 z-4 rounded-xl bg-[#212127] p-[18px] shadow-[0_10px_40px_#0008] max-[641px]:top-[60px] [&_a]:pt-4">
+              {user ? (
+                <>
+                  <small>{user.name}</small>
+                  <a href="/perfil" onClick={() => setMenu(false)}>
+                    <UserRound />
+                    Mi perfil
+                  </a>
+                </>
+              ) : (
+                <>
+                  <a href="/ingresar" onClick={() => setMenu(false)}>
+                    Iniciar sesión
+                  </a>
+                  <a href="/registro" onClick={() => setMenu(false)}>
+                    Crear cuenta
+                  </a>
+                </>
+              )}
+              {publisher && (
+                <a href="#estudio" onClick={() => setMenu(false)}>
+                  <PenLine />
+                  Estudio
+                </a>
+              )}
+              {isAdmin && (
+                <a href="#admin" onClick={() => setMenu(false)}>
+                  <UserRound />
+                  Administración
+                </a>
+              )}
+              <a href="#mis-manhwas" onClick={() => setMenu(false)}>
+                <Bookmark />
+                Mis manhwas
+              </a>
+            </div>
+          )}
+        </div>
+      </header>
+      <main className="wrap">
+        {!query && section === "admin" ? (
+          !ready ? (
+            <p>Comprobando acceso…</p>
+          ) : (
+            <Admin user={user} />
+          )
+        ) : !query && section === "estudio" && !publisher ? (
+          <p>
+            {ready
+              ? "El Estudio requiere permisos de publicación."
+              : "Comprobando acceso…"}
+          </p>
+        ) : !query && section === "estudio" ? (
+          <Publisher
+            key={`${arg || ""}:${subarg || ""}`}
+            initialWorkId={arg}
+            initialAction={subarg}
+          />
+        ) : !query && section === "serie" ? (
+          <WorkDetail key={arg} id={arg} user={user} />
+        ) : !query && collection ? (
+          <MyLibrary user={user} filter={filter} onFilterChange={setFilter} />
+        ) : !query && ["obra", "leer", "demo-estudio"].includes(section) ? (
+          <p>
+            Esta muestra ya no está disponible.{" "}
+            <a href="#biblioteca">Explorar biblioteca</a>
+          </p>
+        ) : (
+          <CatalogView
+            key={section}
+            section={section}
+            query={query}
+            clearQuery={() => setQuery("")}
+          />
+        )}
+      </main>
+      <footer className="wrap">
+        Kornhwa · Manga, manhwa y cómic en español
+      </footer>
+      <nav className="site-nav mobile">{nav}</nav>
+    </>
+  );
+}

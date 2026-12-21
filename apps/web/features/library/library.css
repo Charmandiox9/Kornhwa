@@ -1,0 +1,193 @@
+/* My Library */
+.lib-library-intro {
+  @apply text-[14px] text-[#b4b0c2];
+  margin: 0 0 18px;
+  max-width: none;
+}
+
+.lib-collection-grid {
+  @apply grid gap-4;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.lib-collection-card {
+  @apply flex gap-3.5 p-3.5 rounded-[14px] min-w-0;
+  border: 1px solid var(--line);
+  background: #16151c;
+}
+
+.lib-collection-cover {
+  @apply flex-none w-24 rounded-[10px] overflow-hidden block;
+  aspect-ratio: 0.72;
+  background: #1e1c26;
+}
+
+.lib-collection-cover img {
+  @apply w-full h-full object-cover block;
+}
+
+.lib-collection-title {
+  @apply font-extrabold text-[16px] leading-[1.3] wrap-anywhere block;
+  font-family: "Manrope Variable", sans-serif;
+}
+
+.lib-collection-controls {
+  @apply grid gap-2 mt-auto;
+}
+
+.lib-collection-controls select {
+  @apply w-full min-h-10 py-0 px-2.5 text-[13px];
+}
+
+.lib-collection-actions {
+  @apply flex flex-wrap gap-2;
+}
+
+.lib-collection-actions .primary,
+.lib-collection-actions .secondary {
+  @apply min-h-10 py-0 px-3 text-[13px];
+  flex: 1 1 auto;
+}
+
+@media (max-width: 1120px) {
+  .lib-collection-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .lib-collection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lib-collection-cover {
+    @apply w-20.5;
+  }
+}
+.lib-collection {
+  @apply pt-8 pb-12;
+}
+
+.lib-collection-head {
+  @apply flex items-end justify-between flex-wrap gap-4 mb-6;
+}
+
+.lib-collection-head h1 {
+  @apply m-0 font-extrabold tracking-[-0.02em] text-[#f4f1ff];
+  font-size: clamp(1.55rem, 2.6vw, 2.1rem);
+}
+
+.lib-count-pill {
+  @apply inline-flex items-center justify-center min-w-7 h-6.5 py-0 px-[9px] rounded-[999px] text-[13px] font-bold text-[#d6c2ff];
+  background: #241b38;
+  border: 1px solid #4d3a78;
+}
+
+.lib-library-intro {
+  @apply text-[14px] text-[#9e99b0];
+  margin: 6px 0 0;
+  max-width: 60ch;
+}
+
+.lib-explore-btn {
+  @apply inline-flex items-center justify-center min-h-10 py-0 px-4.5 rounded-[999px] text-[13px] font-[650] whitespace-nowrap;
+}
+
+.lib-tabs {
+  @apply flex items-center gap-1.5 overflow-x-auto mb-7 pb-0;
+  border-bottom: 1px solid #262233;
+  scrollbar-width: none;
+}
+
+.lib-tabs::-webkit-scrollbar {
+  @apply hidden;
+}
+
+.lib-tab {
+  @apply relative inline-flex items-center gap-2 py-3 px-3.5 text-[#a19cb3] text-[14px] font-semibold whitespace-nowrap cursor-pointer;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.lib-tab:hover {
+  @apply text-[#ece8fa];
+}
+
+.lib-tab.is-active {
+  @apply text-[#f6f3ff];
+  border-bottom-color: #935eff;
+}
+
+.lib-tab-count {
+  @apply inline-flex items-center justify-center min-w-5.5 h-5 py-0 px-1.5 rounded-[999px] text-[11px] font-bold text-[#8f8a9f];
+  background: #1b1826;
+}
+
+.lib-tab.is-active .lib-tab-count {
+  @apply text-[#dac6ff];
+  background: #2f204e;
+}
+
+.lib-empty-card {
+  @apply flex flex-col items-center text-center gap-3 py-14 px-6 rounded-[20px];
+  margin: 8px 0 16px;
+  border: 1px solid #282238;
+  background:
+    radial-gradient(
+      circle at 50% 0%,
+      rgba(134, 80, 252, 0.14),
+      transparent 55%
+    ),
+    #14111c;
+}
+
+.lib-empty-icon {
+  @apply grid w-15 h-15 rounded-[18px] text-[#c29fff] mb-1;
+  place-items: center;
+  background: linear-gradient(145deg, #271b40, #1a1528);
+  border: 1px solid #493673;
+}
+
+.lib-empty-card h2 {
+  @apply m-0 font-[750] text-[#f4f1ff];
+  font-size: 1.2rem;
+}
+
+.lib-empty-card p {
+  @apply m-0 text-[14px] leading-[1.55] text-[#9e99b0];
+  max-width: 44ch;
+}
+
+.lib-empty-cta {
+  @apply inline-flex items-center justify-center gap-2 mt-2 min-h-11 py-0 px-6 rounded-[999px] font-bold;
+}
+
+@media (max-width: 640px) {
+  .lib-collection {
+    @apply pt-5;
+  }
+
+  .lib-empty-card {
+    @apply py-10 px-4.5;
+  }
+}
+
+.lib-progress-wrap {
+  @apply grid gap-[5px];
+  margin: 8px 0 10px;
+}
+
+.lib-progress-bar {
+  @apply w-full h-1.5 rounded-[999px] overflow-hidden;
+  background: #231f30;
+}
+
+.lib-progress-fill {
+  @apply h-full rounded-[999px];
+  background: linear-gradient(90deg, #8650fc, #b38cff);
+  transition: width 0.2s ease;
+}

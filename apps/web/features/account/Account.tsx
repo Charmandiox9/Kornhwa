@@ -1,7 +1,6 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
-import "./account.css";
 
 export type AccountUser = {
   id: string;
@@ -212,11 +211,21 @@ export default function Account({ section, user, refresh }: Props) {
       ? user.roles.map(formatRole).join(", ")
       : "Lector";
     return (
-      <section className="account" aria-labelledby="account-title">
-        <div className="account-card account-profile">
-          <span className="account-eyebrow">TU CUENTA</span>
-          <h1 id="account-title">Perfil</h1>
-          <dl>
+      <section
+        className="mx-auto grid min-h-[62vh] w-[min(90%,1280px)] items-start justify-items-center py-[clamp(36px,8vh,84px)] max-[481px]:min-h-[55vh] max-[481px]:w-[min(92%,460px)] max-[481px]:py-8"
+        aria-labelledby="account-title"
+      >
+        <div className="account-card">
+          <span className="text-[12px] font-[750] tracking-[1.5px] text-[#c5a6ff]">
+            TU CUENTA
+          </span>
+          <h1
+            className="mt-[10px] mb-2 text-[clamp(28px,5vw,36px)] tracking-[-1.2px]"
+            id="account-title"
+          >
+            Perfil
+          </h1>
+          <dl className="my-6 [&>div]:border-b [&>div]:border-[#34313b] [&>div]:py-[13px] [&_dt]:text-[13px] [&_dt]:text-[#bcb8c7] [&_dd]:mx-0 [&_dd]:mt-[5px] [&_dd]:wrap-anywhere">
             <div>
               <dt>Nombre</dt>
               <dd>{user.name}</dd>
@@ -230,10 +239,11 @@ export default function Account({ section, user, refresh }: Props) {
               <dd>{roleText}</dd>
             </div>
           </dl>
-          <form onSubmit={saveProfile}>
-            <label>
+          <form className="grid gap-[17px]" onSubmit={saveProfile}>
+            <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               Editar nombre
               <input
+                className="account-input"
                 autoComplete="name"
                 name="name"
                 required
@@ -244,22 +254,32 @@ export default function Account({ section, user, refresh }: Props) {
               />
             </label>
             {error && (
-              <p className="account-alert" role="alert">
+              <p
+                className="m-0 rounded-lg border border-[#7b3e50] bg-[#3a1f29] px-3 py-[11px] text-[14px] text-[#ffdce4]"
+                role="alert"
+              >
                 {error}
               </p>
             )}
             {message && (
-              <p className="account-success" role="status">
+              <p
+                className="m-0 rounded-lg border border-[#3d6c58] bg-[#1b3027] px-3 py-[11px] text-[14px] text-[#d7ffea]"
+                role="status"
+              >
                 {message}
               </p>
             )}
-            <button className="account-primary" type="submit" disabled={busy}>
+            <button
+              className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
+              type="submit"
+              disabled={busy}
+            >
               {busy ? "Guardando…" : "Guardar nombre"}
             </button>
           </form>
-          <div className="account-actions">
+          <div className="mt-6">
             <button
-              className="account-primary"
+              className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
               type="button"
               disabled={busy}
               onClick={signOut}
@@ -268,7 +288,7 @@ export default function Account({ section, user, refresh }: Props) {
             </button>
           </div>
           {isAdmin && (
-            <div className="account-links">
+            <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
               <a href="/#admin">Administración</a>
             </div>
           )}
@@ -278,10 +298,18 @@ export default function Account({ section, user, refresh }: Props) {
   }
   if (page === "perfil")
     return (
-      <section className="account">
+      <section className="mx-auto grid min-h-[62vh] w-[min(90%,1280px)] items-start justify-items-center py-[clamp(36px,8vh,84px)] max-[481px]:min-h-[55vh] max-[481px]:w-[min(92%,460px)] max-[481px]:py-8">
         <div className="account-card">
-          <h1 id="account-title">Inicia sesión para ver tu perfil</h1>
-          <a className="account-primary account-link" href="/ingresar">
+          <h1
+            className="mt-[10px] mb-2 text-[clamp(28px,5vw,36px)] tracking-[-1.2px]"
+            id="account-title"
+          >
+            Inicia sesión para ver tu perfil
+          </h1>
+          <a
+            className="mt-5 flex min-h-12 w-full items-center justify-center rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
+            href="/ingresar"
+          >
             Ir a iniciar sesión
           </a>
         </div>
@@ -289,11 +317,21 @@ export default function Account({ section, user, refresh }: Props) {
     );
 
   return (
-    <section className="account" aria-labelledby="account-title">
+    <section
+      className="mx-auto grid min-h-[62vh] w-[min(90%,1280px)] items-start justify-items-center py-[clamp(36px,8vh,84px)] max-[481px]:min-h-[55vh] max-[481px]:w-[min(92%,460px)] max-[481px]:py-8"
+      aria-labelledby="account-title"
+    >
       <div className="account-card">
-        <span className="account-eyebrow">KORNHWA · CUENTA</span>
-        <h1 id="account-title">{title}</h1>
-        <p className="account-intro">
+        <span className="text-[12px] font-[750] tracking-[1.5px] text-[#c5a6ff]">
+          KORNHWA · CUENTA
+        </span>
+        <h1
+          className="mt-[10px] mb-2 text-[clamp(28px,5vw,36px)] tracking-[-1.2px]"
+          id="account-title"
+        >
+          {title}
+        </h1>
+        <p className="mt-0 mb-6 text-[14px] text-[#c4c1ce]">
           {page === "registro"
             ? "Confirma tu correo para activar tu cuenta."
             : page === "recuperar"
@@ -302,11 +340,12 @@ export default function Account({ section, user, refresh }: Props) {
                 ? "Usa una contraseña nueva para proteger tu cuenta."
                 : "Accede a tu perfil de Kornhwa."}
         </p>
-        <form onSubmit={submit}>
+        <form className="grid gap-[17px]" onSubmit={submit}>
           {page === "registro" && (
-            <label>
+            <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               Nombre
               <input
+                className="account-input"
                 autoComplete="name"
                 name="name"
                 required
@@ -317,9 +356,10 @@ export default function Account({ section, user, refresh }: Props) {
             </label>
           )}
           {page !== "restablecer" && (
-            <label>
+            <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               Correo electrónico
               <input
+                className="account-input"
                 autoComplete="email"
                 name="email"
                 type="email"
@@ -331,9 +371,10 @@ export default function Account({ section, user, refresh }: Props) {
             </label>
           )}
           {page !== "recuperar" && (
-            <label>
+            <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               {page === "restablecer" ? "Nueva contraseña" : "Contraseña"}
               <input
+                className="account-input"
                 autoComplete={
                   page === "ingresar" ? "current-password" : "new-password"
                 }
@@ -348,34 +389,43 @@ export default function Account({ section, user, refresh }: Props) {
             </label>
           )}
           {page === "restablecer" && !token && (
-            <p className="account-alert" role="alert">
+            <p
+              className="m-0 rounded-lg border border-[#7b3e50] bg-[#3a1f29] px-3 py-[11px] text-[14px] text-[#ffdce4]"
+              role="alert"
+            >
               El enlace no incluye un token válido. Solicita otro enlace de
               recuperación.
             </p>
           )}
           {error && (
-            <p className="account-alert" role="alert">
+            <p
+              className="m-0 rounded-lg border border-[#7b3e50] bg-[#3a1f29] px-3 py-[11px] text-[14px] text-[#ffdce4]"
+              role="alert"
+            >
               {error}
             </p>
           )}
           {message && (
-            <p className="account-success" role="status">
+            <p
+              className="m-0 rounded-lg border border-[#3d6c58] bg-[#1b3027] px-3 py-[11px] text-[14px] text-[#d7ffea]"
+              role="status"
+            >
               {message}
             </p>
           )}
           <button
-            className="account-primary"
+            className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
             disabled={busy || (page === "restablecer" && !token)}
           >
             {busy ? "Un momento…" : title}
           </button>
         </form>
         {page === "ingresar" && (
-          <div className="account-links">
+          <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
             <a href="/recuperar">¿Olvidaste tu contraseña?</a>
             <a href="/registro">Crear una cuenta</a>
             <button
-              className="account-text-button"
+              className="text-left text-[14px] font-[650] text-[#c5a6ff] hover:not-disabled:underline disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
               disabled={busy || !email.trim()}
               onClick={verifyEmail}
@@ -385,13 +435,13 @@ export default function Account({ section, user, refresh }: Props) {
           </div>
         )}
         {page === "registro" && (
-          <div className="account-links">
+          <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
             <span>¿Ya tienes cuenta?</span>
             <a href="/ingresar">Iniciar sesión</a>
           </div>
         )}
         {(page === "recuperar" || page === "restablecer") && (
-          <div className="account-links">
+          <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
             <a href="/ingresar">Volver a iniciar sesión</a>
           </div>
         )}

@@ -1,0 +1,139 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../components/shell.css" layer(components);
+@import "../features/account/account.css" layer(components);
+@import "../features/catalog/catalog.css" layer(components);
+@import "../features/library/library.css" layer(components);
+@import "../features/reader/reader.css" layer(components);
+@import "../features/studio/dashboard.css" layer(components);
+@import "../features/studio/editor.css" layer(components);
+@import "../features/admin/admin.css" layer(components);
+@source "../features";
+@source "../components";
+@source "./";
+
+@theme {
+  --spacing: 4px;
+  --font-sans: "Inter Variable", sans-serif;
+  --font-display: "Manrope Variable", sans-serif;
+  --color-canvas: #101014;
+  --color-ink: #f6f5fa;
+  --color-line: #282830;
+  --color-accent: #b497ff;
+  --color-primary: #7946e8;
+  --color-primary-hover: #6839cc;
+}
+
+/* Mantener el tamaño y los controles nativos del lector y los formularios. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
+  html {
+    color-scheme: dark;
+    --line: var(--color-line);
+    --violet: var(--color-accent);
+    @apply bg-canvas text-ink font-sans text-[15px];
+  }
+  body,
+  h1,
+  h2 {
+    @apply m-0;
+  }
+  button,
+  a,
+  input,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  button,
+  a,
+  select {
+    @apply cursor-pointer;
+  }
+  a {
+    text-decoration: none;
+  }
+  button {
+    border: none;
+    background: none;
+    padding: 0;
+  }
+  svg {
+    @apply flex-none;
+  }
+  button,
+  a,
+  h2,
+  footer {
+    @apply flex items-center gap-[9px];
+  }
+  button {
+    @apply justify-center;
+  }
+  button:disabled {
+    @apply cursor-default opacity-35;
+  }
+  a:hover:not(.primary),
+  button:hover:not(.primary) {
+    @apply text-accent;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  h1,
+  h2 {
+    @apply font-display font-extrabold;
+  }
+  h1 {
+    @apply mt-[13px] mb-[15px] text-[clamp(36px,3.6vw,56px)] tracking-[-0.05em] leading-[1.14] max-[641px]:mt-2 max-[641px]:mb-3 max-[641px]:text-[31px];
+  }
+  h2 {
+    @apply gap-3 text-[26px] tracking-[-0.8px] max-[641px]:gap-1.5 max-[641px]:text-[20px];
+  }
+  h2 svg {
+    @apply size-[26px] text-accent max-[641px]:w-[21px];
+  }
+  p {
+    @apply mt-[17px] mb-6 max-w-[490px] leading-[1.6] text-[#cac8d4] max-[641px]:mt-3 max-[641px]:mb-[18px] max-[641px]:text-[14px];
+  }
+  small {
+    @apply text-[#c5a6ff] text-[12px] tracking-[1.7px] font-[750];
+  }
+  select {
+    @apply min-h-[46px] rounded-[10px] border border-[#ffffff26] bg-[#292733de] px-[21px] py-0 text-[14px] font-[650] max-[641px]:px-[14px];
+  }
+}
+@layer components {
+  .wrap {
+    @apply mx-auto w-[min(90%,1280px)];
+  }
+  .back {
+    @apply my-8;
+  }
+  .primary,
+  .secondary {
+    @apply min-h-[46px] rounded-[10px] px-[21px] py-0 text-[14px] font-[650] max-[641px]:px-[14px];
+  }
+  .primary {
+    @apply flex cursor-pointer items-center justify-center gap-[9px] bg-primary text-white hover:bg-primary-hover;
+  }
+  .secondary {
+    @apply border border-[#ffffff26] bg-[#292733de];
+  }
+  .actions {
+    @apply flex flex-wrap items-center gap-3 max-[641px]:gap-[7px];
+  }
+  .actions svg {
+    @apply w-[18px];
+  }
+  .primary:focus-within {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+}
