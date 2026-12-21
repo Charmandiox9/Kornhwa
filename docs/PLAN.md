@@ -2,7 +2,7 @@
 
 ## Próximo ciclo
 
-El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. El primer entregable es recuperar las pruebas del Estudio y garantizar que el catálogo muestre exclusivamente publicaciones reales con el esquema actualizado.
+El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. La fase 7 está verificada en local. El siguiente bloque es la fase 8.
 
 | Fase | Resultado | Dependencias |
 | --- | --- | --- |
@@ -13,6 +13,15 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 11 | Estudio por lotes, programación y versiones | 8B y 9A, vista previa con 10A |
 | 12 | Historial, listas, recomendaciones, tendencias y administración | 8 y 9, integración con 10 y 11 |
 | 13 | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas |
+
+## Auditoría de fase 7
+
+- **7A y 7B · `a850e0f`.** Prisma aplicó cuatro migraciones en una base vacía y solo la de metadatos en una copia de la base anterior. La comprobación de proceso devolvió 200 con ambos esquemas. La de disponibilidad devolvió 503 con el anterior y 200 con el actualizado. La consulta de Redis y S3 devolvió 401 sin sesión, 403 para lector y ambos servicios operativos para administración. Se añadió ioredis, ya utilizado por la cola, como dependencia directa de la API para probar PING con autenticación y tiempo limitado.
+- **Privacidad · `fba042d`.** El control de portada distingue una obra en borrador de una pública sin capítulos. La prueba multimedia verificó 404 y 200 respectivamente para una visita anónima.
+- **7C · `b2cdaa4`.** El inicio destaca la última publicación real mientras se implementa la selección editorial de 9D. Los enlaces de muestra ofrecen volver a la biblioteca. Playwright cubrió vacío, filtro Cancelado, combinación de filtros, fallo y recuperación a 360, 768 y 1440 px. La integración ejercitó también alias normalizado en PostgreSQL y la sugerencia del siguiente capítulo sin leer.
+- **7D · `6f53761`.** Se reprodujo un error de unicidad al crear simultáneamente dos obras del mismo género. La prueba comprueba que ambas comparten un único género. Se verificaron orden por teclado, deshacer, publicación, lectura, corrección, retirada y reintentos con PDF.
+- **Resultados locales.** Turbo completó 10 de 10 tareas de tipos, pruebas y compilación, seis desde caché. Pasaron las integraciones de autenticación, multimedia, Estudio, biblioteca y administración con descargas, además de cinco pruebas web. Se verificaron el formato de los archivos principales y las diferencias Git. Compose de producción validó su configuración con valores de prueba.
+- **Pendientes.** Ejecutar el flujo remoto de CI y comprobar en la VM la imagen de producción y las dependencias de arranque de Coolify. Plataforma revisará en fase 8 el aviso de Turbo al almacenar un enlace largo de Next standalone en Windows. La compilación finalizó correctamente. La base original conserva su esquema anterior hasta ejecutar las migraciones documentadas.
 
 ## Registro histórico
 

@@ -2,7 +2,7 @@
 
 [Plan general](PLAN.md) · [Sistema](SISTEMA.md) · [Infraestructura](INFRAESTRUCTURA.md) · [Despliegue](DESPLIEGUE-COOLIFY.md)
 
-**Estado propuesto.** Las casillas son entregas pendientes de verificación. El objetivo del ciclo es que un publicador pueda preparar varios capítulos, un lector encuentre y retome contenido real y un administrador detecte y resuelva fallos desde una VM autohospedada.
+**Estado del ciclo.** La fase 7 se verificó en local. Las casillas abiertas indican entregas pendientes de verificación. El objetivo del ciclo es que un publicador pueda preparar varios capítulos, un lector encuentre y retome contenido real y un administrador detecte y resuelva fallos desde una VM autohospedada.
 
 ## Orden de ejecución
 
@@ -18,10 +18,10 @@ La prioridad de producto es la lectura. El primer recorrido demostrable tras est
 
 **Responsables** — Plataforma, web y QA. Puntos de partida en `compose.prod.yaml`, `apps/api/src/health.controller.ts`, `apps/web/app/page.tsx` y `apps/api/test/studio.integration.mjs`.
 
-- [ ] **7A · Esquema.** Verificar el estado de Prisma en una base vacía y en una copia anterior a `20261221050000_work_metadata`. Automatizar una ejecución única de `prisma migrate deploy` antes de habilitar API y worker. Documentar respaldo, compatibilidad y recuperación ante fallo. Evitar resetear bases existentes.
-- [ ] **7B · Disponibilidad.** Mantener una señal de proceso vivo y añadir una comprobación de disponibilidad con tiempos máximos. Comprobar base y esquema, distinguir degradación de cola y almacenamiento, conectar los controles de Compose y exponer detalles operativos solo a administración.
-- [ ] **7C · Datos reales.** Aislar las demos en pruebas o desarrollo. Retirar tarjetas, destacados, lector y guardados ficticios del flujo público. Unificar la consulta de texto, alias, tipo, género y estado. Diferenciar carga, catálogo vacío, cero coincidencias y fallo con reintento. No mezclar las claves locales de la demo con el progreso real.
-- [ ] **7D · Regresiones.** Sustituir `#pub-work` por la selección de la obra creada y los botones accesibles «Gestionar capítulos» y «Gestionar». Actualizar los selectores del lector. Cubrir orden con teclado, deshacer, guardar, publicar, corregir, retirar, PDF dañado, reintento y PDF válido. Integrar la prueba en CI con datos aislados y limpieza garantizada.
+- [x] **7A · Esquema.** Verificar el estado de Prisma en una base vacía y en una copia anterior a `20261221050000_work_metadata`. Automatizar una ejecución única de `prisma migrate deploy` antes de habilitar API y worker. Documentar respaldo, compatibilidad y recuperación ante fallo. Evitar resetear bases existentes.
+- [x] **7B · Disponibilidad.** Mantener una señal de proceso vivo y añadir una comprobación de disponibilidad con tiempos máximos. Comprobar base y esquema, distinguir degradación de cola y almacenamiento, conectar los controles de Compose y exponer detalles operativos solo a administración.
+- [x] **7C · Datos reales.** Aislar las demos en pruebas o desarrollo. Retirar tarjetas, destacados, lector y guardados ficticios del flujo público. Unificar la consulta de texto, alias, tipo, género y estado. Diferenciar carga, catálogo vacío, cero coincidencias y fallo con reintento. No mezclar las claves locales de la demo con el progreso real.
+- [x] **7D · Regresiones.** Sustituir `#pub-work` por la selección de la obra creada y los botones accesibles «Gestionar capítulos» y «Gestionar». Actualizar los selectores del lector. Cubrir orden con teclado, deshacer, guardar, publicar, corregir, retirar, PDF dañado, reintento y PDF válido. Integrar la prueba en CI con datos aislados y limpieza garantizada.
 
 **Cierre.** Reproducir el fallo por esquema antiguo y verificar que el servicio no recibe tráfico incompatible. Tras migrar, crear una obra y consultar el catálogo sin errores 500. Probar «Cancelado» con cero resultados y con una coincidencia entre varias obras. Verificar que una base vacía no muestra las seis tarjetas de ejemplo. Ejecutar `pnpm test:studio` tal como está versionado.
 
