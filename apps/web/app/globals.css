@@ -115,7 +115,100 @@ html [data-sileo-viewport] {
     @apply text-[#c5a6ff] text-[12px] tracking-[1.7px] font-[750];
   }
   select {
-    @apply min-h-[46px] rounded-[10px] border border-[#ffffff26] bg-[#292733de] px-[21px] py-0 text-[14px] font-[650] max-[641px]:px-[14px];
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23b497ff' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 16px;
+    padding-right: 38px;
+    @apply min-h-[46px] rounded-[11px] border border-[#ffffff24] bg-[#1a1824] pl-[16px] py-0 text-[14px] font-[600] text-ink transition-colors duration-150 max-[641px]:pl-[13px];
+  }
+  select:hover:not(:disabled) {
+    border-color: #b497ff70;
+    background-color: #201d2c;
+  }
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px #b497ff33;
+  }
+  select option {
+    background-color: #171520;
+    color: #f4f1fc;
+    padding: 8px 12px;
+  }
+  select option:checked {
+    background-color: #362559;
+    color: #f6f5fa;
+  }
+  @supports (appearance: base-select) {
+    select,
+    select::picker(select) {
+      appearance: base-select;
+    }
+    select {
+      background-image: none;
+      padding-right: 14px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    select::picker-icon {
+      color: var(--color-accent);
+      transition: transform 160ms ease;
+    }
+    select:open::picker-icon {
+      transform: rotate(180deg);
+    }
+    select::picker(select) {
+      margin-top: 6px;
+      padding: 6px;
+      border-radius: 13px;
+      border: 1px solid #ffffff24;
+      background-color: #171520;
+      color: #f4f1fc;
+      box-shadow: 0 18px 46px #000a;
+    }
+    select option {
+      border-radius: 8px;
+      padding: 9px 12px;
+      font-size: 14px;
+      font-weight: 550;
+      transition: background-color 120ms ease;
+    }
+    select option:hover,
+    select option:focus-visible {
+      background-color: #2a2140;
+      color: #f6f5fa;
+      outline: none;
+    }
+    select option:checked {
+      background-color: #412c70;
+      color: #ffffff;
+    }
+    select option::checkmark {
+      color: var(--color-accent);
+    }
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+      .bg-transparent
+    ),
+  textarea {
+    @apply rounded-[11px] border border-[#ffffff20] bg-[#13121a] px-3.5 py-2.5 text-[14px] text-ink transition-colors duration-150 placeholder:text-[#7f7a92];
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+      .bg-transparent
+    ):hover:not(:disabled),
+  textarea:hover:not(:disabled) {
+    border-color: #ffffff38;
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(
+      .bg-transparent
+    ):focus-visible {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px #b497ff33;
   }
 }
 @layer components {

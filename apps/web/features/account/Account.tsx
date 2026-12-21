@@ -1,6 +1,14 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import {
+  ChevronRight,
+  History,
+  LibraryBig,
+  LogOut,
+  PenLine,
+  Shield,
+} from "lucide-react";
 import { sileo } from "sileo";
 
 export type AccountUser = {
@@ -211,91 +219,202 @@ export default function Account({ section, user, refresh }: Props) {
 
   if (page === "perfil" && user) {
     const isAdmin = user.roles.includes("ADMIN");
-    const roleText = user.roles.length
-      ? user.roles.map(formatRole).join(", ")
-      : "Lector";
+    const isPublisher = isAdmin || user.roles.includes("PUBLISHER");
+    const displayRoles = user.roles.length
+      ? user.roles.map(formatRole)
+      : ["Lector"];
+    const initial = (user.name || user.email || "U")
+      .trim()
+      .charAt(0)
+      .toUpperCase();
     return (
       <section
-        className="mx-auto grid min-h-[62vh] w-[min(90%,1280px)] items-start justify-items-center py-[clamp(36px,8vh,84px)] max-[481px]:min-h-[55vh] max-[481px]:w-[min(92%,460px)] max-[481px]:py-8"
+        className="mx-auto grid min-h-[60vh] w-full max-w-[960px] content-start gap-5 py-10 max-[641px]:py-6"
         aria-labelledby="account-title"
       >
-        <div className="account-card">
-          <span className="text-[12px] font-[750] tracking-[1.5px] text-[#c5a6ff]">
-            TU CUENTA
-          </span>
-          <h1
-            className="mt-[10px] mb-2 text-[clamp(28px,5vw,36px)] tracking-[-1.2px]"
-            id="account-title"
+        <header className="flex flex-wrap items-center justify-between gap-4 rounded-[20px] border border-white/10 bg-[#171620] p-6 shadow-[0_14px_40px_#0005] max-[641px]:p-5">
+          <div className="flex min-w-0 items-center gap-4">
+            <span
+              className="flex size-16 flex-none items-center justify-center rounded-full border border-[#6c50a3] bg-[#2a2140] font-display text-[26px] font-extrabold text-accent"
+              aria-hidden="true"
+            >
+              {initial}
+            </span>
+            <div className="min-w-0 grid gap-1">
+              <span className="text-[11px] font-[750] tracking-[0.14em] text-[#c5a6ff]">
+                TU CUENTA
+              </span>
+              <h1
+                className="m-0 truncate font-display text-[clamp(24px,4vw,32px)] font-extrabold tracking-[-0.04em] text-[#f6f5fa]"
+                id="account-title"
+              >
+                {user.name}
+              </h1>
+              <span className="truncate text-[14px] text-[#b4aec4]">
+                {user.email}
+              </span>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {displayRoles.map((role) => (
+                  <span
+                    key={role}
+                    className="rounded-full border border-[#57417f] bg-[#241c38] px-2.5 py-0.5 text-[11px] font-semibold text-[#dfd2ff]"
+                  >
+                    {role}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <button
+            className="secondary min-h-11 border-[#7b3e50]/70 px-4 text-[#f5c2cf] hover:border-[#b05670] hover:text-[#ffdce4] max-[641px]:w-full"
+            type="button"
+            disabled={busy}
+            onClick={signOut}
           >
-            Perfil
-          </h1>
-          <dl className="my-6 [&>div]:border-b [&>div]:border-[#34313b] [&>div]:py-[13px] [&_dt]:text-[13px] [&_dt]:text-[#bcb8c7] [&_dd]:mx-0 [&_dd]:mt-[5px] [&_dd]:wrap-anywhere">
-            <div>
-              <dt>Nombre</dt>
-              <dd>{user.name}</dd>
-            </div>
-            <div>
-              <dt>Correo electrónico</dt>
-              <dd>{user.email}</dd>
-            </div>
-            <div>
-              <dt>Roles</dt>
-              <dd>{roleText}</dd>
-            </div>
-          </dl>
-          <form className="grid gap-[17px]" onSubmit={saveProfile}>
-            <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
-              Editar nombre
-              <input
-                className="account-input"
-                autoComplete="name"
-                name="name"
-                required
-                minLength={1}
-                maxLength={80}
-                value={profileName}
-                onChange={(e) => setProfileName(e.target.value)}
-              />
-            </label>
-            {error && (
-              <p
-                className="m-0 rounded-lg border border-[#7b3e50] bg-[#3a1f29] px-3 py-[11px] text-[14px] text-[#ffdce4]"
-                role="alert"
+            <LogOut size={16} aria-hidden="true" />
+            {busy ? "Un momento…" : "Cerrar sesión"}
+          </button>
+        </header>
+
+        <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5 max-[768px]:grid-cols-1">
+          <div className="rounded-[20px] border border-white/10 bg-[#171620] p-6 max-[641px]:p-5">
+            <h2 className="m-0 font-display text-[19px] font-extrabold text-[#f6f5fa]">
+              Datos de la cuenta
+            </h2>
+            <p className="mt-1 mb-5 max-w-none text-[13px] text-[#9e99b0]">
+              Actualiza el nombre que se muestra en tu perfil y en el Estudio.
+            </p>
+            <form className="grid gap-4" onSubmit={saveProfile}>
+              <label className="grid gap-2 text-[14px] font-semibold text-[#e9e6f0]">
+                Editar nombre
+                <input
+                  className="account-input"
+                  autoComplete="name"
+                  name="name"
+                  required
+                  minLength={1}
+                  maxLength={80}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </label>
+              {error && (
+                <p
+                  className="m-0 rounded-lg border border-[#7b3e50] bg-[#3a1f29] px-3 py-[11px] text-[14px] text-[#ffdce4]"
+                  role="alert"
+                >
+                  {error}
+                </p>
+              )}
+              {message && (
+                <p
+                  className="m-0 rounded-lg border border-[#3d6c58] bg-[#1b3027] px-3 py-[11px] text-[14px] text-[#d7ffea]"
+                  role="status"
+                >
+                  {message}
+                </p>
+              )}
+              <button
+                className="primary min-h-11 justify-self-start px-6 max-[641px]:w-full"
+                type="submit"
+                disabled={busy}
               >
-                {error}
-              </p>
-            )}
-            {message && (
-              <p
-                className="m-0 rounded-lg border border-[#3d6c58] bg-[#1b3027] px-3 py-[11px] text-[14px] text-[#d7ffea]"
-                role="status"
+                {busy ? "Guardando…" : "Guardar nombre"}
+              </button>
+            </form>
+          </div>
+
+          <nav
+            aria-label="Accesos rápidos de cuenta"
+            className="grid content-start gap-3 rounded-[20px] border border-white/10 bg-[#171620] p-6 max-[641px]:p-5"
+          >
+            <h2 className="m-0 font-display text-[19px] font-extrabold text-[#f6f5fa]">
+              Accesos rápidos
+            </h2>
+            <p className="mt-1 mb-1 max-w-none text-[13px] text-[#9e99b0]">
+              Accede a tu biblioteca, historial y herramientas según tu rol.
+            </p>
+            <a
+              href="/mi-biblioteca"
+              className="flex items-center justify-between gap-3 rounded-[13px] border border-white/10 bg-[#12111a] p-3.5 transition-colors hover:border-accent"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#241c38] text-accent">
+                  <LibraryBig size={17} aria-hidden="true" />
+                </span>
+                <span className="grid min-w-0">
+                  <strong className="text-[14px] font-bold text-[#f4f1fc]">
+                    Mis manhwas
+                  </strong>
+                  <span className="truncate text-[12px] text-[#9e99b0]">
+                    Tu lista y progreso guardado
+                  </span>
+                </span>
+              </span>
+              <ChevronRight size={17} className="flex-none text-[#9e99b0]" />
+            </a>
+            <a
+              href="/mi-biblioteca#historial"
+              className="flex items-center justify-between gap-3 rounded-[13px] border border-white/10 bg-[#12111a] p-3.5 transition-colors hover:border-accent"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#241c38] text-accent">
+                  <History size={17} aria-hidden="true" />
+                </span>
+                <span className="grid min-w-0">
+                  <strong className="text-[14px] font-bold text-[#f4f1fc]">
+                    Historial de lectura
+                  </strong>
+                  <span className="truncate text-[12px] text-[#9e99b0]">
+                    Capítulos leídos recientemente
+                  </span>
+                </span>
+              </span>
+              <ChevronRight size={17} className="flex-none text-[#9e99b0]" />
+            </a>
+            {isPublisher && (
+              <a
+                href="/estudio"
+                className="flex items-center justify-between gap-3 rounded-[13px] border border-white/10 bg-[#12111a] p-3.5 transition-colors hover:border-accent"
               >
-                {message}
-              </p>
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="flex size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#241c38] text-accent">
+                    <PenLine size={17} aria-hidden="true" />
+                  </span>
+                  <span className="grid min-w-0">
+                    <strong className="text-[14px] font-bold text-[#f4f1fc]">
+                      Estudio editorial
+                    </strong>
+                    <span className="truncate text-[12px] text-[#9e99b0]">
+                      Obras, capítulos e importaciones
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight size={17} className="flex-none text-[#9e99b0]" />
+              </a>
             )}
-            <button
-              className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
-              type="submit"
-              disabled={busy}
-            >
-              {busy ? "Guardando…" : "Guardar nombre"}
-            </button>
-          </form>
-          <div className="mt-6">
-            <button
-              className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
-              type="button"
-              disabled={busy}
-              onClick={signOut}
-            >
-              {busy ? "Un momento…" : "Cerrar sesión"}
-            </button>
-          </div>
-          <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
-            <a href="/mi-biblioteca">Mis manhwas</a>
-            <a href="/mi-biblioteca#historial">Historial de lectura</a>
-            {isAdmin && <a href="/admin">Administración</a>}
-          </div>
+            {isAdmin && (
+              <a
+                href="/admin"
+                className="flex items-center justify-between gap-3 rounded-[13px] border border-white/10 bg-[#12111a] p-3.5 transition-colors hover:border-accent"
+              >
+                <span className="flex min-w-0 items-center gap-3">
+                  <span className="flex size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#241c38] text-accent">
+                    <Shield size={17} aria-hidden="true" />
+                  </span>
+                  <span className="grid min-w-0">
+                    <strong className="text-[14px] font-bold text-[#f4f1fc]">
+                      Administración
+                    </strong>
+                    <span className="truncate text-[12px] text-[#9e99b0]">
+                      Roles, auditoría, métricas y cola
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight size={17} className="flex-none text-[#9e99b0]" />
+              </a>
+            )}
+          </nav>
         </div>
       </section>
     );
