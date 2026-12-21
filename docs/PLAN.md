@@ -1,0 +1,99 @@
+# Kornhwa · Plan de trabajo y auditoría
+
+Fases 1 a 6 verificadas localmente. Ver [auditoría de fase 6](AUDITORIA-FASE6.md) para el checklist de despliegue en Coolify y los riesgos previos a producción. Ver [sistema](SISTEMA.md) y [reglas](../AGENTS.md).
+
+## Auditoría de fase 6
+
+- El subagente **Flash** (`qa_fase6`) realizó una auditoría de seguridad, permisos y preparación operativa documentada en [AUDITORIA-FASE6.md](AUDITORIA-FASE6.md), con riesgos priorizados `P0/P1/P2` y checklist de Coolify.
+- Se completó `WORK_STATUS_LABELS` en `apps/web/app/admin.tsx` (`ONGOING`, `COMPLETED`, `HIATUS`, `CANCELLED`) y se actualizó la aserción antigua de `e2e/prototype.spec.ts` para el comportamiento persistente de `#mis-manhwas` (visitantes ven `#ingresar`).
+- **Suite completa en verde localmente**: `pnpm typecheck` (5/5), `pnpm test` (3/3), `pnpm build` (4/4), `pnpm test:auth`, `pnpm test:media`, `pnpm test:studio`, `pnpm test:library`, `pnpm test:phase5` y `pnpm test:web` (5/5).
+- **Pendiente antes del lanzamiento en producción**: Dockerfiles y Compose de producción para Coolify, pre-creación de `S3_BUCKET`, bootstrap del primer `ADMIN`, SMTP productivo, backups/restauración aislada de PostgreSQL + SeaweedFS, CI remota en GitHub Actions y streaming de ZIP grandes / benchmark PDF de 200 páginas.
+
+## Auditoría de fase 5
+
+- Se delegó la fase en tres subagentes **Flash** con archivos disjuntos según [FASE5.md](FASE5.md): `gestion_api` (`downloads.controller.ts`, `admin.controller.ts`, `identity.controller.ts`, `main.ts`), `admin_ui` (`admin.tsx`, `admin.css`, `account.tsx`) y `qa_fase5` (`apps/api/test/admin-downloads.integration.mjs`). El orquestador añadió el enlace `ZIP` en `publications.tsx`, integró `#admin` en `page.tsx` y añadió `test:phase5` en `package.json`.
+- Durante la auditoría se ajustaron dos expectativas de `admin-downloads.integration.mjs` (código `201` por defecto de NestJS en los `POST` de administración y `state: "attached"` para `<option>` dentro de `<select>`).
+- `pnpm test:phase5` pasó en extremo a extremo (16 s): descargas ZIP STORE con `zlib.crc32` (`401` anónimo, `403` con `downloadsEnabled: false`, `200` con firma `PK\x03\x04` y entradas `001.webp`/`002.webp`, `404` tras retirar la obra); edición de perfil `PATCH /api/me` y persistencia tras recarga en `#perfil`; permisos de administración (`403` para lector, `409` al intentar auto-revocarse `ADMIN`), otorgar/revocar `PUBLISHER`, asignar/desasignar obra, eventos en `AuditEvent` (`ROLE_GRANTED`, `ROLE_REVOKED`, `WORK_ASSIGNED`, `WORK_UNASSIGNED`, `CHAPTER_DOWNLOADED`, `PROFILE_UPDATED`), y panel `#admin` con 3 pestañas y capturas a `360/768/1440 px` sin desbordamiento.
+- `pnpm typecheck` (5/5) y `pnpm build` (4/4) pasaron.
+- Hallazgo menor para fase 6: en el `<select>` de obras de `admin.tsx` se muestra el estado en inglés (`ONGOING`); conviene traducirlo al español. También evaluar streaming directo para ZIP de capítulos muy grandes.
+
+## Auditoría de fase 4
+
+- Se delegó la fase en tres subagentes **Flash** con archivos disjuntos según [FASE4.md](FASE4.md): `catalogo_api` (`catalog.controller.ts`, `library.controller.ts`, `main.ts`), `lector_ui` (`publications.tsx`, `library.css`) y `qa_fase4` (`apps/api/test/library.integration.mjs`). El orquestador integró `page.tsx` y `package.json`.
+- Durante la auditoría se detectó y corrigió una carrera/desajuste de selector en `library.integration.mjs` (el lector usa `.lib-reader-title` dentro de `.lib-reader-tools` y el texto de botón es `"Continuar Cap. X"`).
+- `pnpm test:library` pasó en extremo a extremo (17 s): catálogo con filtros `q`/`type`/`genre`/`status`, `/catalog/genres`, `/catalog/works/:id`, navegación `prevChapterId`/`nextChapterId` y `stableId`; colección aislada entre dos lectores (`401` sin sesión); progreso con control de concurrencia optimista (`409`); preservación de `ReadingProgress` y `ReadChapter` tras quitar la obra de la colección; inicio de sesión en un segundo dispositivo Chromium, `Mis manhwas`, ficha, lector continuo/por páginas, cambio de capítulo y capturas a `360/768/1440 px` sin desbordamiento horizontal.
+- Regresiones y compilación: `pnpm test:studio` PASS, `pnpm test` (3/3), `pnpm typecheck` (5/5) y `pnpm build` (4/4).
+- Pendiente: no se repitieron `pnpm test:auth`, `pnpm test:media` ni `pnpm test:web`, además de CI remoto en GitHub Actions y despliegue en Coolify.
+
+## Auditoría de fase 3
+
+- Se implementó el flujo completo de publicación en `@kornhwa/api` (`studio.controller.ts`), `@kornhwa/worker` (`main.ts` con BullMQ + outbox en PostgreSQL) y `@kornhwa/web` (`publisher.tsx`, `publisher.css`).
+- `pnpm test:studio` pasó en extremo a extremo contra PostgreSQL 17.10, Redis 7.0, SeaweedFS, Nginx, API, Worker y Chromium: autorización y denegación sin rol `PUBLISHER`, detección de capítulos duplicados, carga mixta inválida rechazada, orden natural y advertencia de duplicado, reemplazo de página individual, conflicto de versión (409), orden persistido con teclado desde el Estudio a 360/768/1440 px, publicación transaccional y lectura en `#publicado/{chapterId}`.
+- También se verificaron correcciones que mantienen visible la revisión publicada previa, identidad `stableId` entre revisiones, retiro de capítulo y de obra, PDF dañado con reintento fallido y sustitución por PDF válido de dos páginas.
+- Pasaron `pnpm typecheck` (5/5), `pnpm test` (3/3) y `pnpm build` (4/4).
+- Pendiente de ejecución remota: CI en GitHub Actions y despliegue en Coolify. No se repitieron `pnpm test:auth`, `pnpm test:media` ni `pnpm test:web` en este cierre.
+
+## Auditoría de fase 2
+
+- GPT Luna 6.0 trabajó en la API de identidad, la interfaz de cuenta y el ensayo de autenticación. La integración corrigió la exportación de Prisma para NestJS, la conservación del prefijo HTTP y la sincronización del formulario de recuperación.
+- Se verificaron registro, confirmación por Mailpit, sesión, cambio de contraseña y revocación. Se probó en la misma sesión la concesión y retirada de permisos de publicador y administrador.
+- El [perfil opcional media](MEDIA.md) bloqueó borradores, devolvió MISS y HIT con los mismos bytes WebP de SeaweedFS y denegó la lectura tras retirar el capítulo. También se verificó la navegación sin Nginx.
+- Se instaló con lockfile congelado y se ejecutaron tipos, compilación y pruebas unitarias en una copia limpia de las fuentes sobre Windows. Las pruebas integradas utilizaron los servicios locales. Falta la ejecución remota de GitHub Actions y la validación en la VM.
+
+## Decisiones que condicionan el primer lanzamiento
+
+| Tema | Propuesta inicial | Consecuencia |
+|---|---|---|
+| Público | Lectura abierta y cuenta para sincronizar, guardar y descargar | Facilita explorar antes del registro |
+| Publicación | Solo publicadores y administradores | Hace falta provisionar el primer administrador y asignar obras |
+| Contenido | Ediciones en español con permiso de publicación, descarga opcional por obra | Los publicadores deben poder registrar ambos permisos por separado |
+| Diseño | Oscuro, violeta, móvil primero | Validar bocetos de inicio, ficha, lector y estudio antes de extender el sistema visual |
+| Identidad | Correo y contraseña | Probar verificación y recuperación sin Google. Elegir configuración SMTP antes del lanzamiento |
+| Infraestructura | VM autohospedada mediante Coolify y Docker Compose | Validar [SeaweedFS, Redis y restauración](INFRAESTRUCTURA.md) con la capacidad real del servidor |
+
+## Secuencia y responsables
+
+El orquestador mantiene el contrato de datos, integra y audita. Distribuir el trabajo entre subagentes gpt-6-luna en bloques independientes. Cada entrega incluye una demostración reproducible y pruebas. No iniciar una integración sobre contratos pendientes.
+
+| Fase | Responsables y dependencias | Criterio de salida |
+|---|---|---|
+| 0 · Definición | Orquestador, producto y arquitectura | Revisar las decisiones de la tabla con el responsable del proyecto |
+| 1 · Diseño y viabilidad | UX prepara prototipos móvil y escritorio. Datos diseña el esquema Prisma. Infraestructura ensaya SeaweedFS vía S3 desde NestJS. Procesamiento prueba archivos representativos | Recorrer los cuatro bocetos interactivos y medir memoria, tiempo y tamaño al convertir PDF y lotes de imágenes |
+| 2 · Base | Plataforma configura proyecto y CI. Identidad implementa cuentas. Datos crea migraciones y permisos según fase 1 | Arranque reproducible desde un clon limpio con Compose y migraciones de Prisma, registro, recuperación, sesión y denegación comprobada de roles no autorizados |
+| 3 · Publicación | Estudio, trabajador y catálogo comparten el contrato de revisión de fase 2 | Publicar una obra con PDF y otro capítulo con imágenes reordenadas. Verificar orden, reintento, permisos y retirada |
+| 4 · Descubrimiento y lectura | Catálogo, lector y colección trabajan sobre publicaciones de fase 3 | Encontrar una obra, seguirla, leer en ambos modos, retomar en otro dispositivo y cambiar su estado |
+| 5 · Descargas y gestión | Procesamiento, perfil y administración | Descargar ZIP autorizado, denegar otro, editar perfil, revocar permisos y verificar registros |
+| 6 · Validación previa al lanzamiento | QA independiente y orquestador | Pruebas integradas, accesibilidad, recuperación, costes, revisión de contenido y autorización de despliegue documentados |
+
+## Pruebas de aceptación prioritarias
+
+1. Registrar dos lectores y un publicador. Comprobar que un lector no puede consultar la colección del otro ni publicar por API. Un publicador tampoco puede modificar obras sin asignación.
+2. Importar 1.jpg, 10.jpg y 2.jpg. Verificar 1–2–10, mover 10 al inicio con teclado, recargar, publicar y contrastar miniaturas, lector y ZIP.
+3. Procesar PDF con página girada, PDF dañado y lote fuera de límite. Simular interrupción y doble publicación. Esperar diagnóstico, un único capítulo y ningún borrador visible.
+4. Entrar desde Últimos, guardar como Pendiente, cambiar a Siguiendo, llegar a la página 6 y volver desde otro dispositivo. Verificar que marcar Terminado y quitar de la colección conservan el punto de lectura.
+5. Corregir una página con lectores activos. Verificar que la revisión anterior se mantiene hasta publicar, que no se duplican novedades y que la retirada corta nuevos accesos.
+6. Comprobar filtros combinados, biblioteca vacía, red interrumpida, navegación por teclado, zoom y tamaños definidos en AGENTS.md. Verificar que un enlace de descarga vencido no funciona.
+7. Restaurar una copia en un entorno aislado. Comparar usuarios, revisiones publicadas, orden de páginas y referencias a objetos.
+8. Retirar el rol de un publicador con la sesión abierta y una importación en cola. Denegar nuevas acciones y comprobar que el trabajo pendiente no permite publicar ni acceder al borrador.
+9. Reiniciar la VM, interrumpir Redis y agotar el espacio en un entorno de pruebas. Comprobar alertas, reintentos sin duplicados y conservación de las revisiones publicadas.
+
+## Registro de revisión inicial
+
+| Fuente | Hallazgo | Resolución propuesta |
+|---|---|---|
+| Luna · producto | La colección y la lectura pueden desincronizarse o pisarse entre dispositivos | Datos separados, versiones y elección explícita en conflictos |
+| Luna · arquitectura | Una importación parcial o duplicada podría quedar pública | Revisiones privadas, reintentos idempotentes y publicación transaccional |
+| Luna · arquitectura | Los ZIP repetidos elevan coste y la URL puede sobrevivir a una retirada | Reutilización temporal por revisión, autorización por solicitud y enlaces breves |
+| Luna · VM | Un fallo de disco afecta a todos los servicios | Respaldar datos y metadatos fuera de la VM y ensayar restauración |
+| Luna · permisos | Un trabajo puede sobrevivir a la revocación del rol | Validar alcance al ejecutar y reservar la publicación para una acción explícita autorizada |
+| Orquestador | Exigir sesión para toda lectura contradice la exploración pública | Permitir lectura de derivados publicados y limitar originales, borradores y descargas |
+| Orquestador | El borrador previo usa Express y SQLite. El lector importa una hoja de estilos ausente | Mantener los borradores fuera de la base aprobada. Revisar qué reutilizar al iniciar fase 1 |
+
+Esta tabla describe la revisión documental inicial. Cada auditoría futura registrará fase, responsable, versión, escenarios, evidencia, severidad, corrección y resultado de la repetición.
+
+## Auditoría de fase 1
+
+- Playwright recorre Inicio, ficha, lector, colección y Estudio a 360, 768 y 1440 px. El prototipo usa fragmentos de URL y datos locales. Solo la obra destacada tiene una página ilustrada adicional a la portada.
+- El [ensayo de procesamiento](PROCESAMIENTO.md) cubre PDF ilustrado y lote de imágenes. Se corrigió la aceptación de SVG y una incompatibilidad entre versiones de canvas.
+- [Prisma](DATOS.md) se validó sobre PostgreSQL local. Una segunda migración permite mantener la identidad de páginas entre revisiones.
+- Los cuatro servicios de Compose respondieron a sus comprobaciones de salud. El [ensayo S3](PRUEBA-S3.md) se ejecuta en el paquete API. Falta conectar estos componentes a la publicación real.

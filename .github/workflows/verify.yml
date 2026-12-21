@@ -1,0 +1,41 @@
+name: Verificar Kornhwa
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: postgresql://kornhwa:local-change-me@127.0.0.1:5432/kornhwa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          cp .env.example .env
+          sed -i "s/^BETTER_AUTH_SECRET=.*/BETTER_AUTH_SECRET=$(openssl rand -hex 48)/" .env
+          docker compose --profile media up -d --wait --wait-timeout 120
+      - run: pnpm generate
+      - run: pnpm --filter @kornhwa/database exec prisma migrate deploy
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --filter @kornhwa/api test:s3
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium --only-shell
+      - run: |
+          node --env-file=.env apps/api/dist/main.js &
+          api_pid=$!
+          MEDIA_ORIGIN=http://127.0.0.1:8088 pnpm dev &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" || true' EXIT
+          curl -fsS --retry 25 --retry-all-errors --retry-delay 2 http://localhost:3000/api/health
+          pnpm test:media
+          pnpm test:auth
+          pnpm test:web
+      - if: always()
+        run: docker compose --profile media down

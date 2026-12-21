@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "kornhwa-local",
+      "credentials": [
+        { "accessKey": "kornhwa-local-access", "secretKey": "local-secret-change-me" }
+      ],
+      "actions": ["Read", "Write", "List", "Tagging", "Admin"]
+    }
+  ]
+}

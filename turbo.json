@@ -1,0 +1,11 @@
+{
+  "tasks": {
+    "build": {
+      "env": ["MEDIA_ORIGIN", "API_ORIGIN"],
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".next/**", "!.next/cache/**"]
+    },
+    "typecheck": { "dependsOn": ["^build"] },
+    "test": { "dependsOn": ["^build"] }
+  }
+}

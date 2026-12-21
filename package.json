@@ -1,0 +1,26 @@
+{
+  "name": "kornhwa",
+  "private": true,
+  "packageManager": "pnpm@10.31.0",
+  "scripts": {
+    "dev": "pnpm --filter @kornhwa/web dev",
+    "init:local": "node scripts/init-local.mjs",
+    "start:api": "node --env-file-if-exists=.env apps/api/dist/main.js",
+    "start:worker": "node --env-file-if-exists=.env apps/worker/dist/src/main.js",
+    "test:studio": "node --env-file-if-exists=.env apps/api/test/studio.integration.mjs",
+    "test:library": "node --env-file-if-exists=.env apps/api/test/library.integration.mjs",
+    "test:phase5": "node --env-file-if-exists=.env apps/api/test/admin-downloads.integration.mjs",
+    "test:auth": "node --env-file-if-exists=.env e2e/auth.integration.mjs",
+    "test:media": "node --env-file-if-exists=.env apps/api/test/media.integration.mjs",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "generate": "pnpm --filter @kornhwa/database generate",
+    "test:web": "playwright test"
+  },
+  "devDependencies": {
+    "turbo": "^2.6.0",
+    "@playwright/test": "^1.56.1",
+    "prettier": "^3.6.2"
+  }
+}

@@ -1,0 +1,15 @@
+node_modules/
+.draft-inicial/
+.next/
+.turbo/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+*.log
+test-results/
+playwright-report/
+data/
+next-env.d.ts

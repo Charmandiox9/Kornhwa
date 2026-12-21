@@ -1,0 +1,51 @@
+proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=images:10m max_size=512m inactive=1h use_temp_path=off;
+upstream media_api { server ${MEDIA_API_HOST}; }
+server {
+    listen 127.0.0.1:8081;
+    root /srv;
+    location / { return 404; }
+    location ~ ^/demo/[a-z0-9_-]+\.webp$ { try_files $uri =404; }
+}
+server {
+    listen 8080;
+    server_tokens off;
+    location = /healthz { access_log off; return 204; }
+    location / { return 404; }
+    if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+    if ($args != "") { return 404; }
+
+    proxy_pass_request_headers off;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Host localhost;
+    proxy_cache_key $uri;
+    proxy_cache_lock on;
+    proxy_cache_valid 200 5m;
+    proxy_hide_header Cache-Control;
+    add_header Cache-Control "private, no-cache" always;
+    add_header X-Media-Cache $upstream_cache_status always;
+    add_header X-Content-Type-Options nosniff always;
+
+    location ~ ^/media/demo/[a-z0-9_-]+\.webp$ {
+        rewrite ^/media/(.*)$ /$1 break;
+        proxy_cache images;
+        proxy_pass http://127.0.0.1:8081;
+    }
+    location ~ ^/media/pages/(?<page_id>[a-zA-Z0-9_-]+)$ {
+        set $checked_id $page_id;
+        auth_request /_published;
+        # Only this internal cache checks publication on every hit.
+        proxy_ignore_headers Cache-Control;
+        proxy_no_cache $not_webp;
+        proxy_cache images;
+        proxy_pass http://media_api/api/media/pages/$checked_id;
+    }
+    location = /_published {
+        internal;
+        proxy_pass http://media_api/api/media/access/$checked_id;
+    }
+}
+map $upstream_http_content_type $not_webp {
+    default 1;
+    image/webp 0;
+}
