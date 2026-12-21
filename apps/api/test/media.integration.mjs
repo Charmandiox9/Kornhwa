@@ -59,7 +59,8 @@ try {
       title: "Prueba multimedia",
       type: "MANGA",
       synopsis: "Prueba",
-      status: "ONGOING",
+      status: "DRAFT",
+      coverObjectKey: Key,
       chapters: {
         create: {
           id,
@@ -87,6 +88,10 @@ try {
       },
     },
   });
+  const cover = new URL("../covers/" + id, origin);
+  assert.equal((await fetch(cover)).status, 404);
+  await db.work.update({ where: { id }, data: { status: "ONGOING" } });
+  assert.equal((await fetch(cover)).status, 200);
   assert.equal((await fetch(origin + id)).status, 404);
   assert.equal((await fetch(url)).status, 403);
   await db.chapter.update({
