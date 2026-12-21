@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { sileo } from "sileo";
 
 import {
   Page,
@@ -8,7 +9,6 @@ import {
   WithdrawTarget,
   WorksRefreshReport,
   ManhwaWebImportResult,
-  ToastItem,
   StudioToastInput,
 } from "./types";
 import {
@@ -49,8 +49,6 @@ export function useStudio({
   const [updateReport, setUpdateReport] = useState<WorksRefreshReport | null>(
     null,
   );
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const toastIdRef = useRef(0);
   const [draftPages, setDraftPages] = useState<Page[] | null>(null);
   const [modalCoverFile, setModalCoverFile] = useState<File | null>(null);
   const [modalCoverPreview, setModalCoverPreview] = useState<string | null>(
@@ -289,14 +287,17 @@ export function useStudio({
     setForm("edit-work");
   }
 
-  const dismissToast = useCallback((id: number) => {
-    setToasts((current) => current.filter((toast) => toast.id !== id));
-  }, []);
-
   const notify = useCallback((toast: StudioToastInput) => {
-    toastIdRef.current += 1;
-    const id = toastIdRef.current;
-    setToasts((current) => [...current.slice(-3), { ...toast, id }]);
+    const options = {
+      title: toast.title,
+      ...(toast.message ? { description: toast.message } : {}),
+      duration:
+        toast.kind === "error" || toast.kind === "warning" ? 10000 : 6500,
+    };
+    if (toast.kind === "success") sileo.success(options);
+    else if (toast.kind === "error") sileo.error(options);
+    else if (toast.kind === "warning") sileo.warning(options);
+    else sileo.info(options);
   }, []);
 
   function openImportModal() {
@@ -922,8 +923,6 @@ export function useStudio({
     importOpen,
     updatingWorks,
     updateReport,
-    toasts,
-    dismissToast,
     notify,
     draftPages,
     setDraftPages,

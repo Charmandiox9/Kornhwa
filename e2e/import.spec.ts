@@ -1,4 +1,24 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+
+function sileoToast(page: Page, title: string): Locator {
+  return page
+    .locator("[data-sileo-toast]")
+    .filter({ has: page.locator("[data-sileo-title]", { hasText: title }) });
+}
+
+async function dismissSileoToast(page: Page, toast: Locator) {
+  await expect(toast).toBeVisible();
+  await toast.hover();
+  const box = await toast.boundingBox();
+  if (!box) throw new Error("No se pudo obtener la caja del toast de Sileo.");
+  const x = box.x + box.width / 2;
+  const y = box.y + 14;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 90, { steps: 6 });
+  await page.mouse.up();
+  await expect(toast).toHaveCount(0, { timeout: 5000 });
+}
 
 const coverPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -286,14 +306,12 @@ for (const width of [360, 768, 1440]) {
     await expect(dialog.getByRole("alert")).toContainText(
       "ManhwaWeb no está disponible",
     );
-    const searchErrorToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "No se pudo buscar en ManhwaWeb" });
+    const searchErrorToast = sileoToast(page, "No se pudo buscar en ManhwaWeb");
     await expect(searchErrorToast).toBeVisible();
-    await searchErrorToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(searchErrorToast).toBeHidden();
+    await expect(searchErrorToast).toContainText(
+      "ManhwaWeb no está disponible en este momento.",
+    );
+    await dismissSileoToast(page, searchErrorToast);
     await dialog.getByRole("button", { name: "Reintentar" }).click();
     await expect(
       dialog.getByRole("button", { name: "Seleccionar" }),
@@ -326,17 +344,12 @@ for (const width of [360, 768, 1440]) {
     await expect(config.getByRole("alert")).toContainText(
       "Esta obra ya fue importada en el estudio.",
     );
-    const importErrorToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "No se pudo importar la obra" });
+    const importErrorToast = sileoToast(page, "No se pudo importar la obra");
     await expect(importErrorToast).toBeVisible();
     await expect(importErrorToast).toContainText(
       "Esta obra ya fue importada en el estudio.",
     );
-    await importErrorToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(importErrorToast).toBeHidden();
+    await dismissSileoToast(page, importErrorToast);
     await expect(config).toBeVisible();
 
     // Reintento correcto.
@@ -351,17 +364,12 @@ for (const width of [360, 768, 1440]) {
         "Obra «Obra Importada» importada: 2 capítulos en cola de procesamiento.",
       ),
     ).toBeVisible();
-    const importToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "Obra importada" });
+    const importToast = sileoToast(page, "Obra importada");
     await expect(importToast).toBeVisible();
     await expect(importToast).toContainText(
       "«Obra Importada»: 2 capítulos en cola de procesamiento.",
     );
-    await importToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(importToast).toBeHidden();
+    await dismissSileoToast(page, importToast);
     await expect(
       page.getByRole("heading", { name: "Obra Importada" }),
     ).toBeVisible();
@@ -376,9 +384,10 @@ for (const width of [360, 768, 1440]) {
     await page
       .getByRole("button", { name: "Actualizar obras", exact: true })
       .click();
-    const updateErrorToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "No se pudieron actualizar las obras" });
+    const updateErrorToast = sileoToast(
+      page,
+      "No se pudieron actualizar las obras",
+    );
     await expect(updateErrorToast).toBeVisible();
     await expect(updateErrorToast).toContainText(
       "No se pudo conectar con ManhwaWeb.",
@@ -386,10 +395,7 @@ for (const width of [360, 768, 1440]) {
     await expect(
       page.getByRole("dialog", { name: "Resultado de la actualización" }),
     ).toBeHidden();
-    await updateErrorToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(updateErrorToast).toBeHidden();
+    await dismissSileoToast(page, updateErrorToast);
 
     await page
       .getByRole("button", { name: "Actualizar obras", exact: true })
@@ -398,17 +404,12 @@ for (const width of [360, 768, 1440]) {
       name: "Resultado de la actualización",
     });
     await expect(report).toBeVisible();
-    const refreshToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "Obras actualizadas" });
+    const refreshToast = sileoToast(page, "Obras actualizadas");
     await expect(refreshToast).toBeVisible();
     await expect(refreshToast).toContainText(
       "1 obra actualizada · 2 capítulos nuevos en cola.",
     );
-    await refreshToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(refreshToast).toBeHidden();
+    await dismissSileoToast(page, refreshToast);
     await expect(
       report.getByText("Se revisaron 3 obras: 1 actualizada y 1 al día."),
     ).toBeVisible();
@@ -451,17 +452,12 @@ for (const width of [360, 768, 1440]) {
         "Todo está al día: no se encontraron capítulos nuevos en ManhwaWeb para tus obras.",
       ),
     ).toBeVisible();
-    const upToDateToast = page
-      .locator(".pub-toast")
-      .filter({ hasText: "Todo al día" });
+    const upToDateToast = sileoToast(page, "Todo al día");
     await expect(upToDateToast).toBeVisible();
     await expect(upToDateToast).toContainText(
       "Se revisaron 1 obra y no hay capítulos nuevos.",
     );
-    await upToDateToast
-      .getByRole("button", { name: /Cerrar notificación/ })
-      .click();
-    await expect(upToDateToast).toBeHidden();
+    await dismissSileoToast(page, upToDateToast);
     await upToDate.getByRole("button", { name: "Cerrar", exact: true }).click();
     await expect(upToDate).toBeHidden();
     await expect(

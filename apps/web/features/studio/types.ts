@@ -108,14 +108,11 @@ export type ManhwaWebImportResult = {
 
 export type ToastKind = "success" | "error" | "info" | "warning";
 
-export type ToastItem = {
-  id: number;
+export type StudioToastInput = {
   kind: ToastKind;
   title: string;
   message?: string;
 };
-
-export type StudioToastInput = Omit<ToastItem, "id">;
 
 export type WorksRefreshReport = {
   checked: number;

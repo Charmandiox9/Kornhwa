@@ -38,9 +38,14 @@ El Estudio permite traer obras de [ManhwaWeb](https://manhwaweb.com) como borrad
 
 Todas las rutas exigen sesión con rol `PUBLISHER` o `ADMIN` (`StudioAccessService`). Las mutaciones pasan por la validación de origen/CSRF existente.
 
-## Notificaciones toast
+## Notificaciones toast (Sileo)
 
-`ToastStack.tsx` + estado en `useStudio.ts` (sin dependencias nuevas). Región `aria-live="polite"` fija en la esquina inferior derecha (ancho completo en móvil), con icono, título, detalle, botón de cierre accesible, pausa al pasar el cursor o enfocar y `prefers-reduced-motion`. Los errores usan `role="alert"` y duran 10 s; éxitos e información duran 6,5 s.
+Las notificaciones usan la librería [Sileo](https://github.com/hiaaryan/sileo) (`sileo@^0.1.6` en `@kornhwa/web`, con animaciones físicas y SVG gooey). El `<Toaster />` se monta una sola vez en el layout raíz mediante el componente cliente `apps/web/components/SileoToaster.tsx`:
+
+- Posición `bottom-right`, fondo `#1f1c27`, radio 14, `autopilot` con expansión a 150 ms y colapso a 3,5 s.
+- Tema oscuro del Estudio: `theme="light"` de Sileo (su variante de superficie oscura) con descripción `#d6d0e2`, título sin capitalización forzada y en negrita.
+- Ancho adaptable en móvil (`--sileo-width: min(350px, calc(100vw - 48px))`) y `z-index: 70` para quedar por encima de los modales del Estudio.
+- `useStudio.ts` expone `notify({ kind, title, message })`, que invoca `sileo.success`, `sileo.error`, `sileo.warning` o `sileo.info` con duración de 10 s para errores/avisos y 6,5 s para éxitos e información. Sileo aporta `aria-live="polite"`, pausa al pasar el cursor, cierre deslizando el toast y respeto a `prefers-reduced-motion`.
 
 - **Importar:** éxito (`Obra importada`), éxito con avisos (`Obra importada con avisos`), error de importación (`No se pudo importar la obra`), error de búsqueda (`No se pudo buscar en ManhwaWeb`) y error al cargar la vista previa (`No se pudo cargar la obra`). Los errores de validación del buscador permanecen inline.
 - **Actualizar obras:** éxito con capítulos nuevos (`Obras actualizadas`), error total o parcial (`No se pudieron actualizar todas las obras`), sin coincidencias (`Revisión completada sin coincidencias`), sin obras (`No hay obras para actualizar`), todo al día (`Todo al día`) y fallo de la petición (`No se pudieron actualizar las obras`).
@@ -50,7 +55,7 @@ Todas las rutas exigen sesión con rol `PUBLISHER` o `ADMIN` (`StudioAccessServi
 - Base de datos: `packages/database/prisma/schema.prisma`, `packages/database/prisma/migrations/20261221120000_work_source/migration.sql`.
 - API: `apps/api/src/modules/studio/manhwaweb.{client,mapper}.ts`, `manhwaweb-import.{controller,service}.ts`, `manhwaweb.mapper.spec.ts`; `infrastructure/storage/covers.ts` (`saveCoverBuffer`); `chapters.service.ts` (`retry` acepta payloads remotos).
 - Worker: `apps/worker/src/manhwaweb.ts`, `apps/worker/src/main.ts` (payload `remote-images`), `apps/worker/test/manhwaweb.test.ts`.
-- Web: `apps/web/features/studio/{ImportWorkModal,UpdateReportModal,ToastStack}.tsx`, `import.css`, `Publisher.tsx`, `Dashboard.tsx`, `useStudio.ts`, `types.ts`; `apps/web/app/globals.css`.
+- Web: `apps/web/features/studio/{ImportWorkModal,UpdateReportModal}.tsx`, `import.css`, `Publisher.tsx`, `Dashboard.tsx`, `useStudio.ts`, `types.ts`; `apps/web/components/SileoToaster.tsx`; `apps/web/app/{globals.css,layout.tsx}`.
 - Pruebas: `apps/api/test/manhwaweb.integration.mjs` (`pnpm test:manhwaweb`), `e2e/import.spec.ts`.
 
 ## Verificación realizada
@@ -58,7 +63,8 @@ Todas las rutas exigen sesión con rol `PUBLISHER` o `ADMIN` (`StudioAccessServi
 - `pnpm --filter @kornhwa/database validate`, `generate`, `build`.
 - `pnpm --filter @kornhwa/api typecheck`, `test` (6 suites, 16 pruebas) y `build`.
 - `pnpm --filter @kornhwa/worker typecheck`, `test` (11 pruebas) y `build`.
-- `pnpm --filter @kornhwa/web typecheck` y `pnpm exec playwright test e2e/import.spec.ts` (3 pruebas, 360/768/1440 px): búsqueda, vacío, error + reintento, configuración de capítulos, error de importación + reintento, toast de éxito, workspace, actualización con fallo + recuperación, reporte detallado, todo al día y cierre con Escape.
+- `pnpm --filter @kornhwa/web typecheck` y `pnpm test:web` (8/8; `e2e/import.spec.ts` aporta 3 pruebas a 360/768/1440 px): búsqueda, vacío, error + reintento, configuración de capítulos, error de importación + reintento, toast de Sileo (visible y descartado con gesto de deslizamiento), workspace, actualización con fallo + recuperación, reporte detallado, todo al día y cierre con Escape.
+- `pnpm test:library` verificado tras actualizar sus selectores a las rutas reales (`/obra/...`, `/leer/...`).
 - `pnpm test:manhwaweb` con Docker Compose, API, worker y web activos: búsqueda, proxy de portada, importación real (obra de 2 capítulos, solo cap. 1), 36 páginas procesadas por el worker, deduplicación 409, actualización por `source` (cap. 2, 27 páginas) y por título (cap. 1, 3 páginas), segunda actualización idempotente y obra fuera del catálogo público.
 - Prueba de navegador real (capturas a 1440, 768 y 360 px): importación completa, toast, capítulo en estado «Listo», reporte de actualización y estado «Ya importada», sin desbordamiento horizontal.
 

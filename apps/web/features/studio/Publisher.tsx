@@ -21,7 +21,6 @@ import { PageEditor } from "./PageEditor";
 import { EditorialForm } from "./EditorialForm";
 import { ImportWorkModal } from "./ImportWorkModal";
 import { UpdateReportModal } from "./UpdateReportModal";
-import { ToastStack } from "./ToastStack";
 import { StudioSummary } from "./StudioSummary";
 
 export default function Publisher(props: Parameters<typeof useStudio>[0]) {
@@ -55,8 +54,6 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     importOpen,
     updatingWorks,
     updateReport,
-    toasts,
-    dismissToast,
     notify,
     openCreateChapterModal,
     publish,
@@ -319,8 +316,6 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           </section>
         </div>
       )}
-
-      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       {withdrawTarget && (
         <div className="pub-modal-backdrop">

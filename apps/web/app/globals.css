@@ -14,6 +14,14 @@
 @source "../components";
 @source "./";
 
+/* Sileo: ancho adaptable en móvil y por encima de los modales del Estudio. */
+:root {
+  --sileo-width: min(350px, calc(100vw - 48px)) !important;
+}
+html [data-sileo-viewport] {
+  z-index: 70 !important;
+}
+
 @theme {
   --spacing: 4px;
   --font-sans: "Inter Variable", sans-serif;

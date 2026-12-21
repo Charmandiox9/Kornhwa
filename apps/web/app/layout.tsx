@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/manrope/index.css";
 import "./globals.css";
+import { SileoToaster } from "@/components/SileoToaster";
 
 const siteUrl = process.env.BETTER_AUTH_URL || "https://kornhwa.didg.cl";
 
@@ -72,7 +73,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="es">
-      <body>{children}</body>
+      <body>
+        {children}
+        <SileoToaster />
+      </body>
     </html>
   );
 }
