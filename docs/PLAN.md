@@ -14,6 +14,15 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 | 12 | Historial, listas, recomendaciones, tendencias y administración | 8 y 9, integración con 10 y 11 |
 | 13 | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas |
 
+## Auditoría de fase 9 (parcial · código y compilación)
+
+- **9A · Rutas y metadatos.** Se añadieron rutas reales en App Router (`/biblioteca`, `/ultimos`, `/mi-biblioteca`, `/estudio`, `/admin`, `/obra/[id]`, `/leer/[id]`) reutilizando `AppShell` con `initialSection`/`initialArg` y metadatos/canónicos propios. Se conserva compatibilidad con todos los hashes existentes (`#inicio`, `#biblioteca`, `#ultimos`, `#serie/{id}`, `#publicado/{id}`, `#mis-manhwas`, `#estudio`, `#admin`).
+- **9B · Tarjetas y esqueletos.** Se añadió `CardSkeleton` con espacio 2:3 reservado durante la carga. `PublishedCards` incorpora vista previa táctil/accesible de sinopsis, guardado rápido (`PUT/DELETE /api/library/collection/:workId`), barra de progreso y conteo de pendientes alimentados por una sola consulta por lote (`GET /api/library/state?workIds=...`). Se reubicó `.lib-card-status` a la esquina inferior izquierda para evitar colisión con los botones rápidos.
+- **9C · Ficha de obra.** `WorkDetail` muestra banner panorámico difuminado con portada superpuesta, buscador de capítulos por número/título, ordenación reversible (`Más recientes` / `Más antiguos`) y resumen de leídos/pendientes.
+- **9D · Inicio y Últimos.** `LatestRelease` implementa un carrusel manual accesible (sin rotación automática) sobre hasta 5 destacados. `CatalogView` añade «Continuar leyendo» (si hay historial) y «Obras terminadas» (si hay coincidencias), y en «Últimos» permite alternar entre «Todas» y «Seguidas».
+- **Resultados locales.** Prettier, `pnpm --filter @kornhwa/web typecheck` y `pnpm --filter @kornhwa/web build` (14 rutas compiladas) en verde.
+- **Pendiente de cierre.** Verificar visualmente a 360/768/1440 px y con teclado mediante Playwright (`pnpm test:web`) con datos reales y persistir filtros/orden en query string de la URL.
+
 ## Auditoría de fase 8 (parcial · código y pruebas unitarias)
 
 - **8A · Catálogo y biblioteca.** Se añadieron `GET /api/catalog/summary`, `GET /api/catalog/latest`, `GET /api/catalog/works/:id/chapters` (paginación por cursor con desempate por `id`, límites validados, tarjetas ligeras con `chapterCount` y `latestChapter` sin listar todos los capítulos) y `GET /api/library/state?workIds=...` (consulta por lote en 3 queries). Se conservó `GET /api/catalog` para compatibilidad con el frontend actual.

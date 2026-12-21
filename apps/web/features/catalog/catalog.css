@@ -89,8 +89,8 @@
 }
 
 .cover .lib-card-status {
-  @apply left-auto right-2 top-auto bottom-2 overflow-hidden text-ellipsis whitespace-nowrap text-[#e2d4ff] leading-[1.15];
-  max-width: calc(100% - 16px);
+  @apply left-2 right-auto top-auto bottom-2 overflow-hidden text-ellipsis whitespace-nowrap text-[#e2d4ff] leading-[1.15];
+  max-width: calc(100% - 88px);
   background: rgba(18, 15, 30, 0.9);
   backdrop-filter: blur(6px);
   border: 1px solid rgba(138, 100, 232, 0.42);

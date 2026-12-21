@@ -2,10 +2,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  ArrowUpDown,
   BookOpen,
   Check,
   ChevronRight,
   RotateCcw,
+  Search,
   Settings,
   Upload,
 } from "lucide-react";
@@ -48,6 +50,8 @@ export function WorkDetail({
   const [collectionMessage, setCollectionMessage] = useState("");
   const [collectionError, setCollectionError] = useState("");
   const [togglingChapterIds, setTogglingChapterIds] = useState<string[]>([]);
+  const [chapterQuery, setChapterQuery] = useState("");
+  const [chapterOrder, setChapterOrder] = useState<"desc" | "asc">("desc");
 
   const loadLibrary = useCallback(
     async (workId: string, signal?: AbortSignal) => {
@@ -173,6 +177,19 @@ export function WorkDetail({
     [library?.readChapterIds],
   );
 
+  const filteredChapters = useMemo(() => {
+    if (!work) return [];
+    const base =
+      chapterOrder === "desc" ? [...work.chapters].reverse() : work.chapters;
+    const q = chapterQuery.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (c) =>
+        c.number.toLowerCase().includes(q) ||
+        (c.title ?? "").toLowerCase().includes(q),
+    );
+  }, [work, chapterOrder, chapterQuery]);
+
   const progressChapter = useMemo(() => {
     if (!work) return null;
     const saved = library?.progress?.chapterId
@@ -217,241 +234,284 @@ export function WorkDetail({
         <p>Esta obra no está disponible.</p>
       ) : (
         <>
-          <section className="detail lib-detail">
-            <img src={workCover(work)} alt={`Portada de ${work.title}`} />
-            <div className="lib-detail-body">
-              <div className="lib-badges flex flex-wrap gap-2 mb-1.5">
-                <span className="lib-badge">{typeLabel}</span>
-                {work.demography && (
-                  <span className="lib-badge lib-badge-demography">
-                    {work.demography}
-                  </span>
-                )}
-                {statusLabel && (
-                  <span className="lib-badge lib-badge-status">
-                    {statusLabel}
-                  </span>
-                )}
-                {work.contentRating && (
-                  <span className="lib-badge lib-badge-rating">
-                    {work.contentRating}
-                  </span>
-                )}
-              </div>
-              <h1>{work.title}</h1>
-              {work.aliases && work.aliases.length > 0 && (
-                <p className="lib-aliases">
-                  <span className="lib-meta-label">Nombres asociados:</span>{" "}
-                  {work.aliases.join(" · ")}
-                </p>
-              )}
-              {(work.author ||
-                work.artist ||
-                work.demography ||
-                work.category ||
-                work.contentRating ||
-                work.releaseYear != null) && (
-                <dl className="lib-meta-grid">
-                  {work.author && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Autoría</dt>
-                      <dd className="lib-meta-value">{work.author}</dd>
-                    </div>
-                  )}
-                  {work.artist && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Ilustrador</dt>
-                      <dd className="lib-meta-value">{work.artist}</dd>
-                    </div>
-                  )}
+          <section className="relative mb-12 overflow-hidden rounded-[20px] border border-white/10 bg-[#14131b]">
+            <div
+              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25 blur-[18px] scale-110"
+              aria-hidden="true"
+              style={{ backgroundImage: `url(${workCover(work)})` }}
+            />
+            <div
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101014] via-[#101014d9] to-[#10101499]"
+              aria-hidden="true"
+            />
+            <div className="detail lib-detail relative z-10 m-0! p-6 max-[641px]:p-4">
+              <img src={workCover(work)} alt={`Portada de ${work.title}`} />
+              <div className="lib-detail-body">
+                <div className="lib-badges flex flex-wrap gap-2 mb-1.5">
+                  <span className="lib-badge">{typeLabel}</span>
                   {work.demography && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Demografía</dt>
-                      <dd className="lib-meta-value">{work.demography}</dd>
-                    </div>
+                    <span className="lib-badge lib-badge-demography">
+                      {work.demography}
+                    </span>
                   )}
-                  {work.category && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Categoría</dt>
-                      <dd className="lib-meta-value">{work.category}</dd>
-                    </div>
+                  {statusLabel && (
+                    <span className="lib-badge lib-badge-status">
+                      {statusLabel}
+                    </span>
                   )}
                   {work.contentRating && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Clasificación</dt>
-                      <dd className="lib-meta-value">{work.contentRating}</dd>
-                    </div>
-                  )}
-                  {work.releaseYear != null && (
-                    <div className="lib-meta-item">
-                      <dt className="lib-meta-label">Año</dt>
-                      <dd className="lib-meta-value">{work.releaseYear}</dd>
-                    </div>
-                  )}
-                </dl>
-              )}
-              {work.genres.length > 0 && (
-                <div className="lib-genres" aria-label="Géneros">
-                  {work.genres.map((genre) => (
-                    <span className="lib-genre-chip" key={genre}>
-                      {genre}
+                    <span className="lib-badge lib-badge-rating">
+                      {work.contentRating}
                     </span>
-                  ))}
+                  )}
                 </div>
-              )}
-              <p>{work.synopsis}</p>
-              <div className="actions">
-                {progressChapter ? (
-                  <a
-                    className="primary"
-                    href={"#publicado/" + progressChapter.id}
-                  >
-                    <BookOpen />
-                    Continuar Cap. {progressChapter.number}
-                  </a>
-                ) : (
-                  firstChapter && (
+                <h1>{work.title}</h1>
+                {work.aliases && work.aliases.length > 0 && (
+                  <p className="lib-aliases">
+                    <span className="lib-meta-label">Nombres asociados:</span>{" "}
+                    {work.aliases.join(" · ")}
+                  </p>
+                )}
+                {(work.author ||
+                  work.artist ||
+                  work.demography ||
+                  work.category ||
+                  work.contentRating ||
+                  work.releaseYear != null) && (
+                  <dl className="lib-meta-grid">
+                    {work.author && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Autoría</dt>
+                        <dd className="lib-meta-value">{work.author}</dd>
+                      </div>
+                    )}
+                    {work.artist && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Ilustrador</dt>
+                        <dd className="lib-meta-value">{work.artist}</dd>
+                      </div>
+                    )}
+                    {work.demography && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Demografía</dt>
+                        <dd className="lib-meta-value">{work.demography}</dd>
+                      </div>
+                    )}
+                    {work.category && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Categoría</dt>
+                        <dd className="lib-meta-value">{work.category}</dd>
+                      </div>
+                    )}
+                    {work.contentRating && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Clasificación</dt>
+                        <dd className="lib-meta-value">{work.contentRating}</dd>
+                      </div>
+                    )}
+                    {work.releaseYear != null && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Año</dt>
+                        <dd className="lib-meta-value">{work.releaseYear}</dd>
+                      </div>
+                    )}
+                  </dl>
+                )}
+                {work.genres.length > 0 && (
+                  <div className="lib-genres" aria-label="Géneros">
+                    {work.genres.map((genre) => (
+                      <span className="lib-genre-chip" key={genre}>
+                        {genre}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <p>{work.synopsis}</p>
+                <div className="actions">
+                  {progressChapter ? (
                     <a
                       className="primary"
-                      href={"#publicado/" + firstChapter.id}
+                      href={"#publicado/" + progressChapter.id}
                     >
                       <BookOpen />
-                      Empezar a leer
+                      Continuar Cap. {progressChapter.number}
                     </a>
-                  )
-                )}
-                {user ? (
-                  <div className="lib-collection-control">
-                    <select
-                      aria-label="Estado en Mis manhwas"
-                      value={currentCollectionStatus}
-                      disabled={savingCollection}
-                      onChange={(e) =>
-                        void handleCollectionChange(e.target.value)
-                      }
-                    >
-                      <option value="">
-                        {currentCollectionStatus
-                          ? "Quitar de mi lista"
-                          : "Guardar en mi lista"}
-                      </option>
-                      {COLLECTION_STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
+                  ) : (
+                    firstChapter && (
+                      <a
+                        className="primary"
+                        href={"#publicado/" + firstChapter.id}
+                      >
+                        <BookOpen />
+                        Empezar a leer
+                      </a>
+                    )
+                  )}
+                  {user ? (
+                    <div className="lib-collection-control">
+                      <select
+                        aria-label="Estado en Mis manhwas"
+                        value={currentCollectionStatus}
+                        disabled={savingCollection}
+                        onChange={(e) =>
+                          void handleCollectionChange(e.target.value)
+                        }
+                      >
+                        <option value="">
+                          {currentCollectionStatus
+                            ? "Quitar de mi lista"
+                            : "Guardar en mi lista"}
                         </option>
-                      ))}
-                    </select>
-                  </div>
-                ) : (
-                  <a className="secondary" href="/ingresar">
-                    Inicia sesión para seguir
-                  </a>
+                        {COLLECTION_STATUS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <a className="secondary" href="/ingresar">
+                      Inicia sesión para seguir
+                    </a>
+                  )}
+                  {user?.roles?.some(
+                    (role) => role === "ADMIN" || role === "PUBLISHER",
+                  ) && (
+                    <>
+                      <a
+                        className="secondary"
+                        href={"#estudio/" + work.id + "/nuevo-capitulo"}
+                      >
+                        <Upload size={16} />
+                        Subir capítulo
+                      </a>
+                      <a className="secondary" href={"#estudio/" + work.id}>
+                        <Settings size={16} />
+                        Editar obra
+                      </a>
+                    </>
+                  )}
+                </div>
+                {collectionMessage && (
+                  <p className="lib-hint" role="status">
+                    {collectionMessage}
+                  </p>
                 )}
-                {user?.roles?.some(
-                  (role) => role === "ADMIN" || role === "PUBLISHER",
-                ) && (
-                  <>
-                    <a
-                      className="secondary"
-                      href={"#estudio/" + work.id + "/nuevo-capitulo"}
+                {libraryError && (
+                  <div className="lib-alert" role="alert">
+                    <span>{libraryError}</span>
+                    <button
+                      type="button"
+                      className="lib-inline-btn"
+                      onClick={() => void loadLibrary(work.id)}
                     >
-                      <Upload size={16} />
-                      Subir capítulo
-                    </a>
-                    <a className="secondary" href={"#estudio/" + work.id}>
-                      <Settings size={16} />
-                      Editar obra
-                    </a>
-                  </>
+                      Reintentar
+                    </button>
+                  </div>
+                )}
+                {collectionError && (
+                  <div className="lib-alert" role="alert">
+                    <span>{collectionError}</span>
+                  </div>
                 )}
               </div>
-              {collectionMessage && (
-                <p className="lib-hint" role="status">
-                  {collectionMessage}
-                </p>
-              )}
-              {libraryError && (
-                <div className="lib-alert" role="alert">
-                  <span>{libraryError}</span>
-                  <button
-                    type="button"
-                    className="lib-inline-btn"
-                    onClick={() => void loadLibrary(work.id)}
-                  >
-                    Reintentar
-                  </button>
-                </div>
-              )}
-              {collectionError && (
-                <div className="lib-alert" role="alert">
-                  <span>{collectionError}</span>
-                </div>
-              )}
             </div>
           </section>
 
           <div className="lib-chapters-head">
-            <h2>Capítulos</h2>
-            {user && readSet.size > 0 && (
-              <span>
-                {readSet.size} de {work.chapters.length} leídos
-              </span>
-            )}
+            <div className="flex flex-wrap items-baseline gap-3">
+              <h2>Capítulos</h2>
+              {user && readSet.size > 0 && (
+                <span>
+                  {readSet.size} de {work.chapters.length} leídos ·{" "}
+                  {Math.max(0, work.chapters.length - readSet.size)} pendientes
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-h-10 items-center gap-2 rounded-[10px] border border-white/15 bg-[#1b1a23] px-3 text-[13px]">
+                <Search size={15} className="text-[#9e99b0]" />
+                <input
+                  type="search"
+                  aria-label="Buscar capítulo"
+                  placeholder="Buscar capítulo…"
+                  value={chapterQuery}
+                  onChange={(e) => setChapterQuery(e.target.value)}
+                  className="w-36 bg-transparent outline-none placeholder:text-[#7f7a92] max-[641px]:w-28"
+                />
+              </label>
+              <button
+                type="button"
+                className="lib-read-toggle"
+                onClick={() =>
+                  setChapterOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+                }
+              >
+                <ArrowUpDown size={14} />
+                {chapterOrder === "desc" ? "Más recientes" : "Más antiguos"}
+              </button>
+            </div>
           </div>
           <div className="lib-chapter-list grid">
-            {[...work.chapters].reverse().map((c) => {
-              const isRead = readSet.has(c.id);
-              const isToggling = togglingChapterIds.includes(c.id);
-              return (
-                <div
-                  className={`lib-chapter-row${isRead ? " is-read" : ""}`}
-                  key={c.id}
-                >
-                  <a className="lib-chapter-link" href={"#publicado/" + c.id}>
-                    <span className="lib-chapter-title min-w-0 wrap-anywhere">
-                      Capítulo {c.number}
-                      {c.title ? " · " + c.title : ""}
-                    </span>
-                    <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
-                      {isRead && (
-                        <span className="lib-read-pill">
-                          <Check size={13} />
-                          Leído
-                        </span>
-                      )}
-                      <ChevronRight size={18} />
-                    </span>
-                  </a>
-                  {user && work.downloadsEnabled && (
-                    <a
-                      className="lib-read-toggle"
-                      href={
-                        "/api/downloads/chapters/" + encodeURIComponent(c.id)
-                      }
-                      aria-label={`Descargar capítulo ${c.number} en ZIP`}
-                    >
-                      ZIP
+            {filteredChapters.length === 0 ? (
+              <p className="text-[14px] text-[#9e99b0]">
+                No hay capítulos que coincidan con «{chapterQuery}».
+              </p>
+            ) : (
+              filteredChapters.map((c) => {
+                const isRead = readSet.has(c.id);
+                const isToggling = togglingChapterIds.includes(c.id);
+                return (
+                  <div
+                    className={`lib-chapter-row${isRead ? " is-read" : ""}`}
+                    key={c.id}
+                  >
+                    <a className="lib-chapter-link" href={"#publicado/" + c.id}>
+                      <span className="lib-chapter-title min-w-0 wrap-anywhere">
+                        Capítulo {c.number}
+                        {c.title ? " · " + c.title : ""}
+                      </span>
+                      <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
+                        {isRead && (
+                          <span className="lib-read-pill">
+                            <Check size={13} />
+                            Leído
+                          </span>
+                        )}
+                        <ChevronRight size={18} />
+                      </span>
                     </a>
-                  )}
-                  {user && (
-                    <button
-                      type="button"
-                      className="lib-read-toggle"
-                      aria-pressed={isRead}
-                      aria-label={
-                        isRead
-                          ? `Desmarcar capítulo ${c.number} como leído`
-                          : `Marcar capítulo ${c.number} como leído`
-                      }
-                      disabled={isToggling}
-                      onClick={() => void handleToggleRead(c.id, isRead)}
-                    >
-                      {isRead ? "Leído" : "Marcar leído"}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+                    {user && work.downloadsEnabled && (
+                      <a
+                        className="lib-read-toggle"
+                        href={
+                          "/api/downloads/chapters/" + encodeURIComponent(c.id)
+                        }
+                        aria-label={`Descargar capítulo ${c.number} en ZIP`}
+                      >
+                        ZIP
+                      </a>
+                    )}
+                    {user && (
+                      <button
+                        type="button"
+                        className="lib-read-toggle"
+                        aria-pressed={isRead}
+                        aria-label={
+                          isRead
+                            ? `Desmarcar capítulo ${c.number} como leído`
+                            : `Marcar capítulo ${c.number} como leído`
+                        }
+                        disabled={isToggling}
+                        onClick={() => void handleToggleRead(c.id, isRead)}
+                      >
+                        {isRead ? "Leído" : "Marcar leído"}
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         </>
       )}

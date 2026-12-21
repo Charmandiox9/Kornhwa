@@ -25,17 +25,27 @@ const links = [
   ["ultimos", "Últimos", Clock3],
   ["mis-manhwas", "Mis manhwas", LibraryBig],
 ] as const;
-export default function AppShell() {
+export default function AppShell({
+  initialSection = "inicio",
+  initialArg,
+}: {
+  initialSection?: string;
+  initialArg?: string;
+}) {
   const { user, ready } = useSession();
   const publisher = user?.roles.some((r) => r === "PUBLISHER" || r === "ADMIN");
   const isAdmin = user?.roles.includes("ADMIN");
-  const [path, setPath] = useState("inicio"),
+  const initialPath = initialArg
+    ? `${initialSection}/${initialArg}`
+    : initialSection;
+  const [path, setPath] = useState(initialPath),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
     [menu, setMenu] = useState(false);
   useEffect(() => {
     function route() {
-      const next = location.hash.slice(1) || "inicio";
+      const hash = location.hash.slice(1);
+      const next = hash || initialPath || "inicio";
       if (
         ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(
           next.split("/")[0],
@@ -53,7 +63,7 @@ export default function AppShell() {
     route();
     window.addEventListener("hashchange", route);
     return () => window.removeEventListener("hashchange", route);
-  }, []);
+  }, [initialPath]);
   const [section, arg, subarg] = path.split("/"),
     collection = section === "mis-manhwas";
   const nav = links.map(([key, label, Icon]) => (
@@ -178,6 +188,7 @@ export default function AppShell() {
             section={section}
             query={query}
             clearQuery={() => setQuery("")}
+            user={user}
           />
         )}
       </main>
