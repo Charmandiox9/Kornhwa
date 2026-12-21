@@ -6,6 +6,8 @@ import {
   Compass,
   House,
   LibraryBig,
+  LoaderCircle,
+  Lock,
   PenLine,
   Search,
   UserRound,
@@ -157,16 +159,63 @@ export default function AppShell({
       <main className="wrap">
         {!query && section === "admin" ? (
           !ready ? (
-            <p>Comprobando acceso…</p>
+            <section
+              className="grid min-h-[56vh] place-items-center py-12"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="grid w-[min(100%,420px)] justify-items-center gap-3 rounded-[18px] border border-white/10 bg-[#171620] px-7 py-9 text-center shadow-[0_18px_50px_#0006]">
+                <span className="flex size-12 items-center justify-center rounded-full border border-[#57417f] bg-[#2a2140] text-accent">
+                  <LoaderCircle
+                    size={22}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                </span>
+                <strong className="font-display text-[17px] font-extrabold text-[#f4f1fc]">
+                  Comprobando acceso…
+                </strong>
+                <span className="text-[13px] leading-[1.5] text-[#b4aec4]">
+                  Verificando tu sesión y permisos de administración.
+                </span>
+              </div>
+            </section>
           ) : (
             <Admin user={user} />
           )
         ) : !query && section === "estudio" && !publisher ? (
-          <p>
-            {ready
-              ? "El Estudio requiere permisos de publicación."
-              : "Comprobando acceso…"}
-          </p>
+          <section
+            className="grid min-h-[56vh] place-items-center py-12"
+            role={ready ? undefined : "status"}
+            aria-live={ready ? undefined : "polite"}
+          >
+            <div className="grid w-[min(100%,420px)] justify-items-center gap-3 rounded-[18px] border border-white/10 bg-[#171620] px-7 py-9 text-center shadow-[0_18px_50px_#0006]">
+              <span className="flex size-12 items-center justify-center rounded-full border border-[#57417f] bg-[#2a2140] text-accent">
+                {ready ? (
+                  <Lock size={20} aria-hidden="true" />
+                ) : (
+                  <LoaderCircle
+                    size={22}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
+              <strong className="font-display text-[17px] font-extrabold text-[#f4f1fc]">
+                {ready ? "Acceso restringido" : "Comprobando acceso…"}
+              </strong>
+              <span className="text-[13px] leading-[1.5] text-[#b4aec4]">
+                {ready
+                  ? "El Estudio requiere permisos de publicación."
+                  : "Verificando tu sesión y permisos del Estudio."}
+              </span>
+              {ready && (
+                <a className="primary mt-2" href={user ? "/" : "/ingresar"}>
+                  {user ? "Volver al inicio" : "Iniciar sesión"}
+                </a>
+              )}
+            </div>
+          </section>
         ) : !query && section === "estudio" ? (
           <Publisher
             key={`${arg || ""}:${subarg || ""}`}
