@@ -15,6 +15,19 @@ export type ReaderPrefs = {
 };
 
 const STORAGE_KEY = "kornhwa:reader-prefs:v1";
+const CONSENT_KEY = "kornhwa:cookie-consent:v1";
+
+function canPersistPreferences(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.localStorage.getItem(CONSENT_KEY);
+    if (!raw) return true;
+    const parsed = JSON.parse(raw) as { preferences?: boolean };
+    return parsed.preferences !== false;
+  } catch {
+    return true;
+  }
+}
 
 export const DEFAULT_READER_PREFS: ReaderPrefs = {
   direction: "ltr",
@@ -76,10 +89,12 @@ export function useReaderPrefs() {
   const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
     setPrefs((prev) => {
       const next = { ...prev, ...patch };
-      try {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignorar errores de cuota o modo privado.
+      if (canPersistPreferences()) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignorar errores de cuota o modo privado.
+        }
       }
       return next;
     });

@@ -3,6 +3,7 @@ import "@fontsource-variable/inter/index.css";
 import "@fontsource-variable/manrope/index.css";
 import "./globals.css";
 import { SileoToaster } from "@/components/SileoToaster";
+import { CookieBanner } from "@/components/CookieBanner";
 
 const siteUrl = process.env.BETTER_AUTH_URL || "https://kornhwa.didg.cl";
 
@@ -75,6 +76,7 @@ export default function RootLayout({
     <html lang="es">
       <body>
         {children}
+        <CookieBanner />
         <SileoToaster />
       </body>
     </html>
