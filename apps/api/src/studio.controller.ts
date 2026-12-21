@@ -118,7 +118,7 @@ function parseGenres(value: unknown): string[] {
   ) {
     throw new BadRequestException("Revisa los datos de la obra.");
   }
-  return [...new Set<string>(value.map((g: string) => g.trim()))];
+  return [...new Set<string>(value.map((g: string) => g.trim()))].sort();
 }
 
 function parseAliases(value: unknown): Map<string, string> {
@@ -419,7 +419,7 @@ export class StudioController {
         const genre = await tx.genre.upsert({
           where: { name: raw },
           create: { name: raw },
-          update: {},
+          update: { name: raw },
         });
         await tx.workGenre.create({
           data: { workId: w.id, genreId: genre.id },
@@ -532,7 +532,7 @@ export class StudioController {
           const genre = await tx.genre.upsert({
             where: { name: raw },
             create: { name: raw },
-            update: {},
+            update: { name: raw },
           });
           await tx.workGenre.create({
             data: { workId: id, genreId: genre.id },

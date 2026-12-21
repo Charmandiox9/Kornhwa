@@ -30,12 +30,17 @@ jobs:
       - run: |
           node --env-file=.env apps/api/dist/main.js &
           api_pid=$!
+          node --env-file=.env apps/worker/dist/src/main.js &
+          worker_pid=$!
           MEDIA_ORIGIN=http://127.0.0.1:8088 pnpm dev &
           web_pid=$!
-          trap 'kill "$api_pid" "$web_pid" || true' EXIT
-          curl -fsS --retry 25 --retry-all-errors --retry-delay 2 http://localhost:3000/api/health
+          trap 'kill "$worker_pid" "$api_pid" "$web_pid" || true' EXIT
+          curl -fsS --retry 25 --retry-all-errors --retry-delay 2 http://localhost:3000/api/health/ready
           pnpm test:media
           pnpm test:auth
+          pnpm test:studio
+          pnpm test:library
+          pnpm test:phase5
           pnpm test:web
       - if: always()
         run: docker compose --profile media down

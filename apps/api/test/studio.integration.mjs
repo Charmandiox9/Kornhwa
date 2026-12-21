@@ -22,6 +22,8 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ baseURL: base });
 const api = context.request;
 let userId, workId;
+const genreName = "Género " + randomUUID();
+const workIds = [];
 const keys = new Set();
 async function call(path, method = "GET", body, status = 200) {
   const res = await api.fetch("/api/" + path, {
@@ -101,21 +103,32 @@ try {
   await call("studio/works", "GET", null, 403);
   await db.userRole.create({ data: { userId, role: "PUBLISHER" } });
   const title = "Prueba " + randomUUID().slice(0, 8);
-  workId = (
-    await call(
-      "studio/works",
-      "POST",
-      {
-        title,
-        synopsis: "Obra de prueba",
-        author: "Kornhwa",
-        type: "MANHWA",
-        genres: [],
-        downloadsEnabled: false,
-      },
-      201,
-    )
-  ).id;
+  const creations = await Promise.allSettled(
+    [title, "Paralela " + randomUUID()].map(async (name) => {
+      const created = await call(
+        "studio/works",
+        "POST",
+        {
+          title: name,
+          synopsis: "Obra de prueba",
+          author: "Kornhwa",
+          type: "MANHWA",
+          genres: [genreName],
+          downloadsEnabled: false,
+        },
+        201,
+      );
+      workIds.push(created.id);
+      return created.id;
+    }),
+  );
+  for (const result of creations)
+    if (result.status === "rejected") throw result.reason;
+  workId = creations[0].value;
+  assert.equal(
+    await db.workGenre.count({ where: { genre: { name: genreName } } }),
+    2,
+  );
   const create = (n) =>
     call(
       "studio/works/" + workId + "/chapters",
@@ -162,14 +175,26 @@ try {
     (await call("studio/pages/" + original[0] + "/thumb")).length > 100,
   );
   const order = [original[2], original[0], original[1]];
-  const replacement=new FormData()
-  replacement.append("files",new Blob([samples[2]],{type:"image/webp"}),"nueva.webp")
-  const target="studio/pages/"+original[1]
-  const previous=await call(target)
-  await call(target+"/replace?version="+c.version,"POST",replacement,202)
-  c=await wait(id)
-  assert.deepEqual(c.pages.map(p=>p.id),original)
-  assert.notDeepEqual(await call(target),previous)
+  const replacement = new FormData();
+  replacement.append(
+    "files",
+    new Blob([samples[2]], { type: "image/webp" }),
+    "nueva.webp",
+  );
+  const target = "studio/pages/" + original[1];
+  const previous = await call(target);
+  await call(
+    target + "/replace?version=" + c.version,
+    "POST",
+    replacement,
+    202,
+  );
+  c = await wait(id);
+  assert.deepEqual(
+    c.pages.map((p) => p.id),
+    original,
+  );
+  assert.notDeepEqual(await call(target), previous);
   const body = { revisionId: c.revisionId, version: c.version, pageIds: order };
   await call(chapter(id) + "/pages", "PUT", body);
   await call(chapter(id) + "/pages", "PUT", body, 409);
@@ -180,10 +205,12 @@ try {
   );
   const studio = await context.newPage();
   await studio.goto("/#estudio");
-  await studio.locator("#pub-work").selectOption(workId);
+  const workCard = studio.locator(".pub-work-card").filter({ hasText: title });
+  await workCard.getByRole("button", { name: "Gestionar capítulos" }).click();
   await studio
-    .getByRole("button", { name: /Cap\. 1/ })
-    .first()
+    .locator(".pub-chapter-row")
+    .filter({ hasText: /Cap\. 1\b/ })
+    .getByRole("button", { name: "Gestionar", exact: true })
     .click();
   await studio.getByAltText("Miniatura de página 1", { exact: true }).waitFor();
   for (const width of [1440, 768, 360]) {
@@ -196,14 +223,16 @@ try {
       "Desbordamiento " + width,
     );
   }
-  await studio.getByRole("button",{name:"Mover página 2 arriba"}).press("Enter")
-  await studio.getByRole("button",{name:"Deshacer"}).click()
-  await studio.getByRole("button",{name:"Guardar orden"}).click()
-  await studio.getByText("Orden guardado.").waitFor()
-  c=await call(chapter(id))
-  await studio.getByRole("button",{name:"Publicar",exact:true}).click()
-  await studio.getByRole("button",{name:"Confirmar y publicar"}).click()
-  await studio.getByText("Capítulo publicado.").waitFor()
+  await studio
+    .getByRole("button", { name: "Mover página 2 arriba" })
+    .press("Enter");
+  await studio.getByRole("button", { name: "Deshacer" }).click();
+  await studio.getByRole("button", { name: "Guardar orden" }).click();
+  await studio.getByText("Orden guardado.").waitFor();
+  c = await call(chapter(id));
+  await studio.getByRole("button", { name: "Publicar", exact: true }).click();
+  await studio.getByRole("button", { name: "Confirmar y publicar" }).click();
+  await studio.getByText("Capítulo publicado.").waitFor();
   await publish(c, 409);
   assert.deepEqual(
     (await call("catalog/chapters/" + id)).pages.map((p) => p.id),
@@ -211,10 +240,10 @@ try {
   );
   const reader = await browser.newPage({ baseURL: base });
   await reader.goto("/#publicado/" + id);
-  await reader.locator(".reader img").first().waitFor();
-  assert.equal(await reader.locator(".reader img").count(), 3);
+  await reader.locator(".lib-reader-pages img").first().waitFor();
+  assert.equal(await reader.locator(".lib-reader-pages img").count(), 3);
   await reader
-    .locator(".reader img")
+    .locator(".lib-reader-pages img")
     .first()
     .evaluate((img) => img.decode());
   console.log(
@@ -266,10 +295,14 @@ try {
       keys.add(p.objectKey);
       keys.add(p.objectKey + ".thumb.webp");
     }
-    await db.work.deleteMany({ where: { id: workId } });
+
     for (const Key of keys)
       await s3.send(new DeleteObjectCommand({ Bucket: S3_BUCKET, Key }));
   }
+  await db.work.deleteMany({ where: { id: { in: workIds } } });
+  await db.genre.deleteMany({
+    where: { name: genreName, works: { none: {} } },
+  });
   if (userId) await db.auditEvent.deleteMany({ where: { actorId: userId } });
   await db.user.deleteMany({ where: { email } });
   await db.$disconnect();
