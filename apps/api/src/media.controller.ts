@@ -104,7 +104,7 @@ export class MediaController {
     if (!work || !work.coverObjectKey) {
       throw new NotFoundException();
     }
-    const isPrivateWork = ["DRAFT", "WITHDRAWN"].includes(work.status);
+    const isPrivateWork = work.status === "WITHDRAWN";
     if (isPrivateWork) {
       if (!(await this.canPreviewWork(req, workId))) {
         throw new NotFoundException();
