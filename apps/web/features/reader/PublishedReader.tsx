@@ -559,7 +559,7 @@ export function PublishedReader({
         if (settingsOpen) {
           setSettingsOpen(false);
         } else {
-          window.location.hash = "#serie/" + result!.work.id;
+          window.location.href = "/obra/" + result!.work.id;
         }
         return;
       }
@@ -598,7 +598,7 @@ export function PublishedReader({
   if (loading) {
     return (
       <main className="wrap">
-        <a className="back" href="#biblioteca">
+        <a className="back" href="/biblioteca">
           <ArrowLeft />
           Biblioteca
         </a>
@@ -610,7 +610,7 @@ export function PublishedReader({
   if (failed || !result) {
     return (
       <main className="wrap">
-        <a className="back" href="#biblioteca">
+        <a className="back" href="/biblioteca">
           <ArrowLeft />
           Biblioteca
         </a>
@@ -625,7 +625,7 @@ export function PublishedReader({
     );
   }
 
-  const link = "#serie/" + result.work.id;
+  const link = "/obra/" + result.work.id;
   const step = prefs.doublePage ? 2 : 1;
   const currentSinglePage = result.pages[index] ?? result.pages[0];
   const pairedPage =
@@ -672,7 +672,7 @@ export function PublishedReader({
         <div className="lib-reader-tools-right">
           {result.prevChapterId && (
             <a
-              href={"#publicado/" + result.prevChapterId}
+              href={"/leer/" + result.prevChapterId}
               className="flex min-h-10 min-w-10 items-center justify-center rounded-[9px] border border-white/15 bg-[#292733de] px-2.5 text-[13px] font-[650] hover:border-accent hover:text-accent"
               aria-label="Capítulo anterior"
               title="Capítulo anterior"
@@ -682,7 +682,7 @@ export function PublishedReader({
           )}
           {result.nextChapterId && (
             <a
-              href={"#publicado/" + result.nextChapterId}
+              href={"/leer/" + result.nextChapterId}
               className="flex min-h-10 min-w-10 items-center justify-center rounded-[9px] border border-white/15 bg-[#292733de] px-2.5 text-[13px] font-[650] hover:border-accent hover:text-accent"
               aria-label="Capítulo siguiente"
               title="Capítulo siguiente"
@@ -957,7 +957,7 @@ export function PublishedReader({
 
       <nav className="lib-reader-nav" aria-label="Navegación de capítulos">
         {result.prevChapterId && (
-          <a href={"#publicado/" + result.prevChapterId} className="secondary">
+          <a href={"/leer/" + result.prevChapterId} className="secondary">
             <ChevronLeft size={16} />
             Capítulo anterior
           </a>
@@ -969,7 +969,7 @@ export function PublishedReader({
           Volver a la obra
         </a>
         {result.nextChapterId && (
-          <a href={"#publicado/" + result.nextChapterId} className="primary">
+          <a href={"/leer/" + result.nextChapterId} className="primary">
             Capítulo siguiente
             <ChevronRight size={16} />
           </a>

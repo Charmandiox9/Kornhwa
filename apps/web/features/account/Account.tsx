@@ -290,7 +290,7 @@ export default function Account({ section, user, refresh }: Props) {
           <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
             <a href="/mi-biblioteca">Mis manhwas</a>
             <a href="/mi-biblioteca#historial">Historial de lectura</a>
-            {isAdmin && <a href="/#admin">Administración</a>}
+            {isAdmin && <a href="/admin">Administración</a>}
           </div>
         </div>
       </section>

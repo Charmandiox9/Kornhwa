@@ -583,7 +583,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
             : "Importa páginas para habilitar la publicación"}
         </span>
         {chapter.status === "PUBLISHED" && (
-          <a className="pub-secondary" href={`#publicado/${chapter.id}`}>
+          <a className="pub-secondary" href={`/leer/${chapter.id}`}>
             Abrir publicación
           </a>
         )}

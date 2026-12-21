@@ -47,7 +47,7 @@ export function PublishedCards({
     return (
       <article key={c.id} className="group/card relative min-w-0">
         <div className="cover group relative block aspect-[0.72] w-full overflow-hidden rounded-[13px]">
-          <a className="block size-full" href={"#serie/" + w.id}>
+          <a className="block size-full" href={"/obra/" + w.id}>
             <img
               className="size-full object-cover transition-transform duration-250 group-hover:scale-[1.045] motion-reduce:transition-none"
               loading="lazy"
@@ -126,14 +126,14 @@ export function PublishedCards({
         </div>
         <a
           className="title mt-3 mb-[3px] font-display text-[16px] font-extrabold tracking-[-0.25px] max-[641px]:text-[15px]"
-          href={"#serie/" + w.id}
+          href={"/obra/" + w.id}
         >
           {w.title}
         </a>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
             className="chapter gap-[3px] text-[13px] text-[#b9afca] [&_svg]:w-[14px]"
-            href={"#publicado/" + c.id}
+            href={"/leer/" + c.id}
           >
             Capítulo {c.number}
             <ChevronRight />

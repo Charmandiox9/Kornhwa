@@ -173,7 +173,7 @@ export function MyLibrary({
             progreso de lectura se conserva.
           </p>
         </div>
-        <a className="secondary lib-explore-btn" href="#biblioteca">
+        <a className="secondary lib-explore-btn" href="/biblioteca">
           Explorar biblioteca
         </a>
       </div>
@@ -256,7 +256,7 @@ export function MyLibrary({
             Explora el catálogo y guarda tus mangas, manhwas o cómics favoritos
             para seguir su avance y no perder ningún capítulo.
           </p>
-          <a className="primary lib-empty-cta" href="#biblioteca">
+          <a className="primary lib-empty-cta" href="/biblioteca">
             Explorar biblioteca
           </a>
         </div>
@@ -306,8 +306,8 @@ export function MyLibrary({
                     }
                   : null;
             const readHref = targetChapter
-              ? "#publicado/" + targetChapter.id
-              : "#serie/" + entry.workId;
+              ? "/leer/" + targetChapter.id
+              : "/obra/" + entry.workId;
             const readLabel = entry.nextUnreadChapter
               ? readChaptersCount > 0 || entry.progress?.chapterId
                 ? `Continuar Cap. ${entry.nextUnreadChapter.number}`
@@ -322,7 +322,7 @@ export function MyLibrary({
               <article className="lib-collection-card" key={entry.workId}>
                 <a
                   className="lib-collection-cover"
-                  href={"#serie/" + entry.workId}
+                  href={"/obra/" + entry.workId}
                 >
                   {(entry.work.coverUrl || entry.work.cover) && (
                     <img
@@ -335,7 +335,7 @@ export function MyLibrary({
                 <div className="lib-collection-body flex-1 min-w-0 flex flex-col gap-2">
                   <a
                     className="lib-collection-title"
-                    href={"#serie/" + entry.workId}
+                    href={"/obra/" + entry.workId}
                   >
                     {entry.work.title}
                   </a>

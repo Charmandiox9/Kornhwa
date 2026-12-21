@@ -210,7 +210,7 @@ export function WorkDetail({
 
   return (
     <>
-      <a href="#biblioteca" className="back">
+      <a href="/biblioteca" className="back">
         <ArrowLeft />
         Biblioteca
       </a>
@@ -329,19 +329,13 @@ export function WorkDetail({
                 <p>{work.synopsis}</p>
                 <div className="actions">
                   {progressChapter ? (
-                    <a
-                      className="primary"
-                      href={"#publicado/" + progressChapter.id}
-                    >
+                    <a className="primary" href={"/leer/" + progressChapter.id}>
                       <BookOpen />
                       Continuar Cap. {progressChapter.number}
                     </a>
                   ) : (
                     firstChapter && (
-                      <a
-                        className="primary"
-                        href={"#publicado/" + firstChapter.id}
-                      >
+                      <a className="primary" href={"/leer/" + firstChapter.id}>
                         <BookOpen />
                         Empezar a leer
                       </a>
@@ -380,12 +374,15 @@ export function WorkDetail({
                     <>
                       <a
                         className="secondary"
-                        href={"#estudio/" + work.id + "/nuevo-capitulo"}
+                        href={"/estudio#estudio/" + work.id + "/nuevo-capitulo"}
                       >
                         <Upload size={16} />
                         Subir capítulo
                       </a>
-                      <a className="secondary" href={"#estudio/" + work.id}>
+                      <a
+                        className="secondary"
+                        href={"/estudio#estudio/" + work.id}
+                      >
                         <Settings size={16} />
                         Editar obra
                       </a>
@@ -466,7 +463,7 @@ export function WorkDetail({
                     className={`lib-chapter-row${isRead ? " is-read" : ""}`}
                     key={c.id}
                   >
-                    <a className="lib-chapter-link" href={"#publicado/" + c.id}>
+                    <a className="lib-chapter-link" href={"/leer/" + c.id}>
                       <span className="lib-chapter-title min-w-0 wrap-anywhere">
                         Capítulo {c.number}
                         {c.title ? " · " + c.title : ""}

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
 import { useSession } from "@/features/account/useSession";
+import Account from "@/features/account/Account";
 import { CatalogView } from "@/features/catalog/CatalogView";
 import { WorkDetail } from "@/features/catalog/WorkDetail";
 import { PublishedReader } from "@/features/reader/PublishedReader";
@@ -22,11 +23,29 @@ import { MyLibrary } from "@/features/library/MyLibrary";
 import Admin from "@/features/admin/Admin";
 import Publisher from "@/features/studio/Publisher";
 const links = [
-  ["inicio", "Inicio", House],
-  ["biblioteca", "Biblioteca", Compass],
-  ["ultimos", "Últimos", Clock3],
-  ["mis-manhwas", "Mis manhwas", LibraryBig],
+  ["inicio", "Inicio", House, "/"],
+  ["biblioteca", "Biblioteca", Compass, "/biblioteca"],
+  ["ultimos", "Últimos", Clock3, "/ultimos"],
+  ["mis-manhwas", "Mis manhwas", LibraryBig, "/mi-biblioteca"],
 ] as const;
+
+function legacyHashToPath(hashValue: string): string | null {
+  const [sec, arg, subarg] = hashValue.split("/");
+  if (sec === "inicio") return "/";
+  if (sec === "biblioteca") return "/biblioteca";
+  if (sec === "ultimos") return "/ultimos";
+  if (sec === "mis-manhwas") return "/mi-biblioteca";
+  if (sec === "estudio" && !arg && !subarg) return "/estudio";
+  if (sec === "admin" && !arg) return "/admin";
+  if (sec === "serie" && arg) return `/obra/${encodeURIComponent(arg)}`;
+  if (sec === "publicado" && arg) return `/leer/${encodeURIComponent(arg)}`;
+  if (
+    ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(sec)
+  ) {
+    return "/" + sec;
+  }
+  return null;
+}
 export default function AppShell({
   initialSection = "inicio",
   initialArg,
@@ -34,7 +53,7 @@ export default function AppShell({
   initialSection?: string;
   initialArg?: string;
 }) {
-  const { user, ready } = useSession();
+  const { user, ready, refresh } = useSession();
   const publisher = user?.roles.some((r) => r === "PUBLISHER" || r === "ADMIN");
   const isAdmin = user?.roles.includes("ADMIN");
   const initialPath = initialArg
@@ -47,15 +66,19 @@ export default function AppShell({
   useEffect(() => {
     function route() {
       const hash = location.hash.slice(1);
-      const next = hash || initialPath || "inicio";
-      if (
-        ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(
-          next.split("/")[0],
-        )
-      ) {
-        location.replace("/" + next.split("/")[0] + location.search);
-        return;
+      if (hash) {
+        if (hash === "historial") {
+          setPath(initialPath || "inicio");
+          return;
+        }
+        const mapped = legacyHashToPath(hash);
+        if (mapped && location.pathname !== mapped) {
+          location.replace(mapped + location.search);
+          return;
+        }
       }
+      const next =
+        hash && hash !== "historial" ? hash : initialPath || "inicio";
       setPath(next);
       setQuery("");
       setFilter("");
@@ -68,11 +91,11 @@ export default function AppShell({
   }, [initialPath]);
   const [section, arg, subarg] = path.split("/"),
     collection = section === "mis-manhwas";
-  const nav = links.map(([key, label, Icon]) => (
+  const nav = links.map(([key, label, Icon, href]) => (
     <a
       key={key}
       className={section === key && !query ? "active" : ""}
-      href={"#" + key}
+      href={href}
       onClick={() => {
         setMenu(false);
         setQuery("");
@@ -89,7 +112,7 @@ export default function AppShell({
     <>
       <header className="site-header">
         <div className="wrap bar">
-          <Brand href="#inicio" onClick={() => setQuery("")} />{" "}
+          <Brand href="/" onClick={() => setQuery("")} />{" "}
           <nav className="site-nav max-[911px]:hidden">{nav}</nav>
           <label className="search">
             <Search />
@@ -137,18 +160,18 @@ export default function AppShell({
                 </>
               )}
               {publisher && (
-                <a href="#estudio" onClick={() => setMenu(false)}>
+                <a href="/estudio" onClick={() => setMenu(false)}>
                   <PenLine />
                   Estudio
                 </a>
               )}
               {isAdmin && (
-                <a href="#admin" onClick={() => setMenu(false)}>
+                <a href="/admin" onClick={() => setMenu(false)}>
                   <UserRound />
                   Administración
                 </a>
               )}
-              <a href="#mis-manhwas" onClick={() => setMenu(false)}>
+              <a href="/mi-biblioteca" onClick={() => setMenu(false)}>
                 <Bookmark />
                 Mis manhwas
               </a>
@@ -157,7 +180,33 @@ export default function AppShell({
         </div>
       </header>
       <main className="wrap">
-        {!query && section === "admin" ? (
+        {!query && section === "perfil" ? (
+          ready ? (
+            <Account section="perfil" user={user} refresh={refresh} />
+          ) : (
+            <section
+              className="grid min-h-[56vh] place-items-center py-12"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="grid w-[min(100%,420px)] justify-items-center gap-3 rounded-[18px] border border-white/10 bg-[#171620] px-7 py-9 text-center shadow-[0_18px_50px_#0006]">
+                <span className="flex size-12 items-center justify-center rounded-full border border-[#57417f] bg-[#2a2140] text-accent">
+                  <LoaderCircle
+                    size={22}
+                    className="animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                </span>
+                <strong className="font-display text-[17px] font-extrabold text-[#f4f1fc]">
+                  Cargando perfil…
+                </strong>
+                <span className="text-[13px] leading-[1.5] text-[#b4aec4]">
+                  Verificando tu sesión de Kornhwa.
+                </span>
+              </div>
+            </section>
+          )
+        ) : !query && section === "admin" ? (
           !ready ? (
             <section
               className="grid min-h-[56vh] place-items-center py-12"
@@ -229,7 +278,7 @@ export default function AppShell({
         ) : !query && ["obra", "leer", "demo-estudio"].includes(section) ? (
           <p>
             Esta muestra ya no está disponible.{" "}
-            <a href="#biblioteca">Explorar biblioteca</a>
+            <a href="/biblioteca">Explorar biblioteca</a>
           </p>
         ) : (
           <CatalogView

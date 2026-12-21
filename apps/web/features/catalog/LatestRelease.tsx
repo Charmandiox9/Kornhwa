@@ -36,7 +36,7 @@ export function LatestRelease({
           <Flame size={17} /> ÚLTIMA PUBLICACIÓN
         </div>
         <h1>
-          <a href={"#serie/" + active.w.id}>{active.w.title}</a>
+          <a href={"/obra/" + active.w.id}>{active.w.title}</a>
         </h1>
         <div className="meta">
           <b>{WORK_TYPE_LABELS[active.w.type] ?? active.w.type}</b>
@@ -44,11 +44,11 @@ export function LatestRelease({
         </div>
         <p className="max-[641px]:line-clamp-2">{active.w.synopsis}</p>
         <div className="actions">
-          <a className="primary" href={"#publicado/" + active.c.id}>
+          <a className="primary" href={"/leer/" + active.c.id}>
             <BookOpen />
             Leer capítulo
           </a>
-          <a className="secondary" href={"#serie/" + active.w.id}>
+          <a className="secondary" href={"/obra/" + active.w.id}>
             Ver ficha
           </a>
         </div>

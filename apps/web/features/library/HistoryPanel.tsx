@@ -160,7 +160,7 @@ export function HistoryPanel() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-white/10 bg-[#12111a] px-3 py-2 text-[13px]"
                 >
                   <a
-                    href={`#publicado/${item.chapterId}`}
+                    href={`/leer/${item.chapterId}`}
                     className="min-w-0 flex-1 grid gap-0.5 hover:text-accent"
                   >
                     <strong className="truncate">

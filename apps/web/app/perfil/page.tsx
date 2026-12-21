@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import AuthPage from "@/features/account/AuthPage";
+import AppShell from "@/components/AppShell";
 
 export const metadata: Metadata = {
   title: "Mi perfil",
@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function ProfilePage() {
-  return <AuthPage section="perfil" />;
+  return <AppShell initialSection="perfil" />;
 }

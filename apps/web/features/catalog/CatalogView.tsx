@@ -197,7 +197,7 @@ export function CatalogView({
               <BookOpen />
               Continuar leyendo
             </h2>
-            <a href="#mis-manhwas">
+            <a href="/mi-biblioteca">
               Ver lista <ArrowRight />
             </a>
           </div>
@@ -221,8 +221,8 @@ export function CatalogView({
                   key={entry.workId}
                   href={
                     targetChapterId
-                      ? `#publicado/${targetChapterId}`
-                      : `#serie/${entry.workId}`
+                      ? `/leer/${targetChapterId}`
+                      : `/obra/${entry.workId}`
                   }
                   className="flex items-center gap-3.5 rounded-[14px] border border-white/10 bg-[#171620] p-2.5 transition-colors hover:border-accent"
                 >
@@ -283,7 +283,7 @@ export function CatalogView({
           )}
         </h2>
         {home && !query && (
-          <a href="#ultimos">
+          <a href="/ultimos">
             Ver todos <ArrowRight />
           </a>
         )}
