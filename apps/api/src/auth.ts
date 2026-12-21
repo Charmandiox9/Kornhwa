@@ -11,15 +11,22 @@ const required = (name: string): string => {
 };
 
 const database = new PrismaClient();
-const mailer = nodemailer.createTransport({
-  host: required("SMTP_HOST"),
-  port: Number(required("SMTP_PORT")),
-  secure: Number(process.env.SMTP_PORT) === 465,
-  auth:
-    process.env.SMTP_USER && process.env.SMTP_PASSWORD
-      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
-      : undefined,
-});
+const smtpHost = process.env.SMTP_HOST?.trim();
+const smtpPort = process.env.SMTP_PORT?.trim();
+const smtpEnabled = Boolean(smtpHost && smtpPort);
+const requireEmailVerification =
+  smtpEnabled && process.env.REQUIRE_EMAIL_VERIFICATION !== "false";
+const mailer = smtpEnabled
+  ? nodemailer.createTransport({
+      host: smtpHost,
+      port: Number(smtpPort),
+      secure: Number(smtpPort) === 465,
+      auth:
+        process.env.SMTP_USER && process.env.SMTP_PASSWORD
+          ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD }
+          : undefined,
+    })
+  : null;
 
 export const auth = betterAuth({
   appName: "Kornhwa",
@@ -28,9 +35,13 @@ export const auth = betterAuth({
   database: prismaAdapter(database, { provider: "postgresql" }),
   emailAndPassword: {
     enabled: true,
-    requireEmailVerification: true,
+    requireEmailVerification,
     revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
+      if (!mailer) {
+        console.warn("SMTP no configurado: se omitió correo de recuperación.");
+        return;
+      }
       await mailer.sendMail({
         from: process.env.SMTP_FROM ?? "Kornhwa <noreply@localhost>",
         to: user.email,
@@ -40,8 +51,12 @@ export const auth = betterAuth({
     },
   },
   emailVerification: {
-    sendOnSignUp: true,
+    sendOnSignUp: requireEmailVerification,
     sendVerificationEmail: async ({ user, url }) => {
+      if (!mailer) {
+        console.warn("SMTP no configurado: se omitió correo de verificación.");
+        return;
+      }
       await mailer.sendMail({
         from: process.env.SMTP_FROM ?? "Kornhwa <noreply@localhost>",
         to: user.email,

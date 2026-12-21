@@ -142,6 +142,7 @@ export class IdentityController {
   }
 
   @Get("studio/access")
+  @Header("Cache-Control", "no-store")
   async studioAccess(
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
@@ -152,6 +153,7 @@ export class IdentityController {
   }
 
   @Get("admin/access")
+  @Header("Cache-Control", "no-store")
   async adminAccess(
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {

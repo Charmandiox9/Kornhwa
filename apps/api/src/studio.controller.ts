@@ -28,6 +28,18 @@ const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const text = (v: unknown, max: number): v is string =>
   typeof v === "string" && v.trim().length > 0 && v.length <= max;
 
+function matchesExpectedOrigin(
+  origin: unknown,
+  expected: string | undefined,
+): boolean {
+  if (typeof origin !== "string" || !expected) return false;
+  try {
+    return origin === new URL(expected).origin;
+  } catch {
+    return false;
+  }
+}
+
 @Controller("studio")
 export class StudioController {
   constructor(private readonly db: DatabaseService) {}
@@ -69,12 +81,14 @@ export class StudioController {
       throw new UnauthorizedException("Inicia sesión para continuar.");
     if (mutation) {
       const origin = req.headers.origin;
-      const expected = process.env.BETTER_AUTH_URL;
-      const validOrigin =
-        typeof origin === "string" &&
-        !!expected &&
-        origin === new URL(expected).origin;
-      if (!validOrigin && (origin !== undefined || req.headers["x-kornhwa"] !== "studio"))
+      const validOrigin = matchesExpectedOrigin(
+        origin,
+        process.env.BETTER_AUTH_URL,
+      );
+      if (
+        !validOrigin &&
+        (origin !== undefined || req.headers["x-kornhwa"] !== "studio")
+      )
         throw new ForbiddenException("Origen de solicitud no permitido.");
     }
     const roles = await this.db.userRole.findMany({
@@ -171,20 +185,31 @@ export class StudioController {
       },
       orderBy: { updatedAt: "desc" },
     });
-    const revisionIds=rows.flatMap(w=>w.chapters.flatMap(c=>c.revisions.map(r=>r.id)))
-    const jobs=await this.db.job.findMany({where:{type:"IMPORT_PROCESSING",revisionId:{in:revisionIds}},orderBy:{createdAt:"desc"},distinct:["revisionId"],select:{id:true,revisionId:true,status:true,errorCode:true}})
-    const latest=new Map(jobs.map(({revisionId,...job})=>[revisionId,job]))
+    const revisionIds = rows.flatMap((w) =>
+      w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
+    );
+    const jobs = await this.db.job.findMany({
+      where: { type: "IMPORT_PROCESSING", revisionId: { in: revisionIds } },
+      orderBy: { createdAt: "desc" },
+      distinct: ["revisionId"],
+      select: { id: true, revisionId: true, status: true, errorCode: true },
+    });
+    const latest = new Map(
+      jobs.map(({ revisionId, ...job }) => [revisionId, job]),
+    );
     return rows.map((w) => ({
-        id: w.id,
-        title: w.title,
-        synopsis: w.synopsis,
-        author: w.author,
-        type: w.type,
-        status: w.status,
-        downloadsEnabled: w.downloadsEnabled,
-        genres: w.genres.map((g) => g.genre.name),
-        chapters: w.chapters.map(c=>this.dto(c,latest.get(c.revisions[0]?.id)??null))
-      }));
+      id: w.id,
+      title: w.title,
+      synopsis: w.synopsis,
+      author: w.author,
+      type: w.type,
+      status: w.status,
+      downloadsEnabled: w.downloadsEnabled,
+      genres: w.genres.map((g) => g.genre.name),
+      chapters: w.chapters.map((c) =>
+        this.dto(c, latest.get(c.revisions[0]?.id) ?? null),
+      ),
+    }));
   }
   @Post("works") async createWork(
     @Req() req: ReqWithHeaders,
@@ -262,7 +287,10 @@ export class StudioController {
     const u = await this.user(req);
     const c = await this.chapter(id, u.id, u.admin);
     const job = await this.db.job.findFirst({
-      where: { revisionId: c.revisions[0]?.id || "",type:"IMPORT_PROCESSING" },
+      where: {
+        revisionId: c.revisions[0]?.id || "",
+        type: "IMPORT_PROCESSING",
+      },
       orderBy: { createdAt: "desc" },
       select: { id: true, status: true, errorCode: true },
     });
@@ -289,7 +317,7 @@ export class StudioController {
       throw new BadRequestException("Número de capítulo no válido.");
     try {
       return await this.db.$transaction(async (tx) => {
-        await this.authorizeWrite(tx,workId,u.id)
+        await this.authorizeWrite(tx, workId, u.id);
         const last = await tx.chapter.findFirst({
           where: { workId },
           orderBy: { editorialOrder: "desc" },
@@ -652,7 +680,7 @@ export class StudioController {
       const updated = await tx.work.updateMany({
         where: { id: c.workId, status: { not: "WITHDRAWN" } },
         data: {
-          updatedAt:new Date(),
+          updatedAt: new Date(),
           ...(c.work.status === "DRAFT" ? { status: "ONGOING" as const } : {}),
           ...(!c.work.coverObjectKey
             ? { coverObjectKey: first.objectKey }

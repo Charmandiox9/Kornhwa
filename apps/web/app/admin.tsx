@@ -1,6 +1,14 @@
 "use client";
 
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  FormEvent,
+  KeyboardEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { AccountUser } from "./account";
 import "./admin.css";
 
@@ -56,6 +64,13 @@ const ROLE_LABELS: Record<string, string> = {
   READER: "Lector",
   PUBLISHER: "Publicador",
   ADMIN: "Administrador",
+};
+
+const WORK_TYPE_LABELS: Record<string, string> = {
+  MANGA: "Manga",
+  MANHWA: "Manhwa",
+  MANHUA: "Manhua",
+  COMIC: "Cómic",
 };
 
 const WORK_STATUS_LABELS: Record<string, string> = {
@@ -118,8 +133,16 @@ function formatMetadata(
       parts.push(`Rol: ${formatRole(value)}`);
     } else if (key === "userId" && typeof value === "string") {
       const target = usersById.get(value);
-      parts.push(target ? `Usuario: ${target.name} (${target.email})` : `Usuario: ${value}`);
-    } else if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      parts.push(
+        target
+          ? `Usuario: ${target.name} (${target.email})`
+          : `Usuario: ${value}`,
+      );
+    } else if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
       parts.push(`${key}: ${String(value)}`);
     } else if (value !== null && value !== undefined) {
       parts.push(`${key}: ${JSON.stringify(value)}`);
@@ -128,7 +151,10 @@ function formatMetadata(
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
-async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function adminRequest<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("X-Kornhwa", "admin");
   if (init.body !== undefined && !headers.has("Content-Type")) {
@@ -140,7 +166,9 @@ async function adminRequest<T>(path: string, init: RequestInit = {}): Promise<T>
     credentials: "same-origin",
     cache: "no-store",
   });
-  const payload = (await response.json().catch(() => ({}))) as { message?: string };
+  const payload = (await response.json().catch(() => ({}))) as {
+    message?: string;
+  };
   if (!response.ok) {
     throw new Error(payload.message || "No se pudo completar la operación.");
   }
@@ -223,7 +251,9 @@ export default function Admin({ user }: Props) {
     try {
       const params = new URLSearchParams({ limit: "50" });
       if (actionFilter) params.set("action", actionFilter);
-      const data = await adminRequest<AuditEventItem[]>(`/audit?${params.toString()}`);
+      const data = await adminRequest<AuditEventItem[]>(
+        `/audit?${params.toString()}`,
+      );
       setAuditEvents(data);
     } catch (caught) {
       setAuditError(
@@ -281,7 +311,10 @@ export default function Admin({ user }: Props) {
     setActionError("");
   }
 
-  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+  function handleTabKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) {
     let nextIndex = index;
     if (event.key === "ArrowRight") {
       nextIndex = (index + 1) % TABS.length;
@@ -299,7 +332,11 @@ export default function Admin({ user }: Props) {
     tabRefs.current[nextIndex]?.focus();
   }
 
-  async function toggleRole(target: AdminUser, role: "PUBLISHER" | "ADMIN", grant: boolean) {
+  async function toggleRole(
+    target: AdminUser,
+    role: "PUBLISHER" | "ADMIN",
+    grant: boolean,
+  ) {
     if (!user) return;
     if (!grant && role === "ADMIN" && target.id === user.id) return;
     clearFeedback();
@@ -348,13 +385,13 @@ export default function Admin({ user }: Props) {
     const key = `assign:${selectedWork.id}:${assignUserId}`;
     setActionBusyKey(key);
     try {
-      const result = await adminRequest<{ workId: string; assignedUserIds: string[] }>(
-        `/works/${encodeURIComponent(selectedWork.id)}/assignments`,
-        {
-          method: "POST",
-          body: JSON.stringify({ userId: assignUserId }),
-        },
-      );
+      const result = await adminRequest<{
+        workId: string;
+        assignedUserIds: string[];
+      }>(`/works/${encodeURIComponent(selectedWork.id)}/assignments`, {
+        method: "POST",
+        body: JSON.stringify({ userId: assignUserId }),
+      });
       setWorks((prev) =>
         prev.map((work) =>
           work.id === result.workId
@@ -364,8 +401,12 @@ export default function Admin({ user }: Props) {
       );
       setUsers((prev) =>
         prev.map((item) =>
-          item.id === assignUserId && !item.assignedWorkIds.includes(result.workId)
-            ? { ...item, assignedWorkIds: [...item.assignedWorkIds, result.workId] }
+          item.id === assignUserId &&
+          !item.assignedWorkIds.includes(result.workId)
+            ? {
+                ...item,
+                assignedWorkIds: [...item.assignedWorkIds, result.workId],
+              }
             : item,
         ),
       );
@@ -389,7 +430,10 @@ export default function Admin({ user }: Props) {
     const key = `unassign:${workId}:${targetUserId}`;
     setActionBusyKey(key);
     try {
-      const result = await adminRequest<{ workId: string; assignedUserIds: string[] }>(
+      const result = await adminRequest<{
+        workId: string;
+        assignedUserIds: string[];
+      }>(
         `/works/${encodeURIComponent(workId)}/assignments/${encodeURIComponent(targetUserId)}`,
         {
           method: "DELETE",
@@ -458,7 +502,8 @@ export default function Admin({ user }: Props) {
           <span className="admin-eyebrow">KORNHWA · ADMINISTRACIÓN</span>
           <h1 id="admin-title">Panel de administración</h1>
           <p className="admin-subtitle">
-            Gestiona roles de acceso, asignaciones de obras y registro de auditoría.
+            Gestiona roles de acceso, asignaciones de obras y registro de
+            auditoría.
           </p>
         </div>
         <a className="admin-btn-secondary" href="#perfil">
@@ -575,7 +620,8 @@ export default function Admin({ user }: Props) {
                 const visibleRoles = item.roles.length
                   ? item.roles.map(formatRole)
                   : ["Lector"];
-                const publisherBusy = actionBusyKey === `role:${item.id}:PUBLISHER`;
+                const publisherBusy =
+                  actionBusyKey === `role:${item.id}:PUBLISHER`;
                 const adminBusy = actionBusyKey === `role:${item.id}:ADMIN`;
 
                 return (
@@ -613,7 +659,9 @@ export default function Admin({ user }: Props) {
                       <button
                         type="button"
                         className={
-                          hasPublisher ? "admin-btn-danger" : "admin-btn-secondary"
+                          hasPublisher
+                            ? "admin-btn-danger"
+                            : "admin-btn-secondary"
                         }
                         aria-label={`${
                           hasPublisher ? "Quitar" : "Otorgar"
@@ -643,7 +691,9 @@ export default function Admin({ user }: Props) {
                             : undefined
                         }
                         disabled={adminBusy || (hasAdmin && isSelf)}
-                        onClick={() => void toggleRole(item, "ADMIN", !hasAdmin)}
+                        onClick={() =>
+                          void toggleRole(item, "ADMIN", !hasAdmin)
+                        }
                       >
                         {adminBusy
                           ? "Guardando…"
@@ -671,7 +721,8 @@ export default function Admin({ user }: Props) {
             <div>
               <h2>Asignaciones</h2>
               <p className="admin-panel-desc">
-                Asigna publicadores o usuarios autorizados para gestionar cada obra.
+                Asigna publicadores o usuarios autorizados para gestionar cada
+                obra.
               </p>
             </div>
             <button
@@ -721,7 +772,8 @@ export default function Admin({ user }: Props) {
                   >
                     {works.map((work) => (
                       <option key={work.id} value={work.id}>
-                        {work.title} ({WORK_STATUS_LABELS[work.status] ?? work.status})
+                        {work.title} (
+                        {WORK_STATUS_LABELS[work.status] ?? work.status})
                       </option>
                     ))}
                   </select>
@@ -734,10 +786,12 @@ export default function Admin({ user }: Props) {
                     <p className="admin-card-title">{selectedWork.title}</p>
                     <div className="admin-badges">
                       <span className="admin-badge admin-badge-muted">
-                        {selectedWork.type}
+                        {WORK_TYPE_LABELS[selectedWork.type] ??
+                          selectedWork.type}
                       </span>
                       <span className="admin-badge">
-                        {WORK_STATUS_LABELS[selectedWork.status] ?? selectedWork.status}
+                        {WORK_STATUS_LABELS[selectedWork.status] ??
+                          selectedWork.status}
                       </span>
                       <span className="admin-badge admin-badge-muted">
                         {selectedWork.downloadsEnabled
@@ -777,10 +831,12 @@ export default function Admin({ user }: Props) {
                       disabled={
                         !assignUserId ||
                         availableAssignees.length === 0 ||
-                        actionBusyKey === `assign:${selectedWork.id}:${assignUserId}`
+                        actionBusyKey ===
+                          `assign:${selectedWork.id}:${assignUserId}`
                       }
                     >
-                      {actionBusyKey === `assign:${selectedWork.id}:${assignUserId}`
+                      {actionBusyKey ===
+                      `assign:${selectedWork.id}:${assignUserId}`
                         ? "Asignando…"
                         : "Asignar"}
                     </button>
@@ -921,7 +977,9 @@ export default function Admin({ user }: Props) {
                       eventItem.subjectType;
                     return (
                       <tr key={eventItem.id}>
-                        <td data-label="Fecha">{formatDate(eventItem.createdAt)}</td>
+                        <td data-label="Fecha">
+                          {formatDate(eventItem.createdAt)}
+                        </td>
                         <td data-label="Actor">
                           {eventItem.actor ? (
                             <>
@@ -937,12 +995,16 @@ export default function Admin({ user }: Props) {
                         <td data-label="Acción">
                           <span>{actionLabel}</span>
                           {actionLabel !== eventItem.action && (
-                            <span className="admin-subtext">{eventItem.action}</span>
+                            <span className="admin-subtext">
+                              {eventItem.action}
+                            </span>
                           )}
                         </td>
                         <td data-label="Sujeto">
                           <span>{subjectLabel}</span>
-                          <span className="admin-subtext">{eventItem.subjectId}</span>
+                          <span className="admin-subtext">
+                            {eventItem.subjectId}
+                          </span>
                         </td>
                         <td data-label="Metadatos">
                           {formatMetadata(eventItem.metadata, usersById)}

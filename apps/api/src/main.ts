@@ -29,6 +29,16 @@ class AppModule {}
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
+  const expressApp = app.getHttpAdapter().getInstance() as {
+    set: (setting: string, value: unknown) => unknown;
+  };
+  if (
+    process.env.TRUST_PROXY === "1" ||
+    process.env.TRUST_PROXY === "true" ||
+    process.env.NODE_ENV === "production"
+  ) {
+    expressApp.set("trust proxy", 1);
+  }
   app.use(
     (
       request: IncomingMessage & { path: string },

@@ -2,20 +2,27 @@ import {
   Controller,
   ForbiddenException,
   Get,
-  Header,
   Headers,
   HttpException,
   NotFoundException,
   Param,
+  Res,
   ServiceUnavailableException,
-  StreamableFile,
   UnauthorizedException,
 } from "@nestjs/common";
+import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import { crc32 } from "node:zlib";
 import { auth } from "./auth";
 import { DatabaseService } from "./database.service";
 import { openPage } from "./studio-storage";
+
+type ZipEntryMeta = {
+  name: string;
+  crc: number;
+  size: number;
+  offset: number;
+};
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 
@@ -51,71 +58,105 @@ function dosTimestamp(date: Date): { dosTime: number; dosDate: number } {
   return { dosTime, dosDate };
 }
 
-/**
- * Builds an uncompressed (STORE) ZIP archive in memory using standard PKZIP records.
- */
-function buildStoreZip(files: { name: string; data: Buffer }[]): Buffer {
-  const { dosTime, dosDate } = dosTimestamp(new Date());
-  const localParts: Buffer[] = [];
-  const centralParts: Buffer[] = [];
-  let offset = 0;
+function buildLocalHeader(
+  nameBytes: Buffer,
+  crc: number,
+  size: number,
+  dosTime: number,
+  dosDate: number,
+): Buffer {
+  const localHeader = Buffer.allocUnsafe(30 + nameBytes.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0x0800, 6);
+  localHeader.writeUInt16LE(0, 8);
+  localHeader.writeUInt16LE(dosTime, 10);
+  localHeader.writeUInt16LE(dosDate, 12);
+  localHeader.writeUInt32LE(crc, 14);
+  localHeader.writeUInt32LE(size, 18);
+  localHeader.writeUInt32LE(size, 22);
+  localHeader.writeUInt16LE(nameBytes.length, 26);
+  localHeader.writeUInt16LE(0, 28);
+  nameBytes.copy(localHeader, 30);
+  return localHeader;
+}
 
-  for (const file of files) {
-    const nameBytes = Buffer.from(file.name, "utf8");
-    const size = file.data.length;
-    const checksum = crc32(file.data) >>> 0;
+function buildCentralHeader(
+  entry: ZipEntryMeta,
+  dosTime: number,
+  dosDate: number,
+): Buffer {
+  const nameBytes = Buffer.from(entry.name, "utf8");
+  const centralHeader = Buffer.allocUnsafe(46 + nameBytes.length);
+  centralHeader.writeUInt32LE(0x02014b50, 0);
+  centralHeader.writeUInt16LE(20, 4);
+  centralHeader.writeUInt16LE(20, 6);
+  centralHeader.writeUInt16LE(0x0800, 8);
+  centralHeader.writeUInt16LE(0, 10);
+  centralHeader.writeUInt16LE(dosTime, 12);
+  centralHeader.writeUInt16LE(dosDate, 14);
+  centralHeader.writeUInt32LE(entry.crc, 16);
+  centralHeader.writeUInt32LE(entry.size, 20);
+  centralHeader.writeUInt32LE(entry.size, 24);
+  centralHeader.writeUInt16LE(nameBytes.length, 28);
+  centralHeader.writeUInt16LE(0, 30);
+  centralHeader.writeUInt16LE(0, 32);
+  centralHeader.writeUInt16LE(0, 34);
+  centralHeader.writeUInt16LE(0, 36);
+  centralHeader.writeUInt32LE(0, 38);
+  centralHeader.writeUInt32LE(entry.offset, 42);
+  nameBytes.copy(centralHeader, 46);
+  return centralHeader;
+}
 
-    const localHeader = Buffer.allocUnsafe(30 + nameBytes.length);
-    localHeader.writeUInt32LE(0x04034b50, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(0x0800, 6);
-    localHeader.writeUInt16LE(0, 8);
-    localHeader.writeUInt16LE(dosTime, 10);
-    localHeader.writeUInt16LE(dosDate, 12);
-    localHeader.writeUInt32LE(checksum, 14);
-    localHeader.writeUInt32LE(size, 18);
-    localHeader.writeUInt32LE(size, 22);
-    localHeader.writeUInt16LE(nameBytes.length, 26);
-    localHeader.writeUInt16LE(0, 28);
-    nameBytes.copy(localHeader, 30);
-
-    const centralHeader = Buffer.allocUnsafe(46 + nameBytes.length);
-    centralHeader.writeUInt32LE(0x02014b50, 0);
-    centralHeader.writeUInt16LE(20, 4);
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(0x0800, 8);
-    centralHeader.writeUInt16LE(0, 10);
-    centralHeader.writeUInt16LE(dosTime, 12);
-    centralHeader.writeUInt16LE(dosDate, 14);
-    centralHeader.writeUInt32LE(checksum, 16);
-    centralHeader.writeUInt32LE(size, 20);
-    centralHeader.writeUInt32LE(size, 24);
-    centralHeader.writeUInt16LE(nameBytes.length, 28);
-    centralHeader.writeUInt16LE(0, 30);
-    centralHeader.writeUInt16LE(0, 32);
-    centralHeader.writeUInt16LE(0, 34);
-    centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(0, 38);
-    centralHeader.writeUInt32LE(offset, 42);
-    nameBytes.copy(centralHeader, 46);
-
-    localParts.push(localHeader, file.data);
-    centralParts.push(centralHeader);
-    offset += localHeader.length + size;
-  }
-
-  const centralDirectory = Buffer.concat(centralParts);
+function buildEndOfCentralDir(
+  entryCount: number,
+  centralDirSize: number,
+  centralDirOffset: number,
+): Buffer {
   const endOfCentralDir = Buffer.allocUnsafe(22);
   endOfCentralDir.writeUInt32LE(0x06054b50, 0);
   endOfCentralDir.writeUInt16LE(0, 4);
   endOfCentralDir.writeUInt16LE(0, 6);
-  endOfCentralDir.writeUInt16LE(files.length, 8);
-  endOfCentralDir.writeUInt16LE(files.length, 10);
-  endOfCentralDir.writeUInt32LE(centralDirectory.length, 12);
-  endOfCentralDir.writeUInt32LE(offset, 16);
+  endOfCentralDir.writeUInt16LE(entryCount, 8);
+  endOfCentralDir.writeUInt16LE(entryCount, 10);
+  endOfCentralDir.writeUInt32LE(centralDirSize, 12);
+  endOfCentralDir.writeUInt32LE(centralDirOffset, 16);
   endOfCentralDir.writeUInt16LE(0, 20);
+  return endOfCentralDir;
+}
 
-  return Buffer.concat([...localParts, centralDirectory, endOfCentralDir]);
+async function writeChunk(res: ServerResponse, chunk: Buffer): Promise<void> {
+  if (res.destroyed || res.writableEnded) {
+    throw new Error(
+      "La respuesta HTTP se cerró antes de completar la descarga.",
+    );
+  }
+  if (res.write(chunk)) {
+    return;
+  }
+  await new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      res.off("drain", onDrain);
+      res.off("close", onClose);
+      res.off("error", onError);
+    };
+    const onDrain = () => {
+      cleanup();
+      resolve();
+    };
+    const onClose = () => {
+      cleanup();
+      reject(new Error("El cliente cerró la conexión."));
+    };
+    const onError = (err: Error) => {
+      cleanup();
+      reject(err);
+    };
+    res.once("drain", onDrain);
+    res.once("close", onClose);
+    res.once("error", onError);
+  });
 }
 
 function sanitizeSlug(slug: string): string {
@@ -136,12 +177,11 @@ export class DownloadsController {
   constructor(private readonly db: DatabaseService) {}
 
   @Get("chapters/:chapterId")
-  @Header("Cache-Control", "no-store")
-  @Header("X-Content-Type-Options", "nosniff")
   async downloadChapter(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Param("chapterId") chapterId: string,
-  ): Promise<StreamableFile> {
+    @Res() res: ServerResponse,
+  ): Promise<void> {
     const session = await auth.api.getSession({
       headers: toRequestHeaders(headers),
     });
@@ -204,40 +244,91 @@ export class DownloadsController {
       );
     }
 
-    const entries: { name: string; data: Buffer }[] = [];
-    for (const [index, page] of chapter.currentRevision.pages.entries()) {
-      const streamable = await openPage(page.objectKey);
-      let data: Buffer;
-      try {
-        data = await consumeStream(streamable.getStream());
-      } catch (error) {
+    const filename = `${sanitizeSlug(chapter.work.slug)}-cap-${sanitizeNumber(chapter.number.toString())}.zip`;
+    const { dosTime, dosDate } = dosTimestamp(new Date());
+    const entries: ZipEntryMeta[] = [];
+    let offset = 0;
+    let started = false;
+
+    try {
+      for (const [index, page] of chapter.currentRevision.pages.entries()) {
+        const streamable = await openPage(page.objectKey);
+        const data = await consumeStream(streamable.getStream());
+
+        if (!started) {
+          started = true;
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/zip");
+          res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${filename}"`,
+          );
+          res.setHeader("Cache-Control", "no-store");
+          res.setHeader("X-Content-Type-Options", "nosniff");
+        }
+
+        const name = `${String(index + 1).padStart(3, "0")}.webp`;
+        const nameBytes = Buffer.from(name, "utf8");
+        const size = data.length;
+        const crc = crc32(data) >>> 0;
+        const localHeader = buildLocalHeader(
+          nameBytes,
+          crc,
+          size,
+          dosTime,
+          dosDate,
+        );
+
+        await writeChunk(res, localHeader);
+        await writeChunk(res, data);
+
+        entries.push({ name, crc, size, offset });
+        offset += localHeader.length + size;
+      }
+
+      let centralDirSize = 0;
+      for (const entry of entries) {
+        const centralHeader = buildCentralHeader(entry, dosTime, dosDate);
+        centralDirSize += centralHeader.length;
+        await writeChunk(res, centralHeader);
+      }
+
+      const endOfCentralDir = buildEndOfCentralDir(
+        entries.length,
+        centralDirSize,
+        offset,
+      );
+      await writeChunk(res, endOfCentralDir);
+
+      await this.db.auditEvent.create({
+        data: {
+          actorId: session.user.id,
+          action: "CHAPTER_DOWNLOADED",
+          subjectType: "CHAPTER",
+          subjectId: chapterId,
+          metadata: {
+            workId: chapter.work.id,
+            pageCount: entries.length,
+          },
+        },
+      });
+
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } catch (error) {
+      if (!started) {
         if (error instanceof HttpException) throw error;
         throw new ServiceUnavailableException("No se pudo leer la página.");
       }
-      const entryName = `${String(index + 1).padStart(3, "0")}.webp`;
-      entries.push({ name: entryName, data });
+      if (!res.destroyed) {
+        if (res.headersSent) {
+          res.destroy();
+        } else if (!res.writableEnded) {
+          res.statusCode = 503;
+          res.end();
+        }
+      }
     }
-
-    const zipBuffer = buildStoreZip(entries);
-
-    await this.db.auditEvent.create({
-      data: {
-        actorId: session.user.id,
-        action: "CHAPTER_DOWNLOADED",
-        subjectType: "CHAPTER",
-        subjectId: chapterId,
-        metadata: {
-          workId: chapter.work.id,
-          pageCount: entries.length,
-        },
-      },
-    });
-
-    const filename = `${sanitizeSlug(chapter.work.slug)}-cap-${sanitizeNumber(chapter.number.toString())}.zip`;
-    return new StreamableFile(zipBuffer, {
-      type: "application/zip",
-      disposition: `attachment; filename="${filename}"`,
-      length: zipBuffer.length,
-    });
   }
 }
