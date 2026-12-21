@@ -733,6 +733,7 @@ export function useStudio({
 
   return {
     works,
+    refresh,
     setWorkId,
     chapterId,
     setChapterId,

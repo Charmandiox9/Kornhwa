@@ -16,6 +16,7 @@ import {
   Upload,
 } from "lucide-react";
 import { stateLabel, formatPagesCount } from "./presentation";
+import { RevisionHistory } from "./RevisionHistory";
 import { type PublisherModel } from "./useStudio";
 
 export function PageEditor({ model }: { model: PublisherModel }) {
@@ -544,6 +545,14 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           </a>
         )}
       </div>
+      <RevisionHistory
+        chapterId={chapter.id}
+        refreshKey={`${chapter.revisionId}:${chapter.version}:${chapter.revisionStatus}`}
+        canRestore={!editable && work.status !== "WITHDRAWN"}
+        onRestored={async () => {
+          await model.refresh();
+        }}
+      />
     </>
   );
 }

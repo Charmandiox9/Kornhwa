@@ -1,0 +1,166 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { History, RotateCcw } from "lucide-react";
+import { request } from "./api";
+import { formatPagesCount, stateLabel } from "./presentation";
+
+type RevisionRow = {
+  id: string;
+  revision: number;
+  status: string;
+  version: number;
+  pageCount: number;
+  isCurrent: boolean;
+  createdAt: string;
+  createdBy: { id: string; name: string } | null;
+};
+
+export function RevisionHistory({
+  chapterId,
+  refreshKey,
+  canRestore,
+  onRestored,
+}: {
+  chapterId: string;
+  refreshKey: string;
+  canRestore: boolean;
+  onRestored: () => Promise<void> | void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<RevisionRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await request<RevisionRow[]>(
+        `/chapters/${encodeURIComponent(chapterId)}/revisions`,
+      );
+      setRows(data);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo cargar el historial de versiones.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [chapterId]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load();
+  }, [open, refreshKey, load]);
+
+  async function restore(revisionId: string, revisionNum: number) {
+    setRestoringId(revisionId);
+    setError("");
+    setNotice("");
+    try {
+      await request(
+        `/chapters/${encodeURIComponent(chapterId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
+        { method: "POST" },
+      );
+      setNotice(
+        `Versión v${revisionNum} restaurada como borrador listo para revisar.`,
+      );
+      await load();
+      await onRestored();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No se pudo restaurar la versión seleccionada.",
+      );
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
+  return (
+    <section
+      className="mt-4 rounded-[14px] border border-white/10 bg-[#171620] p-3.5"
+      aria-label="Historial de versiones"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          className="pub-secondary min-h-10"
+          aria-expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          <History size={16} />
+          {open ? "Ocultar historial de versiones" : "Historial de versiones"}
+        </button>
+      </div>
+      {open && (
+        <div className="mt-3 grid gap-2.5">
+          {notice && (
+            <p
+              className="m-0 rounded-[10px] border border-[#3d6c58] bg-[#1d3128] px-3 py-2 text-[13px] text-[#d7ffea]"
+              role="status"
+            >
+              {notice}
+            </p>
+          )}
+          {error && (
+            <p
+              className="m-0 rounded-[10px] border border-[#7b3e50] bg-[#3a1f29] px-3 py-2 text-[13px] text-[#ffdce4]"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+          {loading ? (
+            <p className="m-0 text-[13px] text-[#b4aec4]">
+              Cargando versiones…
+            </p>
+          ) : rows.length === 0 ? (
+            <p className="m-0 text-[13px] text-[#b4aec4]">
+              No hay revisiones registradas.
+            </p>
+          ) : (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {rows.map((rev) => (
+                <li
+                  key={rev.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-white/10 bg-[#12111a] px-3 py-2.5 text-[13px]"
+                >
+                  <div className="min-w-0 grid gap-0.5">
+                    <strong className="text-[#f4f1fc]">
+                      v{rev.revision} · {stateLabel[rev.status] ?? rev.status}
+                      {rev.isCurrent ? " (Publicada)" : ""}
+                    </strong>
+                    <span className="text-[12px] text-[#a7a1b8]">
+                      {formatPagesCount(rev.pageCount)} ·{" "}
+                      {new Date(rev.createdAt).toLocaleString("es")}
+                      {rev.createdBy ? ` · ${rev.createdBy.name}` : ""}
+                    </span>
+                  </div>
+                  {canRestore && !rev.isCurrent && rev.pageCount > 0 && (
+                    <button
+                      type="button"
+                      className="pub-secondary min-h-9"
+                      disabled={restoringId !== null}
+                      onClick={() => void restore(rev.id, rev.revision)}
+                    >
+                      <RotateCcw size={14} />
+                      {restoringId === rev.id
+                        ? "Restaurando…"
+                        : "Restaurar como borrador"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
