@@ -27,7 +27,7 @@ for (const width of [360, 768, 1440]) {
         params.get("q") === "eter";
       return r.fulfill({ json: mode === "full" && match ? [work] : [] });
     });
-    await page.goto("/#biblioteca");
+    await page.goto("/biblioteca");
     await expect(page.getByText("Todavía no hay publicaciones.")).toBeVisible();
     await expect(page.locator(".grid article")).toHaveCount(0);
     await page.getByLabel("Filtrar por estado").selectOption("CANCELLED");
@@ -47,7 +47,7 @@ for (const width of [360, 768, 1440]) {
     await expect(page.locator(".grid .title")).toHaveText(work.title);
     await expect(page.locator(".grid .chapter")).toHaveAttribute(
       "href",
-      "#publicado/first",
+      "/leer/first",
     );
     await expect(page.locator(".grid article")).toHaveCount(1);
     expect(

@@ -377,7 +377,7 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.locator('a[href="#serie/' + workId + '"]').first().click();
+  await page.locator('a[href="/obra/' + workId + '"]').first().click();
   await page.getByRole("heading", { name: title }).waitFor();
   await page.getByRole("link", { name: "Continuar Cap. 2" }).waitFor();
   await page.getByText(/Leído/i).first().waitFor();
@@ -388,7 +388,7 @@ try {
     "Desbordamiento ficha",
   );
 
-  await page.goto("/#publicado/" + cap1Id);
+  await page.goto("/leer/" + cap1Id);
   await page.locator(".lib-reader-pages img").first().waitFor();
   await page.locator(".lib-reader-pages img").first().evaluate((img) => img.decode());
   assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
@@ -406,8 +406,8 @@ try {
   await page.getByRole("button", { name: "Continuo" }).click();
   assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
 
-  await page.locator('a[href="#publicado/' + cap2Id + '"]').first().click();
-  await page.waitForFunction((id) => location.hash.includes(id), cap2Id);
+  await page.locator('a[href="/leer/' + cap2Id + '"]').first().click();
+  await page.waitForFunction((id) => location.pathname.includes(id), cap2Id);
   await page.locator(".lib-reader-title").filter({ hasText: /Cap\.\s*2\b/ }).waitFor();
   await page.locator(".lib-reader-pages img").first().waitFor();
   assert.equal(await page.locator(".lib-reader-pages img").count(), 2);
