@@ -28,7 +28,7 @@ import {
   WorkDetail,
   usePublications,
 } from "./publications";
-import Account, { type AccountUser } from "./account";
+import { type AccountUser } from "./account";
 import Admin from "./admin";
 const links = [
   ["inicio", "Inicio", House],
@@ -65,7 +65,16 @@ export default function Home() {
     [menu, setMenu] = useState(false);
   useEffect(() => {
     function route() {
-      setPath(location.hash.slice(1) || "inicio");
+      const next = location.hash.slice(1) || "inicio";
+      if (
+        ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(
+          next.split("/")[0],
+        )
+      ) {
+        location.replace("/" + next.split("/")[0] + location.search);
+        return;
+      }
+      setPath(next);
       setQuery("");
       setFilter("");
       setGenreFilter("");
@@ -171,17 +180,17 @@ export default function Home() {
               {user ? (
                 <>
                   <small>{user.name}</small>
-                  <a href="#perfil" onClick={() => setMenu(false)}>
+                  <a href="/perfil" onClick={() => setMenu(false)}>
                     <UserRound />
                     Mi perfil
                   </a>
                 </>
               ) : (
                 <>
-                  <a href="#ingresar" onClick={() => setMenu(false)}>
+                  <a href="/ingresar" onClick={() => setMenu(false)}>
                     Iniciar sesión
                   </a>
-                  <a href="#registro" onClick={() => setMenu(false)}>
+                  <a href="/registro" onClick={() => setMenu(false)}>
                     Crear cuenta
                   </a>
                 </>
@@ -207,21 +216,7 @@ export default function Home() {
         </div>
       </header>
       <main className="wrap">
-        {!query &&
-        ["ingresar", "registro", "recuperar", "restablecer", "perfil"].includes(
-          section,
-        ) ? (
-          !ready && section === "perfil" ? (
-            <p>Cargando cuenta…</p>
-          ) : (
-            <Account
-              key={section}
-              section={section}
-              user={user}
-              refresh={refresh}
-            />
-          )
-        ) : !query && section === "admin" ? (
+        {!query && section === "admin" ? (
           !ready ? (
             <p>Comprobando acceso…</p>
           ) : (

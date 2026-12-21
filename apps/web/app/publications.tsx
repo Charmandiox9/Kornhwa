@@ -638,7 +638,7 @@ export function WorkDetail({
                     </select>
                   </div>
                 ) : (
-                  <a className="secondary" href="#ingresar">
+                  <a className="secondary" href="/ingresar">
                     Inicia sesión para seguir
                   </a>
                 )}
@@ -1546,7 +1546,7 @@ export function MyLibrary({
           Inicia sesión para guardar tus series, organizar tu lista y sincronizar
           tu progreso de lectura.
         </p>
-        <a className="primary" href="#ingresar">
+        <a className="primary" href="/ingresar">
           Iniciar sesión
         </a>
       </div>

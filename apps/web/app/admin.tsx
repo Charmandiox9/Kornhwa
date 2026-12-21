@@ -486,7 +486,7 @@ export default function Admin({ user }: Props) {
           </p>
           <a
             className="admin-btn-primary"
-            href={user ? "#perfil" : "#ingresar"}
+            href={user ? "/perfil" : "/ingresar"}
           >
             {user ? "Volver a mi perfil" : "Iniciar sesión"}
           </a>
@@ -506,7 +506,7 @@ export default function Admin({ user }: Props) {
             auditoría.
           </p>
         </div>
-        <a className="admin-btn-secondary" href="#perfil">
+        <a className="admin-btn-secondary" href="/perfil">
           Volver al perfil
         </a>
       </header>

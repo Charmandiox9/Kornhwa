@@ -71,7 +71,7 @@ export default function Account({ section, user, refresh }: Props) {
       const value = new URLSearchParams(window.location.search).get("token");
       if (value) {
         setToken(value);
-        history.replaceState(null, "", "/#restablecer");
+        history.replaceState(null, "", "/restablecer");
       }
     }
   }, []);
@@ -99,7 +99,7 @@ export default function Account({ section, user, refresh }: Props) {
           name: name.trim(),
           email: email.trim(),
           password,
-          callbackURL: `${location.origin}/#ingresar`,
+          callbackURL: `${location.origin}/ingresar`,
         });
         setMessage(
           "Te enviamos un enlace de verificación. Confirma tu correo para activar la cuenta y luego inicia sesión.",
@@ -120,7 +120,7 @@ export default function Account({ section, user, refresh }: Props) {
       } else {
         await auth("sign-in/email", { email: email.trim(), password });
         await refresh();
-        location.hash = "#perfil";
+        location.assign("/perfil");
       }
     } catch (caught) {
       setError(
@@ -138,7 +138,7 @@ export default function Account({ section, user, refresh }: Props) {
     try {
       await auth("sign-out", {});
       await refresh();
-      location.hash = "#ingresar";
+      location.assign("/ingresar");
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -269,7 +269,7 @@ export default function Account({ section, user, refresh }: Props) {
           </div>
           {isAdmin && (
             <div className="account-links">
-              <a href="#admin">Administración</a>
+              <a href="/#admin">Administración</a>
             </div>
           )}
         </div>
@@ -281,7 +281,7 @@ export default function Account({ section, user, refresh }: Props) {
       <section className="account">
         <div className="account-card">
           <h1 id="account-title">Inicia sesión para ver tu perfil</h1>
-          <a className="account-primary account-link" href="#ingresar">
+          <a className="account-primary account-link" href="/ingresar">
             Ir a iniciar sesión
           </a>
         </div>
@@ -372,8 +372,8 @@ export default function Account({ section, user, refresh }: Props) {
         </form>
         {page === "ingresar" && (
           <div className="account-links">
-            <a href="#recuperar">¿Olvidaste tu contraseña?</a>
-            <a href="#registro">Crear una cuenta</a>
+            <a href="/recuperar">¿Olvidaste tu contraseña?</a>
+            <a href="/registro">Crear una cuenta</a>
             <button
               className="account-text-button"
               type="button"
@@ -387,12 +387,12 @@ export default function Account({ section, user, refresh }: Props) {
         {page === "registro" && (
           <div className="account-links">
             <span>¿Ya tienes cuenta?</span>
-            <a href="#ingresar">Iniciar sesión</a>
+            <a href="/ingresar">Iniciar sesión</a>
           </div>
         )}
         {(page === "recuperar" || page === "restablecer") && (
           <div className="account-links">
-            <a href="#ingresar">Volver a iniciar sesión</a>
+            <a href="/ingresar">Volver a iniciar sesión</a>
           </div>
         )}
       </div>

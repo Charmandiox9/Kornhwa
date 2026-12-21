@@ -31,7 +31,7 @@ for (const width of [1440, 768, 360])
       .filter({ visible: true })
       .first()
       .click();
-    await expect(page.locator('a[href="#ingresar"]').first()).toBeVisible();
+    await expect(page.locator('a[href="/ingresar"]').first()).toBeVisible();
     await fits();
     await page.getByRole("link", { name: "Estudio" }).click();
     await page.getByRole("button", { name: "Avanzar página 1" }).focus();
