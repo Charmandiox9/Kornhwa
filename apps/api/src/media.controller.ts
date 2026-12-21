@@ -3,13 +3,17 @@ import {
   Get,
   Param,
   Header,
+  Req,
+  Res,
   ForbiddenException,
   StreamableFile,
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
+import { auth } from "./auth";
 import { DatabaseService } from "./database.service";
 import { openCover } from "./studio-storage";
 
@@ -58,10 +62,38 @@ export class MediaController {
     return { allowed: true };
   }
 
+  private async canPreviewWork(req: IncomingMessage, workId: string) {
+    const requestHeaders = new globalThis.Headers();
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value !== undefined) {
+        requestHeaders.set(
+          key,
+          Array.isArray(value) ? value.join(", ") : value,
+        );
+      }
+    }
+    const session = await auth.api.getSession({ headers: requestHeaders });
+    if (!session) return false;
+    const roles = await this.db.userRole.findMany({
+      where: { userId: session.user.id },
+      select: { role: true },
+    });
+    if (roles.some((r) => r.role === "ADMIN")) return true;
+    if (!roles.some((r) => r.role === "PUBLISHER")) return false;
+    const assignment = await this.db.workAssignment.findUnique({
+      where: { workId_userId: { workId, userId: session.user.id } },
+      select: { workId: true },
+    });
+    return Boolean(assignment);
+  }
+
   @Get("covers/:workId")
   @Header("X-Content-Type-Options", "nosniff")
-  @Header("Cache-Control", "public, max-age=3600")
-  async cover(@Param("workId") workId: string) {
+  async cover(
+    @Param("workId") workId: string,
+    @Req() req: IncomingMessage,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
     if (!/^[a-zA-Z0-9_-]{1,100}$/.test(workId)) {
       throw new NotFoundException();
     }
@@ -69,12 +101,17 @@ export class MediaController {
       where: { id: workId },
       select: { status: true, coverObjectKey: true },
     });
-    if (
-      !work ||
-      !work.coverObjectKey ||
-      ["DRAFT", "WITHDRAWN"].includes(work.status)
-    ) {
+    if (!work || !work.coverObjectKey) {
       throw new NotFoundException();
+    }
+    const isPrivateWork = ["DRAFT", "WITHDRAWN"].includes(work.status);
+    if (isPrivateWork) {
+      if (!(await this.canPreviewWork(req, workId))) {
+        throw new NotFoundException();
+      }
+      res.setHeader("Cache-Control", "private, no-store");
+    } else {
+      res.setHeader("Cache-Control", "public, max-age=3600");
     }
     return openCover(work.coverObjectKey);
   }
