@@ -131,7 +131,7 @@ services:
                 return;
               }
               if (i === 30) throw err;
-              console.warn(`Intento ${i}/30 S3 falló (${err?.code || err?.name || code || "error"}): ${err?.message || err}`);
+              console.warn("Intento", i + "/30 S3 falló:", err?.code || err?.name || code || "error", err?.message || err);
               await sleep(2000);
             }
           }
