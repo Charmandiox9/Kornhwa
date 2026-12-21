@@ -1,7 +1,7 @@
 import { type AccountUser } from "@/features/account/Account";
 
 export type Role = "READER" | "PUBLISHER" | "ADMIN";
-export type AdminTab = "users" | "assignments" | "audit";
+export type AdminTab = "users" | "assignments" | "audit" | "overview";
 
 export type AdminUser = {
   id: string;

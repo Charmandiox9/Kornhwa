@@ -326,10 +326,21 @@ async function processJob(id: string): Promise<void> {
       bytes: bigint;
       mimeType: string;
       warning?: string;
+      originalName?: string;
     }> = [];
     const usedStableIds = new Set<string>();
     const seenContent = new Set<string>();
-    for (const p of result.pages) {
+    const totalPages = result.pages.length;
+    await db.job
+      .updateMany({
+        where: { id, status: "RUNNING", attempts: claimedAttempt },
+        data: {
+          payload: { ...payload, progress: { done: 0, total: totalPages } },
+        },
+      })
+      .catch(() => undefined);
+    for (let idx = 0; idx < result.pages.length; idx += 1) {
+      const p = result.pages[idx]!;
       const image = await readFile(p.image);
       const thumb = await readFile(p.thumbnail);
       const key = payload.replacePageId
@@ -369,9 +380,14 @@ async function processJob(id: string): Promise<void> {
       const stableId =
         candidate && !usedStableIds.has(candidate) ? candidate : undefined;
       if (stableId) usedStableIds.add(stableId);
+      const originalName =
+        payload.kind === "images"
+          ? orderedFiles[payload.replacePageId ? 0 : idx]?.name
+          : `Página ${p.index}`;
       created.push({
         ...(stableId ? { stableId } : {}),
         ...(warnings.length ? { warning: warnings.join(" ") } : {}),
+        ...(originalName ? { originalName: originalName.slice(0, 200) } : {}),
         revisionId: revision.id,
         position: replacementTarget?.position ?? p.index,
         objectKey: key,
@@ -380,6 +396,17 @@ async function processJob(id: string): Promise<void> {
         bytes: BigInt(image.byteLength),
         mimeType: "image/webp",
       });
+      await db.job
+        .updateMany({
+          where: { id, status: "RUNNING", attempts: claimedAttempt },
+          data: {
+            payload: {
+              ...payload,
+              progress: { done: idx + 1, total: totalPages },
+            },
+          },
+        })
+        .catch(() => undefined);
     }
     await db.$transaction(async (tx) => {
       const allowed = await tx.userRole.findMany({

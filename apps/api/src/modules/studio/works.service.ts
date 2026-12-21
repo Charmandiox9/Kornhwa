@@ -26,6 +26,8 @@ import {
   workInclude,
   StudioWorkRow,
   StudioWorkDto,
+  StudioJobDto,
+  extractJobProgress,
   formatWork,
 } from "./studio.mapper";
 
@@ -44,21 +46,27 @@ export class WorksService {
       w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
     );
     if (!revisionIds.length) {
-      return new Map<
-        string,
-        { id: string; status: string; errorCode: string | null }
-      >();
+      return new Map<string, StudioJobDto>();
     }
     const jobs = await db.job.findMany({
       where: { type: "IMPORT_PROCESSING", revisionId: { in: revisionIds } },
       orderBy: { createdAt: "desc" },
       distinct: ["revisionId"],
-      select: { id: true, revisionId: true, status: true, errorCode: true },
+      select: {
+        id: true,
+        revisionId: true,
+        status: true,
+        errorCode: true,
+        payload: true,
+      },
     });
     return new Map(
       jobs
         .filter((j): j is typeof j & { revisionId: string } => !!j.revisionId)
-        .map(({ revisionId, ...job }) => [revisionId, job]),
+        .map(({ revisionId, payload, ...job }) => [
+          revisionId,
+          { ...job, progress: extractJobProgress(payload) },
+        ]),
     );
   }
 

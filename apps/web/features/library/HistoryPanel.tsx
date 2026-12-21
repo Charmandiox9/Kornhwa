@@ -24,6 +24,15 @@ type HistoryResponse = {
 
 export function HistoryPanel() {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.location.hash === "#historial"
+    ) {
+      setOpen(true);
+    }
+  }, []);
   const [q, setQ] = useState("");
   const [items, setItems] = useState<HistoryItem[]>([]);
   const [hasMore, setHasMore] = useState(false);

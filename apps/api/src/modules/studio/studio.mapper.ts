@@ -38,11 +38,37 @@ export type StudioWorkRow = Prisma.WorkGetPayload<{
   include: typeof workInclude;
 }>;
 
+export type StudioJobDto = {
+  id: string;
+  status: string;
+  errorCode: string | null;
+  progress?: { done: number; total: number } | null;
+};
+
+export function extractJobProgress(
+  payload: unknown,
+): { done: number; total: number } | null {
+  if (!payload || typeof payload !== "object") return null;
+  const p = (payload as { progress?: unknown }).progress;
+  if (!p || typeof p !== "object") return null;
+  const { done, total } = p as { done?: unknown; total?: unknown };
+  if (
+    typeof done === "number" &&
+    typeof total === "number" &&
+    Number.isFinite(done) &&
+    Number.isFinite(total) &&
+    total > 0
+  ) {
+    return { done, total };
+  }
+  return null;
+}
+
 export function chapterDto(
   c: Prisma.ChapterGetPayload<{
     include: { revisions: { include: { pages: true } } };
   }>,
-  job: { id: string; status: string; errorCode: string | null } | null = null,
+  job: StudioJobDto | null = null,
 ) {
   const r = c.revisions?.[0];
   return {
@@ -55,9 +81,15 @@ export function chapterDto(
     revisionStatus: r ? String(r.status) : null,
     version: r?.version ?? 0,
     pages: (r?.pages ?? []).map(
-      (p: { id: string; position: number; warning: string | null }) => ({
+      (p: {
+        id: string;
+        position: number;
+        warning: string | null;
+        originalName?: string | null;
+      }) => ({
         id: p.id,
         position: p.position,
+        ...(p.originalName ? { originalName: p.originalName } : {}),
         ...(p.warning ? { warning: p.warning } : {}),
       }),
     ),
@@ -67,7 +99,7 @@ export function chapterDto(
 
 export function formatWork(
   w: StudioWorkRow,
-  latest: Map<string, { id: string; status: string; errorCode: string | null }>,
+  latest: Map<string, StudioJobDto>,
 ): StudioWorkDto {
   return {
     id: w.id,

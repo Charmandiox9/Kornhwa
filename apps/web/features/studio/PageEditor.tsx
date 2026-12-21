@@ -261,12 +261,28 @@ export function PageEditor({ model }: { model: PublisherModel }) {
               )}
             </>
           ) : (
-            <>
-              <LoaderCircle size={17} className="pub-spin" />
-              {chapter.job.status === "QUEUED"
-                ? "En cola de procesamiento"
-                : "Procesando páginas"}
-            </>
+            <div className="grid w-full gap-2">
+              <div className="flex items-center gap-2">
+                <LoaderCircle size={17} className="pub-spin" />
+                <span>
+                  {chapter.job.status === "QUEUED"
+                    ? "En cola de procesamiento"
+                    : chapter.job.progress
+                      ? `Procesando ${chapter.job.progress.done} / ${chapter.job.progress.total} páginas (${Math.round((chapter.job.progress.done / chapter.job.progress.total) * 100)}%)`
+                      : "Procesando páginas"}
+                </span>
+              </div>
+              {chapter.job.progress && chapter.job.progress.total > 0 && (
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-accent transition-all duration-300"
+                    style={{
+                      width: `${Math.min(100, Math.round((chapter.job.progress.done / chapter.job.progress.total) * 100))}%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -460,6 +476,14 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 loading="lazy"
               />
               <span className="pub-page-number">{i + 1}</span>
+              {p.originalName && (
+                <span
+                  className="mb-1 block w-full truncate text-center text-[11px] text-[#b4aec4]"
+                  title={p.originalName}
+                >
+                  {p.originalName}
+                </span>
+              )}
               {editable && pages.length > 1 && (
                 <button
                   type="button"

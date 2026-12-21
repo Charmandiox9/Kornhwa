@@ -21,7 +21,7 @@ import {
   discardFiles,
 } from "../../infrastructure/storage/object-storage";
 import { StudioAccessService } from "./studio-access.service";
-import { chapterDto } from "./studio.mapper";
+import { chapterDto, extractJobProgress } from "./studio.mapper";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 @Injectable()
@@ -65,9 +65,19 @@ export class ChaptersService {
             type: "IMPORT_PROCESSING",
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, status: true, errorCode: true },
+          select: { id: true, status: true, errorCode: true, payload: true },
         });
-        return chapterDto(c, job);
+        return chapterDto(
+          c,
+          job
+            ? {
+                id: job.id,
+                status: job.status,
+                errorCode: job.errorCode,
+                progress: extractJobProgress(job.payload),
+              }
+            : null,
+        );
       },
       { isolationLevel: "RepeatableRead" },
     );

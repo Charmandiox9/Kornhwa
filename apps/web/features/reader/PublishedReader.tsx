@@ -670,6 +670,26 @@ export function PublishedReader({
           </strong>
         </div>
         <div className="lib-reader-tools-right">
+          {result.prevChapterId && (
+            <a
+              href={"#publicado/" + result.prevChapterId}
+              className="flex min-h-10 min-w-10 items-center justify-center rounded-[9px] border border-white/15 bg-[#292733de] px-2.5 text-[13px] font-[650] hover:border-accent hover:text-accent"
+              aria-label="Capítulo anterior"
+              title="Capítulo anterior"
+            >
+              <ChevronLeft size={16} />
+            </a>
+          )}
+          {result.nextChapterId && (
+            <a
+              href={"#publicado/" + result.nextChapterId}
+              className="flex min-h-10 min-w-10 items-center justify-center rounded-[9px] border border-white/15 bg-[#292733de] px-2.5 text-[13px] font-[650] hover:border-accent hover:text-accent"
+              aria-label="Capítulo siguiente"
+              title="Capítulo siguiente"
+            >
+              <ChevronRight size={16} />
+            </a>
+          )}
           {user && (
             <button
               type="button"
@@ -766,6 +786,10 @@ export function PublishedReader({
                 <option value="ltr">Occidental (izq. → der.)</option>
                 <option value="rtl">Japonesa (der. → izq.)</option>
               </select>
+              <span className="text-[11px] leading-[1.35] text-[#9e99b0]">
+                Solo aplica en modo «Por páginas» y doble página. Invierte el
+                orden visual y las flechas ← / →.
+              </span>
             </label>
             <label className="grid gap-1.5 text-[13px]">
               <span className="text-[#b8b3c7]">Separación (continuo)</span>

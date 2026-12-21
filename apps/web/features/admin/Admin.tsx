@@ -106,7 +106,7 @@ export default function Admin(props: Parameters<typeof useAdmin>[0]) {
 
       {activeTab === "audit" && <AuditPanel model={model} />}
 
-      <OverviewPanel />
+      {activeTab === "overview" && <OverviewPanel />}
     </section>
   );
 }

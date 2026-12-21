@@ -1,8 +1,14 @@
-export type Page = { id: string; position: number; warning?: string };
+export type Page = {
+  id: string;
+  position: number;
+  originalName?: string;
+  warning?: string;
+};
 export type Job = {
   id: string;
   status: string;
   errorCode: string | null;
+  progress?: { done: number; total: number } | null;
 } | null;
 export type Chapter = {
   id: string;

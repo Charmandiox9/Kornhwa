@@ -235,8 +235,9 @@ model ChapterRevision {
 }
 
 model Page {
-  warning    String?
-  id         String @id @default(cuid())
+  warning      String?
+  originalName String?
+  id           String          @id @default(cuid())
   stableId   String @default(cuid())
   revisionId String
   position   Int
