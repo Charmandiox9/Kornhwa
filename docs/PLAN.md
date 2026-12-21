@@ -1,6 +1,22 @@
 # Kornhwa · Plan de trabajo y auditoría
 
-Fases 1 a 6 verificadas localmente. Ver [auditoría de fase 6](AUDITORIA-FASE6.md) para el checklist de despliegue en Coolify y los riesgos previos a producción. Ver [sistema](SISTEMA.md) y [reglas](../AGENTS.md).
+## Próximo ciclo
+
+El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. El primer entregable es recuperar las pruebas del Estudio y garantizar que el catálogo muestre exclusivamente publicaciones reales con el esquema actualizado.
+
+| Fase | Resultado | Dependencias |
+| --- | --- | --- |
+| 7 | Catálogo fiable, migraciones y pruebas de regresión | Base actual |
+| 8 | Consultas paginadas, trabajos recuperables y descargas acotadas | 7 |
+| 9 | Rutas reales, tarjetas, ficha e inicio editorial | 8A para datos, diseño desde 7 |
+| 10 | Lector y reanudación entre dispositivos | 9A y contrato de capítulos de 8A |
+| 11 | Estudio por lotes, programación y versiones | 8B y 9A, vista previa con 10A |
+| 12 | Historial, listas, recomendaciones, tendencias y administración | 8 y 9, integración con 10 y 11 |
+| 13 | Validación de capacidad, recuperación y preparación para Coolify | 7 a 12 integradas |
+
+## Registro histórico
+
+Las verificaciones de las fases 1 a 6 corresponden a sus respectivas versiones. Ver [auditoría de fase 6](AUDITORIA-FASE6.md), [sistema](SISTEMA.md) y [reglas](../AGENTS.md).
 
 ## Auditoría de fase 6
 
