@@ -15,6 +15,7 @@ import {
 import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
 import { useResource } from "@/hooks/useResource";
+import { HistoryPanel } from "./HistoryPanel";
 
 export function MyLibrary({
   user,
@@ -410,6 +411,7 @@ export function MyLibrary({
           })}
         </div>
       )}
+      <HistoryPanel />
     </section>
   );
 }
