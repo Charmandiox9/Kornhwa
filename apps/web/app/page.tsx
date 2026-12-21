@@ -1,13 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   BookOpen,
   Bookmark,
-  Check,
-  ChevronLeft,
-  ChevronRight,
   Clock3,
   Compass,
   Flame,
@@ -18,11 +14,11 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { works, featured, statuses, cover } from "./catalog";
-import Studio from "./studio";
 import Publisher from "./publisher";
 import {
   MyLibrary,
+  workCover,
+  WORK_TYPE_LABELS,
   PublishedCards,
   PublishedReader,
   WorkDetail,
@@ -36,7 +32,6 @@ const links = [
   ["ultimos", "Últimos", Clock3],
   ["mis-manhwas", "Mis manhwas", LibraryBig],
 ] as const;
-type Saved = Record<number, string>;
 export default function Home() {
   const [user, setUser] = useState<AccountUser | null>(null);
   const [ready, setReady] = useState(false);
@@ -56,9 +51,7 @@ export default function Home() {
   const publisher = user?.roles.some((r) => r === "PUBLISHER" || r === "ADMIN");
   const isAdmin = user?.roles.includes("ADMIN");
   const [path, setPath] = useState("inicio"),
-    [slide, setSlide] = useState(0),
     [query, setQuery] = useState(""),
-    [saved, setSaved] = useState<Saved>({}),
     [filter, setFilter] = useState(""),
     [genreFilter, setGenreFilter] = useState(""),
     [statusFilter, setStatusFilter] = useState(""),
@@ -86,24 +79,10 @@ export default function Home() {
     window.addEventListener("hashchange", route);
     return () => window.removeEventListener("hashchange", route);
   }, []);
-  const listKey = user ? "kornhwa.demo." + user.id : "kornhwa.demo";
-  useEffect(() => {
-    setSaved(JSON.parse(localStorage.getItem(listKey) || "{}"));
-  }, [listKey]);
   const [section, arg, subarg] = path.split("/"),
     home = section === "inicio",
-    detail = section === "obra",
-    collection = section === "mis-manhwas";
-  const id = arg && works[Number(arg)] ? Number(arg) : featured[slide],
-    [title, type, genre, desc, num] = works[id];
-  function save(i: number, status: string) {
-    const next = { ...saved, [i]: status };
-    setSaved(next);
-    localStorage.setItem(listKey, JSON.stringify(next));
-  }
-  function toggle(i: number) {
-    save(i, saved[i] ? "" : "Pendiente");
-  }
+    collection = section === "mis-manhwas",
+    library = section === "biblioteca";
   const nav = links.map(([key, label, Icon]) => (
     <a
       key={key}
@@ -118,23 +97,20 @@ export default function Home() {
       {label}
     </a>
   ));
-  const cards = works
-    .map(([name, kind, tag, , n, time], i) => ({ name, kind, tag, n, time, i }))
-    .filter(({ name, kind, tag, i }) =>
-      query
-        ? name.toLowerCase().includes(query.toLowerCase().trim())
-        : collection
-          ? saved[i] && (!filter || saved[i] === filter)
-          : !filter || kind === filter || tag === filter,
-    );
-  const catalog = usePublications(section, query, filter, {
-    genre: section === "biblioteca" ? genreFilter : undefined,
-    status: section === "biblioteca" ? statusFilter : undefined,
+
+  const catalog = usePublications(section, query, library ? filter : "", {
+    genre: library ? genreFilter : undefined,
+    status: library ? statusFilter : undefined,
   });
-  const published = collection && !query ? [] : catalog.rows;
+  const featured =
+    home && !query && !catalog.failed && !catalog.loading
+      ? catalog.rows[0]
+      : undefined;
+  const filtered = Boolean(
+    query.trim() || (library && (filter || genreFilter || statusFilter)),
+  );
   if (section === "publicado")
     return <PublishedReader key={arg} id={arg} user={user} />;
-  if (section === "leer") return <Reader id={id} />;
   return (
     <>
       <header>
@@ -237,114 +213,45 @@ export default function Home() {
         ) : !query && section === "serie" ? (
           <WorkDetail key={arg} id={arg} user={user} />
         ) : !query && collection ? (
-          <MyLibrary
-            user={user}
-            filter={filter}
-            onFilterChange={setFilter}
-          />
-        ) : !query && section === "demo-estudio" ? (
-          <Studio />
-        ) : !query && detail ? (
-          <>
-            <a className="back" href="#inicio">
-              <ArrowLeft /> Inicio
-            </a>
-            <section className="detail">
-              <img src={cover(id)} alt="" />
-              <div>
-                <small>
-                  {type} · {genre}
-                </small>
-                <h1>{title}</h1>
-                <p>{desc}</p>
-                <div className="actions">
-                  <a className="primary" href={"#leer/" + id}>
-                    <BookOpen />
-                    Leer muestra
-                  </a>
-                  <select
-                    aria-label="Estado en Mis manhwas"
-                    value={saved[id] || ""}
-                    onChange={(e) => save(id, e.target.value)}
-                  >
-                    <option value="">
-                      {saved[id] ? "Quitar de mi lista" : "Guardar en mi lista"}
-                    </option>
-                    {statuses.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </section>
-            <h2>Capítulos</h2>
-            <a className="row" href={"#leer/" + id}>
-              Capítulo {num} · Muestra <ChevronRight />
-            </a>
-          </>
+          <MyLibrary user={user} filter={filter} onFilterChange={setFilter} />
+        ) : !query && ["obra", "leer", "demo-estudio"].includes(section) ? (
+          <p>
+            Esta muestra ya no está disponible.{" "}
+            <a href="#biblioteca">Explorar biblioteca</a>
+          </p>
         ) : (
           <>
-            {!query && home && (
+            {featured && (
               <section
                 className="hero"
-                aria-label="Obras destacadas"
+                aria-label="Última publicación"
                 style={{
-                  backgroundImage:
-                    "url(" +
-                    (id === 5 ? "/media/demo/hero.webp" : cover(id)) +
-                    ")",
+                  backgroundImage: "url(" + workCover(featured.w) + ")",
                 }}
               >
                 <div className="copy">
                   <div className="kicker">
-                    <Flame size={17} fill="currentColor" /> DESTACADO
+                    <Flame size={17} /> ÚLTIMA PUBLICACIÓN
                   </div>
                   <h1>
-                    <a href={"#obra/" + id}>{title}</a>
+                    <a href={"#serie/" + featured.w.id}>{featured.w.title}</a>
                   </h1>
                   <div className="meta">
-                    <b>{type}</b>
-                    <span>{genre}</span>
-                    <span>
-                      {id === 1 ? "Drama" : id === 2 ? "Misterio" : "Fantasía"}
-                    </span>
-                    <span>Cap. {num}</span>
+                    <b>
+                      {WORK_TYPE_LABELS[featured.w.type] ?? featured.w.type}
+                    </b>
+                    <span>Cap. {featured.c.number}</span>
                   </div>
-                  <p>{desc}</p>
+                  <p>{featured.w.synopsis}</p>
                   <div className="actions">
-                    <a className="primary" href={"#leer/" + id}>
+                    <a className="primary" href={"#publicado/" + featured.c.id}>
                       <BookOpen />
-                      Leer ahora
+                      Leer capítulo
                     </a>
-                    <button className="secondary" onClick={() => toggle(id)}>
-                      {saved[id] ? <Check /> : <Bookmark />}
-                      {saved[id] ? "Guardado" : "Mi lista"}
-                    </button>
+                    <a className="secondary" href={"#serie/" + featured.w.id}>
+                      Ver ficha
+                    </a>
                   </div>
-                </div>
-                <div className="dots">
-                  {featured.map((f, i) => (
-                    <button
-                      aria-label={"Mostrar " + works[f][0]}
-                      className={slide === i ? "selected" : ""}
-                      key={f}
-                      onClick={() => setSlide(i)}
-                    />
-                  ))}
-                </div>
-                <div className="arrows">
-                  <button
-                    aria-label="Anterior"
-                    onClick={() => setSlide((slide + 3) % 4)}
-                  >
-                    <ChevronLeft />
-                  </button>
-                  <button
-                    aria-label="Siguiente"
-                    onClick={() => setSlide((slide + 1) % 4)}
-                  >
-                    <ChevronRight />
-                  </button>
                 </div>
               </section>
             )}
@@ -378,7 +285,7 @@ export default function Home() {
                 </a>
               )}
             </div>
-            {!query && section === "biblioteca" && (
+            {library && (
               <div className="filters">
                 {["", "Manhwa", "Manhua", "Manga", "Cómic"].map((f) => (
                   <button
@@ -416,110 +323,49 @@ export default function Home() {
                 </select>
               </div>
             )}
-            {catalog.failed && !collection && (
-              <button className="secondary" onClick={catalog.reload}>
-                No se pudieron cargar las publicaciones. Reintentar
-              </button>
-            )}
-            <div className="grid">
-              <PublishedCards rows={published} />
-              {cards.map(({ i, name, n, time }) => (
-                <article key={i}>
-                  <a className="cover" href={"#obra/" + i}>
-                    <img src={cover(i)} alt={name} />
-                    <span>
-                      {collection && !query ? saved[i] : "Hace " + time}
-                    </span>
-                  </a>
-                  <a className="title" href={"#obra/" + i}>
-                    {name}
-                  </a>
-                  <a className="chapter" href={"#leer/" + i}>
-                    Capítulo {n}
-                    <ChevronRight />
-                  </a>
-                </article>
-              ))}
-            </div>
-            {!cards.length && !published.length && (
-              <p className="empty">
-                {collection && !query
-                  ? "No hay obras en esta lista."
-                  : "No encontramos obras."}{" "}
-                <a
-                  href="#biblioteca"
-                  onClick={() => {
-                    setFilter("");
-                    setQuery("");
-                  }}
-                >
-                  Explorar biblioteca
-                </a>
-              </p>
+
+            {catalog.loading ? (
+              <p role="status">Cargando publicaciones…</p>
+            ) : catalog.failed ? (
+              <div role="alert">
+                No se pudieron cargar las publicaciones.{" "}
+                <button className="secondary" onClick={catalog.reload}>
+                  Reintentar
+                </button>
+              </div>
+            ) : catalog.empty ? (
+              <div className="empty" role="status">
+                {filtered ? (
+                  <>
+                    <p>No encontramos obras con estos filtros.</p>
+                    <button
+                      className="secondary"
+                      onClick={() => {
+                        setQuery("");
+                        setFilter("");
+                        setGenreFilter("");
+                        setStatusFilter("");
+                      }}
+                    >
+                      Limpiar filtros
+                    </button>
+                  </>
+                ) : (
+                  "Todavía no hay publicaciones."
+                )}
+              </div>
+            ) : (
+              <div className="grid">
+                <PublishedCards rows={catalog.rows} />
+              </div>
             )}
           </>
         )}
       </main>
       <footer className="wrap">
-        Kornhwa · Manga, manhwa y cómic en español{" "}
-        <a href="#demo-estudio">
-          <PenLine />
-          Estudio de muestra
-        </a>
+        Kornhwa · Manga, manhwa y cómic en español
       </footer>
       <nav className="mobile">{nav}</nav>
     </>
-  );
-}
-function Reader({ id }: { id: number }) {
-  const [single, setSingle] = useState(false),
-    [page, setPage] = useState(0);
-  const pages = [cover(id), ...(id === 5 ? ["/media/demo/chapter.webp"] : [])];
-  return (
-    <div className="reader">
-      <div className="tools">
-        <a href={"#obra/" + id} aria-label="Volver a la obra">
-          <ArrowLeft />
-        </a>
-        <strong>{works[id][0]} · Muestra</strong>
-        {pages.length > 1 && (
-          <button
-            onClick={() => {
-              setSingle(!single);
-              setPage(0);
-            }}
-          >
-            {single ? "Modo continuo" : "Por páginas"}
-          </button>
-        )}
-      </div>
-      {(single ? [pages[page]] : pages).map((src) => (
-        <img
-          key={src}
-          src={src}
-          alt={
-            src === cover(id)
-              ? "Portada"
-              : "El caballero desenvaina la espada bajo el eclipse"
-          }
-        />
-      ))}
-      <div className="actions">
-        {single && (
-          <button
-            className="secondary"
-            onClick={() => {
-              setPage(1 - page);
-              window.scrollTo(0, 0);
-            }}
-          >
-            {page ? "Anterior" : "Siguiente"}
-          </button>
-        )}
-        <a className="primary" href={"#obra/" + id}>
-          Volver a la obra
-        </a>
-      </div>
-    </div>
   );
 }

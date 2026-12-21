@@ -220,6 +220,20 @@ try {
   const byOtherStatus = await call(anonCtx.request, "catalog?status=COMPLETED");
   assert.equal(byOtherStatus.some((w) => w.id === workId), false);
 
+  const alias = "Éter " + randomUUID().slice(0, 8);
+  const combined = new URLSearchParams({
+    q: alias.replace("É", "e"),
+    genre: "Acción",
+    type: "MANHWA",
+    status: "CANCELLED",
+  });
+  const matches = () => call(anonCtx.request, "catalog?" + combined);
+  await publisher.req("studio/works/" + workId, "PATCH", { aliases: [alias] });
+  assert.deepEqual(await matches(), []);
+  await publisher.req("studio/works/" + workId, "PATCH", { status: "CANCELLED" });
+  assert.deepEqual((await matches()).map((work) => work.id), [workId]);
+  await publisher.req("studio/works/" + workId, "PATCH", { status: "ONGOING" });
+
   const genres = await call(anonCtx.request, "catalog/genres");
   assert.ok(Array.isArray(genres) && genres.includes("Acción"));
 
@@ -365,7 +379,7 @@ try {
 
   await page.locator('a[href="#serie/' + workId + '"]').first().click();
   await page.getByRole("heading", { name: title }).waitFor();
-  await page.getByText(/Continuar (cap[íi]tulo|cap\.?)\s*1/i).first().waitFor();
+  await page.getByRole("link", { name: "Continuar Cap. 2" }).waitFor();
   await page.getByText(/Leído/i).first().waitFor();
   assert.ok(
     await page.evaluate(
@@ -375,29 +389,29 @@ try {
   );
 
   await page.goto("/#publicado/" + cap1Id);
-  await page.locator(".reader img").first().waitFor();
-  await page.locator(".reader img").first().evaluate((img) => img.decode());
-  assert.equal(await page.locator(".reader img").count(), 3);
+  await page.locator(".lib-reader-pages img").first().waitFor();
+  await page.locator(".lib-reader-pages img").first().evaluate((img) => img.decode());
+  assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
   await page
     .getByText(/Leído|Reanud|Pág(ina)?\s*2/i)
     .first()
     .waitFor();
 
   await page.getByRole("button", { name: "Por páginas" }).click();
-  assert.equal(await page.locator(".reader img").count(), 1);
+  assert.equal(await page.locator(".lib-reader-pages img").count(), 1);
   await page.getByRole("button", { name: "Continuo" }).waitFor();
   const nextPageBtn = page.getByRole("button", { name: "Siguiente" });
   if (await nextPageBtn.isEnabled()) await nextPageBtn.click();
 
   await page.getByRole("button", { name: "Continuo" }).click();
-  assert.equal(await page.locator(".reader img").count(), 3);
+  assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
 
   await page.locator('a[href="#publicado/' + cap2Id + '"]').first().click();
   await page.waitForFunction((id) => location.hash.includes(id), cap2Id);
-  await page.locator(".reader .lib-reader-title").filter({ hasText: /Cap\.\s*2\b/ }).waitFor();
-  await page.locator(".reader img").first().waitFor();
-  assert.equal(await page.locator(".reader img").count(), 2);
-  await page.locator(".reader img").first().evaluate((img) => img.decode());
+  await page.locator(".lib-reader-title").filter({ hasText: /Cap\.\s*2\b/ }).waitFor();
+  await page.locator(".lib-reader-pages img").first().waitFor();
+  assert.equal(await page.locator(".lib-reader-pages img").count(), 2);
+  await page.locator(".lib-reader-pages img").first().evaluate((img) => img.decode());
   console.log(
     "OK · inicio de sesión en nuevo dispositivo, Mis manhwas, ficha de serie y lector con reanudación",
   );

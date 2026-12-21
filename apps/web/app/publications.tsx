@@ -21,11 +21,7 @@ export type LibraryUser = {
 };
 
 export type CollectionStatus =
-  | "FOLLOWING"
-  | "PENDING"
-  | "COMPLETED"
-  | "ON_HOLD"
-  | "DROPPED";
+  "FOLLOWING" | "PENDING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
 
 export type WorkType = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
 export type WorkStatus = "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED";
@@ -114,7 +110,7 @@ export type CollectionEntry = {
   progress: ReadingProgress | null;
 };
 
-const WORK_TYPE_LABELS: Record<string, string> = {
+export const WORK_TYPE_LABELS: Record<string, string> = {
   MANHWA: "Manhwa",
   MANHUA: "Manhua",
   MANGA: "Manga",
@@ -136,13 +132,14 @@ const COLLECTION_STATUS_LABELS: Record<CollectionStatus, string> = {
   DROPPED: "Abandonado",
 };
 
-const COLLECTION_STATUS_OPTIONS: { value: CollectionStatus; label: string }[] = [
-  { value: "FOLLOWING", label: "Siguiendo" },
-  { value: "PENDING", label: "Pendiente" },
-  { value: "COMPLETED", label: "Terminado" },
-  { value: "ON_HOLD", label: "En pausa" },
-  { value: "DROPPED", label: "Abandonado" },
-];
+const COLLECTION_STATUS_OPTIONS: { value: CollectionStatus; label: string }[] =
+  [
+    { value: "FOLLOWING", label: "Siguiendo" },
+    { value: "PENDING", label: "Pendiente" },
+    { value: "COMPLETED", label: "Terminado" },
+    { value: "ON_HOLD", label: "En pausa" },
+    { value: "DROPPED", label: "Abandonado" },
+  ];
 
 const TYPE_PARAM_BY_FILTER: Record<string, WorkType> = {
   MANHWA: "MANHWA",
@@ -183,7 +180,10 @@ function media(id: string) {
   return "/media/pages/" + id;
 }
 
-function workCover(w: { coverUrl?: string | null; cover?: string | null }) {
+export function workCover(w: {
+  coverUrl?: string | null;
+  cover?: string | null;
+}) {
   return w.coverUrl || (w.cover ? media(w.cover) : "");
 }
 
@@ -316,9 +316,9 @@ export function usePublications(
   extra?: { genre?: string; status?: string },
 ) {
   const trimmedQuery = query.trim();
-  const mappedType = !trimmedQuery ? TYPE_PARAM_BY_FILTER[filter] : undefined;
-  const mappedGenre = !trimmedQuery ? extra?.genre?.trim() : undefined;
-  const mappedStatus = !trimmedQuery && extra?.status
+  const mappedType = TYPE_PARAM_BY_FILTER[filter];
+  const mappedGenre = extra?.genre?.trim();
+  const mappedStatus = extra?.status
     ? WORK_STATUS_PARAM_BY_FILTER[extra.status.trim()]
     : undefined;
 
@@ -332,48 +332,27 @@ export function usePublications(
     return qs ? `/api/catalog?${qs}` : "/api/catalog";
   }, [trimmedQuery, mappedType, mappedGenre, mappedStatus]);
 
-  const resource = useResource<WorkSummary[]>(catalogPath);
+  const resource = useResource<WorkSummary[]>(
+    trimmedQuery || ["inicio", "biblioteca", "ultimos"].includes(section)
+      ? catalogPath
+      : null,
+  );
   const genresResource = useGenres();
-  const { result = [], reload, loading, failed } = resource;
-
-  useEffect(() => {
-    if (
-      section === "inicio" ||
-      section === "biblioteca" ||
-      section === "ultimos"
-    ) {
-      reload();
-    }
-  }, [section, reload]);
-
-  const rows = useMemo(() => {
-    const lowerQuery = trimmedQuery.toLowerCase();
-    return result
-      .filter((w) => {
-        if (lowerQuery) {
-          return (
-            w.title.toLowerCase().includes(lowerQuery) ||
-            (w.author ? w.author.toLowerCase().includes(lowerQuery) : false) ||
-            (w.artist ? w.artist.toLowerCase().includes(lowerQuery) : false) ||
-            (w.aliases?.some((a) => a.toLowerCase().includes(lowerQuery)) ??
-              false)
+  const { result = [], loading, failed } = resource;
+  const rows = useMemo(
+    () =>
+      result
+        .flatMap((w) => {
+          const latest = [...w.chapters].sort((a, b) =>
+            b.publishedAt.localeCompare(a.publishedAt),
           );
-        }
-        if (mappedType && w.type !== mappedType) return false;
-        if (mappedGenre && !w.genres.includes(mappedGenre)) return false;
-        if (mappedStatus && w.status && w.status !== mappedStatus) return false;
-        return true;
-      })
-      .flatMap((w) => {
-        const latest = [...w.chapters].sort((a, b) =>
-          b.publishedAt.localeCompare(a.publishedAt),
-        );
-        return (
-          section === "ultimos" && !trimmedQuery ? latest : latest.slice(0, 1)
-        ).map((c) => ({ w, c }));
-      })
-      .sort((a, b) => b.c.publishedAt.localeCompare(a.c.publishedAt));
-  }, [result, trimmedQuery, mappedType, mappedGenre, mappedStatus, section]);
+          return (
+            section === "ultimos" && !trimmedQuery ? latest : latest.slice(0, 1)
+          ).map((c) => ({ w, c }));
+        })
+        .sort((a, b) => b.c.publishedAt.localeCompare(a.c.publishedAt)),
+    [result, trimmedQuery, section],
+  );
 
   const empty = !loading && !failed && rows.length === 0;
 
@@ -441,24 +420,27 @@ export function WorkDetail({
   const [collectionError, setCollectionError] = useState("");
   const [togglingChapterIds, setTogglingChapterIds] = useState<string[]>([]);
 
-  const loadLibrary = useCallback(async (workId: string, signal?: AbortSignal) => {
-    setLibraryError("");
-    try {
-      const data = await fetchJson<LibraryWorkState>(
-        `/api/library/works/${encodeURIComponent(workId)}`,
-        {},
-        signal,
-      );
-      if (!signal?.aborted) setLibrary(data);
-    } catch (error: unknown) {
-      if (signal?.aborted) return;
-      setLibraryError(
-        error instanceof Error
-          ? error.message
-          : "No se pudo cargar tu estado de seguimiento.",
-      );
-    }
-  }, []);
+  const loadLibrary = useCallback(
+    async (workId: string, signal?: AbortSignal) => {
+      setLibraryError("");
+      try {
+        const data = await fetchJson<LibraryWorkState>(
+          `/api/library/works/${encodeURIComponent(workId)}`,
+          {},
+          signal,
+        );
+        if (!signal?.aborted) setLibrary(data);
+      } catch (error: unknown) {
+        if (signal?.aborted) return;
+        setLibraryError(
+          error instanceof Error
+            ? error.message
+            : "No se pudo cargar tu estado de seguimiento.",
+        );
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!user?.id || !id) {
@@ -551,7 +533,9 @@ export function WorkDetail({
           : "No se pudo actualizar el estado del capítulo.",
       );
     } finally {
-      setTogglingChapterIds((prev) => prev.filter((item) => item !== chapterId));
+      setTogglingChapterIds((prev) =>
+        prev.filter((item) => item !== chapterId),
+      );
     }
   }
 
@@ -563,7 +547,8 @@ export function WorkDetail({
   const progressChapter = useMemo(() => {
     if (!work) return null;
     const saved = library?.progress?.chapterId
-      ? work.chapters.find((c) => c.id === library.progress?.chapterId) ?? null
+      ? (work.chapters.find((c) => c.id === library.progress?.chapterId) ??
+        null)
       : null;
     if (saved && !readSet.has(saved.id)) return saved;
     const nextUnread = work.chapters.find((c) => !readSet.has(c.id)) ?? null;
@@ -572,9 +557,9 @@ export function WorkDetail({
 
   const firstChapter = work?.chapters[0] ?? null;
   const currentCollectionStatus = library?.collection?.status ?? "";
-  const typeLabel = work ? WORK_TYPE_LABELS[work.type] ?? work.type : "";
+  const typeLabel = work ? (WORK_TYPE_LABELS[work.type] ?? work.type) : "";
   const statusLabel = work?.status
-    ? WORK_STATUS_LABELS[work.status] ?? work.status
+    ? (WORK_STATUS_LABELS[work.status] ?? work.status)
     : "";
 
   return (
@@ -712,7 +697,9 @@ export function WorkDetail({
                       aria-label="Estado en Mis manhwas"
                       value={currentCollectionStatus}
                       disabled={savingCollection}
-                      onChange={(e) => void handleCollectionChange(e.target.value)}
+                      onChange={(e) =>
+                        void handleCollectionChange(e.target.value)
+                      }
                     >
                       <option value="">
                         {currentCollectionStatus
@@ -809,7 +796,9 @@ export function WorkDetail({
                   {user && work.downloadsEnabled && (
                     <a
                       className="lib-read-toggle"
-                      href={"/api/downloads/chapters/" + encodeURIComponent(c.id)}
+                      href={
+                        "/api/downloads/chapters/" + encodeURIComponent(c.id)
+                      }
                       aria-label={`Descargar capítulo ${c.number} en ZIP`}
                     >
                       ZIP
@@ -841,13 +830,7 @@ export function WorkDetail({
   );
 }
 
-function Panel({
-  page,
-  index,
-}: {
-  page: ReaderPage;
-  index: number;
-}) {
+function Panel({ page, index }: { page: ReaderPage; index: number }) {
   const [error, setError] = useState(false);
   return error ? (
     <button
@@ -880,13 +863,8 @@ export function PublishedReader({
   const chapterPath = id
     ? "/api/catalog/chapters/" + encodeURIComponent(id)
     : null;
-  const {
-    result,
-    loading,
-    failed,
-    errorMessage,
-    reload,
-  } = useResource<ChapterDetail>(chapterPath);
+  const { result, loading, failed, errorMessage, reload } =
+    useResource<ChapterDetail>(chapterPath);
 
   const [index, setIndex] = useState(0);
   const [single, setSingle] = useState(false);
@@ -914,9 +892,7 @@ export function PublishedReader({
 
   singleRef.current = single;
 
-  const isRead = Boolean(
-    result && library?.readChapterIds.includes(result.id),
-  );
+  const isRead = Boolean(result && library?.readChapterIds.includes(result.id));
   isReadRef.current = isRead;
 
   useEffect(() => {
@@ -1000,7 +976,13 @@ export function PublishedReader({
         scrollToContinuousPage(matchIndex);
       }
     }
-  }, [result, user?.id, libraryReady, library?.progress, scrollToContinuousPage]);
+  }, [
+    result,
+    user?.id,
+    libraryReady,
+    library?.progress,
+    scrollToContinuousPage,
+  ]);
 
   const markChapterRead = useCallback(
     async (forceToggle = false) => {
@@ -1053,7 +1035,10 @@ export function PublishedReader({
         while (nextIndex !== null) {
           const page = result.pages[nextIndex];
           queuedPageIndexRef.current = null;
-          if (!page?.stableId || page.stableId === lastSavedStableIdRef.current) {
+          if (
+            !page?.stableId ||
+            page.stableId === lastSavedStableIdRef.current
+          ) {
             nextIndex = queuedPageIndexRef.current;
             continue;
           }
@@ -1063,17 +1048,18 @@ export function PublishedReader({
             total <= 1 ? 1 : Number((nextIndex / (total - 1)).toFixed(4));
 
           try {
-            const saved = await fetchJson<
-              ReadingProgress & { workId: string }
-            >(`/api/library/progress/${encodeURIComponent(result.work.id)}`, {
-              method: "PUT",
-              body: JSON.stringify({
-                chapterId: result.id,
-                pageId: page.stableId,
-                position,
-                version: versionRef.current,
-              }),
-            });
+            const saved = await fetchJson<ReadingProgress & { workId: string }>(
+              `/api/library/progress/${encodeURIComponent(result.work.id)}`,
+              {
+                method: "PUT",
+                body: JSON.stringify({
+                  chapterId: result.id,
+                  pageId: page.stableId,
+                  position,
+                  version: versionRef.current,
+                }),
+              },
+            );
             versionRef.current = saved.version;
             lastSavedStableIdRef.current = saved.pageId;
             setProgressError("");
@@ -1092,8 +1078,7 @@ export function PublishedReader({
             if (error instanceof ApiError && error.status === 409) {
               queuedPageIndexRef.current = null;
               const currentBody = error.body.current as
-                | ReadingProgress
-                | undefined;
+                ReadingProgress | undefined;
               let freshState: LibraryWorkState | null = null;
               try {
                 freshState = await fetchJson<LibraryWorkState>(
@@ -1102,7 +1087,8 @@ export function PublishedReader({
               } catch {
                 // Fall back to `current` included in 409 payload if refetch fails.
               }
-              const resolvedProgress = freshState?.progress ?? currentBody ?? null;
+              const resolvedProgress =
+                freshState?.progress ?? currentBody ?? null;
               if (resolvedProgress) {
                 versionRef.current = resolvedProgress.version;
                 lastSavedStableIdRef.current = resolvedProgress.pageId;
@@ -1261,7 +1247,14 @@ export function PublishedReader({
         scrollDebounceRef.current = null;
       }
     };
-  }, [result, single, user?.id, libraryReady, enqueueProgressSave, markChapterRead]);
+  }, [
+    result,
+    single,
+    user?.id,
+    libraryReady,
+    enqueueProgressSave,
+    markChapterRead,
+  ]);
 
   const goToSinglePage = useCallback(
     (nextIndex: number) => {
@@ -1516,10 +1509,7 @@ export function PublishedReader({
 
       <nav className="lib-reader-nav" aria-label="Navegación de capítulos">
         {result.prevChapterId && (
-          <a
-            href={"#publicado/" + result.prevChapterId}
-            className="secondary"
-          >
+          <a href={"#publicado/" + result.prevChapterId} className="secondary">
             <ChevronLeft size={16} />
             Capítulo anterior
           </a>
@@ -1564,13 +1554,8 @@ export function MyLibrary({
   );
 
   const collectionPath = user?.id ? "/api/library/collection" : null;
-  const {
-    result,
-    loading,
-    failed,
-    errorMessage,
-    reload,
-  } = useResource<CollectionEntry[]>(collectionPath);
+  const { result, loading, failed, errorMessage, reload } =
+    useResource<CollectionEntry[]>(collectionPath);
 
   const [items, setItems] = useState<CollectionEntry[]>([]);
   const [busyWorkIds, setBusyWorkIds] = useState<string[]>([]);
@@ -1591,7 +1576,9 @@ export function MyLibrary({
   async function handleStatusChange(workId: string, status: CollectionStatus) {
     setActionError("");
     setNotice("");
-    setBusyWorkIds((prev) => (prev.includes(workId) ? prev : [...prev, workId]));
+    setBusyWorkIds((prev) =>
+      prev.includes(workId) ? prev : [...prev, workId],
+    );
     try {
       const saved = await fetchJson<{
         workId: string;
@@ -1652,7 +1639,8 @@ export function MyLibrary({
           <div>
             <h1>Mis manhwas</h1>
             <p className="lib-library-intro">
-              Guarda tus series y sincroniza tu progreso en todos tus dispositivos.
+              Guarda tus series y sincroniza tu progreso en todos tus
+              dispositivos.
             </p>
           </div>
         </div>
@@ -1761,7 +1749,11 @@ export function MyLibrary({
           </div>
           <h2>No pudimos cargar tu colección</h2>
           <p>{errorMessage || "No se pudo cargar Mis manhwas."}</p>
-          <button type="button" className="secondary lib-empty-cta" onClick={reload}>
+          <button
+            type="button"
+            className="secondary lib-empty-cta"
+            onClick={reload}
+          >
             <RotateCcw size={16} />
             Reintentar
           </button>
