@@ -853,6 +853,37 @@ export function useStudio({
     if (!files || !chapter) return;
     const selected = Array.from(files);
     if (!selected.length) return;
+    if (selected.length > 1 && typeof crypto !== "undefined" && crypto.subtle) {
+      void Promise.all(
+        selected.map(async (file) => {
+          const buf = await file.arrayBuffer();
+          const digest = await crypto.subtle.digest("SHA-256", buf);
+          const hex = Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+          return { name: file.name, hex };
+        }),
+      )
+        .then((hashes) => {
+          const seen = new Map<string, string>();
+          const duplicates: string[] = [];
+          for (const item of hashes) {
+            const existing = seen.get(item.hex);
+            if (existing) duplicates.push(`${item.name} (= ${existing})`);
+            else seen.set(item.hex, item.name);
+          }
+          if (duplicates.length > 0) {
+            notify({
+              kind: "warning",
+              title: `Duplicados detectados por huella (${duplicates.length})`,
+              message: duplicates.slice(0, 3).join(", "),
+            });
+          }
+        })
+        .catch(() => {
+          // No bloquear la subida si falla el cálculo de huella.
+        });
+    }
     const body = new FormData();
     selected.forEach((file) => body.append("files", file));
     const xhr = new XMLHttpRequest();

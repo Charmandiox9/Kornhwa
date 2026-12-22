@@ -26,6 +26,14 @@ import { EditorialForm } from "./EditorialForm";
 import { ImportWorkModal } from "./ImportWorkModal";
 import { UpdateReportModal } from "./UpdateReportModal";
 import { StudioSummary } from "./StudioSummary";
+import {
+  recordStudioImport,
+  StudioImportsView,
+  StudioQueueView,
+  StudioScheduleView,
+  StudioStatsView,
+  type StudioSectionId,
+} from "./StudioSections";
 
 export default function Publisher(props: Parameters<typeof useStudio>[0]) {
   const model = useStudio(props);
@@ -65,8 +73,31 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     workCoverSrc,
     coverBust,
   } = model;
+  const [studioSection, setStudioSection] = useState<StudioSectionId>("obras");
   const [chapterQuery, setChapterQuery] = useState("");
   const [chapterOrder, setChapterOrder] = useState<"asc" | "desc">("asc");
+  const scheduledTotal = useMemo(
+    () =>
+      model.works.reduce(
+        (acc, w) =>
+          acc + w.chapters.filter((c) => Boolean(c.scheduledAt)).length,
+        0,
+      ),
+    [model.works],
+  );
+  const queueTotal = useMemo(
+    () =>
+      model.works.reduce(
+        (acc, w) =>
+          acc +
+          w.chapters.filter(
+            (c) =>
+              c.job && ["QUEUED", "RUNNING", "FAILED"].includes(c.job.status),
+          ).length,
+        0,
+      ),
+    [model.works],
+  );
   const visibleChapters = useMemo(() => {
     if (!work) return [];
     const base =
@@ -149,8 +180,71 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           <p>Cargando catálogo del estudio…</p>
         </div>
       ) : !work ? (
-        /* ================= VISTA PRINCIPAL DE OBRAS ================= */
-        <Dashboard model={model} />
+        <>
+          <nav
+            aria-label="Secciones del Estudio"
+            className="mb-4 flex flex-wrap gap-2 border-b border-white/10 pb-3"
+          >
+            {(
+              [
+                ["obras", "Obras"],
+                [
+                  "programacion",
+                  `Programación${scheduledTotal ? ` (${scheduledTotal})` : ""}`,
+                ],
+                [
+                  "subidas",
+                  `Cola y subidas${queueTotal ? ` (${queueTotal})` : ""}`,
+                ],
+                ["importaciones", "Importaciones"],
+                ["estadisticas", "Estadísticas"],
+              ] as [StudioSectionId, string][]
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                aria-current={studioSection === id ? "page" : undefined}
+                onClick={() => setStudioSection(id)}
+                className={`min-h-10 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+                  studioSection === id
+                    ? "bg-[#362955] text-accent"
+                    : "bg-[#171620] text-[#b4aec4] hover:text-white"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          {studioSection === "obras" && <Dashboard model={model} />}
+          {studioSection === "programacion" && (
+            <StudioScheduleView
+              works={model.works}
+              onOpenChapter={(wId, cId) => {
+                setWorkId(wId);
+                setChapterId(cId);
+              }}
+            />
+          )}
+          {studioSection === "subidas" && (
+            <StudioQueueView
+              works={model.works}
+              onOpenChapter={(wId, cId) => {
+                setWorkId(wId);
+                setChapterId(cId);
+              }}
+            />
+          )}
+          {studioSection === "importaciones" && <StudioImportsView />}
+          {studioSection === "estadisticas" && (
+            <StudioStatsView
+              works={model.works}
+              onOpenWork={(wId) => {
+                setWorkId(wId);
+                setChapterId("");
+              }}
+            />
+          )}
+        </>
       ) : (
         /* ================= WORKSPACE DE OBRA SELECCIONADA ================= */
         <div className="pub-workspace">
@@ -357,24 +451,74 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
       {importOpen && (
         <ImportWorkModal
           onClose={closeImportModal}
-          onImported={handleImportedWork}
+          onImported={async (res) => {
+            recordStudioImport({
+              kind: "import",
+              title: res.title,
+              chaptersQueued: res.chaptersQueued,
+              warnings: res.warnings.length,
+              errors: 0,
+            });
+            await handleImportedWork(res);
+          }}
           onOpenExisting={openExistingWorkFromImport}
           onNotify={notify}
         />
       )}
 
       {updateReport && (
-        <UpdateReportModal report={updateReport} onClose={closeUpdateReport} />
+        <UpdateReportModal
+          report={updateReport}
+          onClose={() => {
+            recordStudioImport({
+              kind: "refresh",
+              title: `Actualización de ${updateReport.checked} obras`,
+              chaptersQueued: updateReport.chaptersQueued,
+              warnings: updateReport.skipped.length,
+              errors: updateReport.errors.length,
+            });
+            closeUpdateReport();
+          }}
+        />
       )}
 
-      {confirm && (
+      {confirm && chapter && (
         <div className="pub-modal-backdrop">
           <section className="pub-modal" role="dialog" aria-modal="true">
             <h2>Confirmar publicación</h2>
             <p>
               Confirmo que tengo autorización para publicar {work?.title},
-              capítulo {chapter?.number}, con {chapter?.pages.length} páginas.
+              capítulo {chapter.number}, con {chapter.pages.length} páginas.
             </p>
+            <ul
+              aria-label="Validación previa de publicación"
+              className="my-3 grid list-none gap-1.5 rounded-xl border border-white/10 bg-[#12111a] p-3 text-xs text-[#d6d0e6]"
+            >
+              <li>
+                ✓ Páginas listas: <strong>{chapter.pages.length}</strong>
+              </li>
+              <li>
+                {chapter.coverUrl
+                  ? "✓ Portada propia del capítulo configurada"
+                  : "• Sin portada propia (se usará la portada de la obra)"}
+              </li>
+              {chapter.pages.some((p) => Boolean(p.warning)) ? (
+                <li className="text-amber-300">
+                  ⚠ {chapter.pages.filter((p) => Boolean(p.warning)).length}{" "}
+                  página(s) con advertencia (revisa duplicados o calidad)
+                </li>
+              ) : (
+                <li className="text-emerald-300">
+                  ✓ Sin advertencias en páginas
+                </li>
+              )}
+              {chapter.scheduledAt && (
+                <li className="text-amber-200">
+                  • Este capítulo tenía una publicación programada; publicar
+                  ahora la reemplazará.
+                </li>
+              )}
+            </ul>
             <div>
               <button
                 type="button"

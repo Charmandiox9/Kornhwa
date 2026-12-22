@@ -80,6 +80,14 @@ for (const width of [360, 768, 1440]) {
 
     await page.goto("/estudio");
     await page.getByRole("button", { name: "Solo esenciales" }).click();
+    await expect(
+      page.getByRole("navigation", { name: "Secciones del Estudio" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Estadísticas" }).click();
+    await expect(
+      page.getByRole("region", { name: "Estadísticas editoriales" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Obras", exact: true }).click();
     await page.getByRole("button", { name: "Gestionar capítulos" }).click();
     await page.getByRole("button", { name: "Gestionar" }).click();
 
@@ -92,6 +100,11 @@ for (const width of [360, 768, 1440]) {
       .fill("2027-06-15T18:30");
     await panel.getByRole("button", { name: "Programar", exact: true }).click();
     await expect(panel.getByText(/Programado:/)).toBeVisible();
+    await page.getByRole("button", { name: "Publicar", exact: true }).click();
+    await expect(
+      page.getByRole("list", { name: "Validación previa de publicación" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Revisar" }).click();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

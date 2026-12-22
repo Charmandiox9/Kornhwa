@@ -33,7 +33,9 @@ export function RevisionHistory({
   const [error, setError] = useState("");
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [discardingId, setDiscardingId] = useState<string | null>(null);
+  const [compareId, setCompareId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const currentRev = rows.find((r) => r.isCurrent) ?? rows[0] ?? null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -172,6 +174,20 @@ export function RevisionHistory({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {!rev.isCurrent && currentRev && (
+                      <button
+                        type="button"
+                        className="pub-secondary min-h-9"
+                        aria-expanded={compareId === rev.id}
+                        onClick={() =>
+                          setCompareId((prev) =>
+                            prev === rev.id ? null : rev.id,
+                          )
+                        }
+                      >
+                        {compareId === rev.id ? "Ocultar diff" : "Comparar"}
+                      </button>
+                    )}
                     {!rev.isCurrent &&
                       rows.length > 1 &&
                       ["DRAFT", "READY", "FAILED"].includes(rev.status) && (
@@ -203,6 +219,21 @@ export function RevisionHistory({
                       </button>
                     )}
                   </div>
+                  {compareId === rev.id && currentRev && (
+                    <div className="mt-2 w-full rounded-lg border border-white/10 bg-[#171620] p-2.5 text-xs text-[#cfc9e0]">
+                      <p className="m-0 font-semibold text-white">
+                        Comparación: v{rev.revision} vs. v{currentRev.revision}{" "}
+                        {currentRev.isCurrent ? "(actual)" : "(reciente)"}
+                      </p>
+                      <p className="mt-1 m-0">
+                        Páginas: {rev.pageCount} vs. {currentRev.pageCount} (
+                        {rev.pageCount - currentRev.pageCount >= 0 ? "+" : ""}
+                        {rev.pageCount - currentRev.pageCount}) · Estado:{" "}
+                        {stateLabel[rev.status] ?? rev.status} →{" "}
+                        {stateLabel[currentRev.status] ?? currentRev.status}
+                      </p>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
