@@ -259,7 +259,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
               );
             })()}
             <span className="pub-muted-sm">
-              {formatPagesCount(pages.length)}
+              {formatPagesCount(chapter.pageCount ?? pages.length)}
             </span>
           </div>
         </div>
@@ -468,12 +468,29 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           )}
         </div>
       )}
-      <PageArrangement model={model} setLightboxIndex={setLightboxIndex} />
+      {model.chapterLoading && pages.length === 0 ? (
+        <div
+          className="flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-[#14131d] px-4 py-8 text-sm text-[#d6d3e2]"
+          role="status"
+        >
+          <LoaderCircle size={16} className="pub-spin" aria-hidden="true" />
+          <span>Cargando páginas del capítulo…</span>
+        </div>
+      ) : (
+        <PageArrangement model={model} setLightboxIndex={setLightboxIndex} />
+      )}
       <div className="pub-footer">
         <span>
-          {chapter.pages.length
-            ? `${formatPagesCount(chapter.pages.length)} listas para revisar`
-            : "Importa páginas para habilitar la publicación"}
+          {model.chapterLoading && pages.length === 0 ? (
+            <span className="inline-flex items-center gap-2">
+              <LoaderCircle size={14} className="pub-spin" aria-hidden="true" />
+              Cargando páginas del capítulo…
+            </span>
+          ) : (chapter.pageCount ?? chapter.pages.length) ? (
+            `${formatPagesCount(chapter.pageCount ?? chapter.pages.length)} listas para revisar`
+          ) : (
+            "Importa páginas para habilitar la publicación"
+          )}
         </span>
         {chapter.status === "PUBLISHED" && (
           <a className="pub-secondary" href={`/leer/${chapter.id}`}>

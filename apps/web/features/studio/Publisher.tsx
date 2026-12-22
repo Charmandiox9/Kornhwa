@@ -413,7 +413,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                       </span>
                       <span className="pub-chapter-body">
                         <span className="flex w-full items-center justify-between gap-2">
-                          <strong className="truncate text-[13.5px] font-semibold tracking-normal text-[#f5f2fc]">
+                          <strong className="pub-chapter-name truncate text-[13.5px] font-semibold tracking-normal text-[#f5f2fc]">
                             Cap. {c.number}
                           </strong>
                           <small
@@ -432,7 +432,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                         </span>
                         <span className="flex w-full items-center justify-between gap-2 text-[11.5px] text-[#9e99b0]">
                           <span className="pub-chapter-pages shrink-0 tabular-nums">
-                            {formatPagesCount(c.pages.length)}
+                            {formatPagesCount(c.pageCount ?? c.pages.length)}
                           </span>
                           {c.title && (
                             <span className="min-w-0 truncate text-right text-[#8d87a1]">

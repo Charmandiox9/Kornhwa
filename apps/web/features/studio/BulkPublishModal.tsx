@@ -27,7 +27,8 @@ export function getReadyChaptersForBulkPublish(work: Work): Chapter[] {
   return work.chapters.filter((c) => {
     if (c.status === "WITHDRAWN") return false;
     if (!c.revisionId || c.revisionStatus !== "READY") return false;
-    if (typeof c.version !== "number" || c.pages.length === 0) return false;
+    if (typeof c.version !== "number" || (c.pageCount ?? c.pages.length) === 0)
+      return false;
     if (c.status === "PUBLISHED" && c.currentRevisionId === c.revisionId) {
       return false;
     }
@@ -428,7 +429,7 @@ export function BulkPublishModal({
                           {isCorrection ? "Corrección" : "Listo"}
                         </small>
                         <small className="pub-chapter-pages">
-                          {formatPagesCount(c.pages.length)}
+                          {formatPagesCount(c.pageCount ?? c.pages.length)}
                         </small>
                       </span>
                     </span>

@@ -304,7 +304,7 @@ export function WorkOverview({
                           </span>
                         )}
                         <span className="pub-muted-sm">
-                          {formatPagesCount(c.pages.length)}
+                          {formatPagesCount(c.pageCount ?? c.pages.length)}
                         </span>
                       </div>
                     </div>

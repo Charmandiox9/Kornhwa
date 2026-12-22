@@ -22,6 +22,7 @@ export type Chapter = {
   version: number;
   scheduledAt?: string | null;
   scheduledTimezone?: string | null;
+  pageCount?: number;
   pages: Page[];
   job: Job;
 };

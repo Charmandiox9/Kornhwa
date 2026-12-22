@@ -21,17 +21,51 @@ import {
 } from "./presentation";
 import { request } from "./api";
 
+function parseStudioPath(pathname: string): {
+  workId: string;
+  chapterId: string;
+} {
+  const chapterMatch = pathname.match(
+    /^\/estudio\/obras\/([^/]+)\/capitulos\/([^/]+)\/?$/,
+  );
+  if (chapterMatch) {
+    return {
+      workId: decodeURIComponent(chapterMatch[1]),
+      chapterId: decodeURIComponent(chapterMatch[2]),
+    };
+  }
+  const workMatch = pathname.match(/^\/estudio\/obras\/([^/]+)\/?$/);
+  if (workMatch) {
+    return {
+      workId: decodeURIComponent(workMatch[1]),
+      chapterId: "",
+    };
+  }
+  return { workId: "", chapterId: "" };
+}
+
+function buildStudioPath(workId: string, chapterId: string): string {
+  if (!workId) return "/estudio";
+  if (!chapterId) return `/estudio/obras/${encodeURIComponent(workId)}`;
+  return `/estudio/obras/${encodeURIComponent(workId)}/capitulos/${encodeURIComponent(chapterId)}`;
+}
+
 export function useStudio({
   initialWorkId,
+  initialChapterId,
   initialAction,
 }: {
   initialWorkId?: string;
+  initialChapterId?: string;
   initialAction?: string;
 } = {}) {
   const [works, setWorks] = useState<Work[]>([]);
-  const [workId, setWorkId] = useState(initialWorkId || "");
-  const [chapterId, setChapterId] = useState("");
+  const [workId, setWorkId] = useState(initialWorkId ?? "");
+  const [chapterId, setChapterId] = useState(
+    initialWorkId && initialChapterId ? initialChapterId : "",
+  );
   const [loading, setLoading] = useState(true);
+  const [chapterLoading, setChapterLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
@@ -75,14 +109,51 @@ export function useStudio({
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
 
   const appliedInitialRef = useRef(false);
+  const fromPopStateRef = useRef(false);
   useEffect(() => {
     if (appliedInitialRef.current || !initialWorkId || !works.length) return;
-    if (works.some((w) => w.id === initialWorkId)) {
+    const matchedWork = works.find((w) => w.id === initialWorkId);
+    if (matchedWork) {
       setWorkId(initialWorkId);
+      if (
+        initialChapterId &&
+        matchedWork.chapters.some((c) => c.id === initialChapterId)
+      ) {
+        setChapterId(initialChapterId);
+      }
       if (initialAction === "nuevo-capitulo") setForm("chapter");
       appliedInitialRef.current = true;
     }
-  }, [initialWorkId, initialAction, works]);
+  }, [initialWorkId, initialChapterId, initialAction, works]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!window.location.pathname.startsWith("/estudio")) return;
+    if (fromPopStateRef.current) {
+      fromPopStateRef.current = false;
+      return;
+    }
+    const nextPath = buildStudioPath(workId, chapterId);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, "", nextPath);
+    }
+  }, [workId, chapterId]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    function handlePopState() {
+      if (!window.location.pathname.startsWith("/estudio")) return;
+      const parsed = parseStudioPath(window.location.pathname);
+      fromPopStateRef.current = true;
+      setWorkId(parsed.workId);
+      setChapterId(parsed.chapterId);
+      setPreview(false);
+      setDraftPages(null);
+      setUndoPages(null);
+    }
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const drag = useRef(-1);
   const input = useRef<HTMLInputElement>(null);
@@ -132,8 +203,37 @@ export function useStudio({
   const chapter = work?.chapters.find((item) => item.id === chapterId) ?? null;
 
   const refresh = useCallback(async () => {
-    const data = await request<Work[]>("/works");
-    setWorks(data);
+    const data = await request<Work[]>("/works?light=true");
+    setWorks((prev) => {
+      if (!prev.length) return data;
+      const prevChapters = new Map<string, Chapter>();
+      for (const w of prev) {
+        for (const c of w.chapters) {
+          prevChapters.set(c.id, c);
+        }
+      }
+      return data.map((w) => ({
+        ...w,
+        chapters: w.chapters.map((c) => {
+          const existing = prevChapters.get(c.id);
+          if (
+            existing &&
+            existing.pages.length > 0 &&
+            c.pages.length === 0 &&
+            existing.revisionId === c.revisionId &&
+            existing.version === c.version
+          ) {
+            return {
+              ...c,
+              pages: existing.pages,
+              pageCount:
+                c.pageCount ?? existing.pageCount ?? existing.pages.length,
+            };
+          }
+          return c;
+        }),
+      }));
+    });
     return data;
   }, []);
 
@@ -142,6 +242,42 @@ export function useStudio({
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, [refresh]);
+
+  // On-demand chapter page loading for lightweight catalog responses
+  useEffect(() => {
+    if (!chapter || chapter.pages.length > 0 || (chapter.pageCount ?? 0) <= 0) {
+      setChapterLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setChapterLoading(true);
+    void request<Chapter>(`/chapters/${chapter.id}`)
+      .then((fresh) => {
+        if (cancelled) return;
+        setWorks((current) =>
+          current.map((w) => ({
+            ...w,
+            chapters: w.chapters.map((c) => (c.id === fresh.id ? fresh : c)),
+          })),
+        );
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setError(e.message);
+      })
+      .finally(() => {
+        if (!cancelled) setChapterLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    chapterId,
+    chapter?.id,
+    chapter?.revisionId,
+    chapter?.version,
+    chapter?.pages.length,
+    chapter?.pageCount,
+  ]);
 
   // Live poll for active chapter job
   useEffect(() => {
@@ -1169,6 +1305,7 @@ export function useStudio({
     chapterId,
     setChapterId,
     loading,
+    chapterLoading,
     error,
     setError,
     notice,

@@ -401,11 +401,6 @@ for (const width of [360, 768, 1440]) {
       sourceId: "obra_1",
       chapterNumbers: ["1", "2"],
     });
-    await expect(
-      page.getByText(
-        "Obra «Obra Importada» importada: 2 capítulos en cola de procesamiento.",
-      ),
-    ).toBeVisible();
     const importToast = sileoToast(page, "Obra importada");
     await expect(importToast).toBeVisible();
     await expect(importToast).toContainText(
