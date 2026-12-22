@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
+  UsersRound,
+  LibraryBig,
   ArrowUpDown,
   BookOpen,
   Check,
@@ -23,6 +25,7 @@ import {
   COLLECTION_STATUS_LABELS,
   COLLECTION_STATUS_OPTIONS,
 } from "@/features/catalog/labels";
+import { RelatedWorks } from "./Discovery";
 import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
@@ -45,6 +48,9 @@ export function WorkDetail({
     reload,
   } = useResource<WorkSummary>(workPath);
 
+  const stats = useResource<{ followers: number; publishedChapters: number }>(
+    workPath && work ? workPath + "/stats" : null,
+  );
   const [library, setLibrary] = useState<LibraryWorkState | null>(null);
   const [libraryError, setLibraryError] = useState("");
   const [savingCollection, setSavingCollection] = useState(false);
@@ -200,7 +206,7 @@ export function WorkDetail({
   }, [work, chapterOrder, chapterQuery]);
 
   const progressChapter = useMemo(() => {
-    if (!work) return null;
+    if (!work || (!library?.progress?.chapterId && !readSet.size)) return null;
     const saved = library?.progress?.chapterId
       ? (work.chapters.find((c) => c.id === library.progress?.chapterId) ??
         null)
@@ -243,18 +249,23 @@ export function WorkDetail({
         <p>Esta obra no está disponible.</p>
       ) : (
         <>
-          <section className="relative mb-12 overflow-hidden rounded-[20px] border border-white/10 bg-[#14131b]">
+          <section className="work-intro">
             <div
-              className="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25 blur-[18px] scale-110"
+              className="work-panorama"
               aria-hidden="true"
-              style={{ backgroundImage: `url(${workCover(work)})` }}
+              style={{
+                backgroundImage:
+                  "url(" +
+                  (work.chapters.at(-1)?.coverUrl || workCover(work)) +
+                  ")",
+              }}
             />
-            <div
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101014] via-[#101014d9] to-[#10101499]"
-              aria-hidden="true"
-            />
-            <div className="detail lib-detail relative z-10 m-0! p-6 max-[641px]:p-4">
-              <img src={workCover(work)} alt={`Portada de ${work.title}`} />
+            <div className="work-layout">
+              <img
+                src={workCover(work)}
+                className="work-portrait"
+                alt={"Portada de " + work.title}
+              />
               <div className="lib-detail-body">
                 <div className="lib-badges flex flex-wrap gap-2 mb-1.5">
                   <span className="lib-badge">{typeLabel}</span>
@@ -275,67 +286,44 @@ export function WorkDetail({
                   )}
                 </div>
                 <h1>{work.title}</h1>
+                <div className="work-metrics">
+                  <span>
+                    <LibraryBig size={16} />
+                    {work.chapters.length}{" "}
+                    {work.chapters.length === 1 ? "capítulo" : "capítulos"}
+                  </span>
+                  {stats.result && (
+                    <span>
+                      <UsersRound size={16} />
+                      {stats.result.followers}{" "}
+                      {stats.result.followers === 1 ? "seguidor" : "seguidores"}
+                    </span>
+                  )}
+                </div>
                 {work.aliases && work.aliases.length > 0 && (
                   <p className="lib-aliases">
                     <span className="lib-meta-label">Nombres asociados:</span>{" "}
                     {work.aliases.join(" · ")}
                   </p>
                 )}
-                {(work.author ||
-                  work.artist ||
-                  work.demography ||
-                  work.category ||
-                  work.contentRating ||
-                  work.releaseYear != null) && (
-                  <dl className="lib-meta-grid">
-                    {work.author && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Autoría</dt>
-                        <dd className="lib-meta-value">{work.author}</dd>
-                      </div>
-                    )}
-                    {work.artist && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Ilustrador</dt>
-                        <dd className="lib-meta-value">{work.artist}</dd>
-                      </div>
-                    )}
-                    {work.demography && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Demografía</dt>
-                        <dd className="lib-meta-value">{work.demography}</dd>
-                      </div>
-                    )}
-                    {work.category && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Categoría</dt>
-                        <dd className="lib-meta-value">{work.category}</dd>
-                      </div>
-                    )}
-                    {work.contentRating && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Clasificación</dt>
-                        <dd className="lib-meta-value">{work.contentRating}</dd>
-                      </div>
-                    )}
-                    {work.releaseYear != null && (
-                      <div className="lib-meta-item">
-                        <dt className="lib-meta-label">Año</dt>
-                        <dd className="lib-meta-value">{work.releaseYear}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
                 {work.genres.length > 0 && (
                   <div className="lib-genres" aria-label="Géneros">
                     {work.genres.map((genre) => (
-                      <span className="lib-genre-chip" key={genre}>
+                      <a
+                        href={"/biblioteca?genre=" + encodeURIComponent(genre)}
+                        className="lib-genre-chip"
+                        key={genre}
+                      >
                         {genre}
-                      </span>
+                      </a>
                     ))}
                   </div>
                 )}
-                <p>{work.synopsis}</p>
+                {work.synopsis && (
+                  <div className="work-summary">
+                    <p>{work.synopsis}</p>
+                  </div>
+                )}
                 <div className="actions">
                   {progressChapter ? (
                     <a className="primary" href={"/leer/" + progressChapter.id}>
@@ -398,6 +386,51 @@ export function WorkDetail({
                     </>
                   )}
                 </div>
+                {(work.author ||
+                  work.artist ||
+                  work.demography ||
+                  work.category ||
+                  work.contentRating ||
+                  work.releaseYear != null) && (
+                  <dl className="lib-meta-grid">
+                    {work.author && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Autoría</dt>
+                        <dd className="lib-meta-value">{work.author}</dd>
+                      </div>
+                    )}
+                    {work.artist && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Ilustrador</dt>
+                        <dd className="lib-meta-value">{work.artist}</dd>
+                      </div>
+                    )}
+                    {work.demography && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Demografía</dt>
+                        <dd className="lib-meta-value">{work.demography}</dd>
+                      </div>
+                    )}
+                    {work.category && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Categoría</dt>
+                        <dd className="lib-meta-value">{work.category}</dd>
+                      </div>
+                    )}
+                    {work.contentRating && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Clasificación</dt>
+                        <dd className="lib-meta-value">{work.contentRating}</dd>
+                      </div>
+                    )}
+                    {work.releaseYear != null && (
+                      <div className="lib-meta-item">
+                        <dt className="lib-meta-label">Año</dt>
+                        <dd className="lib-meta-value">{work.releaseYear}</dd>
+                      </div>
+                    )}
+                  </dl>
+                )}
                 {collectionMessage && (
                   <p className="lib-hint" role="status">
                     {collectionMessage}
@@ -424,111 +457,142 @@ export function WorkDetail({
             </div>
           </section>
 
-          <div className="lib-chapters-head">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <h2>Capítulos</h2>
-              {user && readSet.size > 0 && (
-                <span>
-                  {readSet.size} de {work.chapters.length} leídos ·{" "}
-                  {Math.max(0, work.chapters.length - readSet.size)} pendientes
-                </span>
+          <section className="work-chapters" aria-label="Listado de capítulos">
+            <div className="lib-chapters-head">
+              <div className="flex flex-wrap items-baseline gap-3">
+                <h2>
+                  Capítulos{" "}
+                  <span className="chapter-count">
+                    {filteredChapters.length}
+                  </span>
+                </h2>
+                {user && readSet.size > 0 && (
+                  <span>
+                    {readSet.size} de {work.chapters.length} leídos ·{" "}
+                    {Math.max(0, work.chapters.length - readSet.size)}{" "}
+                    pendientes
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2 rounded-[10px] border border-white/15 bg-[#1b1a23] px-3 text-[13px]">
+                  <Search size={15} className="text-[#9e99b0]" />
+                  <input
+                    type="search"
+                    aria-label="Buscar capítulo"
+                    placeholder="Buscar capítulo…"
+                    value={chapterQuery}
+                    onChange={(e) => setChapterQuery(e.target.value)}
+                    className="w-36 border-0 bg-transparent outline-none placeholder:text-[#7f7a92] max-[641px]:w-28"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="lib-read-toggle"
+                  onClick={() =>
+                    setChapterOrder((prev) =>
+                      prev === "desc" ? "asc" : "desc",
+                    )
+                  }
+                >
+                  <ArrowUpDown size={14} />
+                  {chapterOrder === "desc" ? "Más recientes" : "Más antiguos"}
+                </button>
+              </div>
+            </div>
+            <div className="lib-chapter-list grid">
+              {filteredChapters.length === 0 ? (
+                <p className="text-[14px] text-[#9e99b0]">
+                  No hay capítulos que coincidan con «{chapterQuery}».
+                </p>
+              ) : (
+                filteredChapters.map((c) => {
+                  const isRead = readSet.has(c.id);
+                  const isToggling = togglingChapterIds.includes(c.id);
+                  const chapterCoverSrc = c.coverUrl || workCover(work);
+                  return (
+                    <div
+                      className={`lib-chapter-row${isRead ? " is-read" : ""}`}
+                      key={c.id}
+                    >
+                      <a className="lib-chapter-link" href={"/leer/" + c.id}>
+                        <span className="lib-chapter-main">
+                          <span className="lib-chapter-thumb">
+                            {chapterCoverSrc ? (
+                              <img
+                                src={chapterCoverSrc}
+                                alt=""
+                                loading="lazy"
+                              />
+                            ) : (
+                              <BookOpen size={16} aria-hidden="true" />
+                            )}
+                          </span>
+                          <span className="lib-chapter-title min-w-0 wrap-anywhere">
+                            Capítulo {c.number}
+                            {c.title ? " · " + c.title : ""}
+                            {c.publishedAt && (
+                              <time
+                                className="mt-1 block text-xs font-normal text-muted"
+                                dateTime={c.publishedAt}
+                              >
+                                {new Date(c.publishedAt).toLocaleDateString(
+                                  "es",
+                                  {
+                                    day: "numeric",
+                                    month: "short",
+                                    year: "numeric",
+                                  },
+                                )}
+                              </time>
+                            )}
+                          </span>
+                        </span>
+                        <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
+                          {isRead && (
+                            <span className="lib-read-pill">
+                              <Check size={13} />
+                              Leído
+                            </span>
+                          )}
+                          <ChevronRight size={18} />
+                        </span>
+                      </a>
+                      {user && work.downloadsEnabled && (
+                        <a
+                          className="lib-read-toggle"
+                          href={
+                            "/api/downloads/chapters/" +
+                            encodeURIComponent(c.id)
+                          }
+                          aria-label={`Descargar capítulo ${c.number} en ZIP`}
+                        >
+                          ZIP
+                        </a>
+                      )}
+                      {user && (
+                        <button
+                          type="button"
+                          className="lib-read-toggle"
+                          aria-pressed={isRead}
+                          aria-label={
+                            isRead
+                              ? `Desmarcar capítulo ${c.number} como leído`
+                              : `Marcar capítulo ${c.number} como leído`
+                          }
+                          disabled={isToggling}
+                          onClick={() => void handleToggleRead(c.id, isRead)}
+                        >
+                          {isRead ? "Leído" : "Marcar leído"}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-h-10 items-center gap-2 rounded-[10px] border border-white/15 bg-[#1b1a23] px-3 text-[13px]">
-                <Search size={15} className="text-[#9e99b0]" />
-                <input
-                  type="search"
-                  aria-label="Buscar capítulo"
-                  placeholder="Buscar capítulo…"
-                  value={chapterQuery}
-                  onChange={(e) => setChapterQuery(e.target.value)}
-                  className="w-36 bg-transparent outline-none placeholder:text-[#7f7a92] max-[641px]:w-28"
-                />
-              </label>
-              <button
-                type="button"
-                className="lib-read-toggle"
-                onClick={() =>
-                  setChapterOrder((prev) => (prev === "desc" ? "asc" : "desc"))
-                }
-              >
-                <ArrowUpDown size={14} />
-                {chapterOrder === "desc" ? "Más recientes" : "Más antiguos"}
-              </button>
-            </div>
-          </div>
-          <div className="lib-chapter-list grid">
-            {filteredChapters.length === 0 ? (
-              <p className="text-[14px] text-[#9e99b0]">
-                No hay capítulos que coincidan con «{chapterQuery}».
-              </p>
-            ) : (
-              filteredChapters.map((c) => {
-                const isRead = readSet.has(c.id);
-                const isToggling = togglingChapterIds.includes(c.id);
-                const chapterCoverSrc = c.coverUrl || workCover(work);
-                return (
-                  <div
-                    className={`lib-chapter-row${isRead ? " is-read" : ""}`}
-                    key={c.id}
-                  >
-                    <a className="lib-chapter-link" href={"/leer/" + c.id}>
-                      <span className="lib-chapter-main">
-                        <span className="lib-chapter-thumb">
-                          {chapterCoverSrc ? (
-                            <img src={chapterCoverSrc} alt="" loading="lazy" />
-                          ) : (
-                            <BookOpen size={16} aria-hidden="true" />
-                          )}
-                        </span>
-                        <span className="lib-chapter-title min-w-0 wrap-anywhere">
-                          Capítulo {c.number}
-                          {c.title ? " · " + c.title : ""}
-                        </span>
-                      </span>
-                      <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
-                        {isRead && (
-                          <span className="lib-read-pill">
-                            <Check size={13} />
-                            Leído
-                          </span>
-                        )}
-                        <ChevronRight size={18} />
-                      </span>
-                    </a>
-                    {user && work.downloadsEnabled && (
-                      <a
-                        className="lib-read-toggle"
-                        href={
-                          "/api/downloads/chapters/" + encodeURIComponent(c.id)
-                        }
-                        aria-label={`Descargar capítulo ${c.number} en ZIP`}
-                      >
-                        ZIP
-                      </a>
-                    )}
-                    {user && (
-                      <button
-                        type="button"
-                        className="lib-read-toggle"
-                        aria-pressed={isRead}
-                        aria-label={
-                          isRead
-                            ? `Desmarcar capítulo ${c.number} como leído`
-                            : `Marcar capítulo ${c.number} como leído`
-                        }
-                        disabled={isToggling}
-                        onClick={() => void handleToggleRead(c.id, isRead)}
-                      >
-                        {isRead ? "Leído" : "Marcar leído"}
-                      </button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
+          </section>
+          <RelatedWorks work={work} />
         </>
       )}
     </>

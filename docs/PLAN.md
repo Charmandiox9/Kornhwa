@@ -1,5 +1,12 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 16 · Descubrimiento y ficha de obra (22 de diciembre de 2026)
+
+- **Inicio.** El carrusel manual muestra hasta seis destacados y permite navegar con las flechas del teclado. El fondo usa la portada del capítulo o de la obra. No se requiere subir un banner adicional. El inicio presenta seis capítulos recientes y enlaza el listado de Últimos. Continuar leyendo ordena por la fecha del progreso y solo muestra el número si corresponde al capítulo de destino.
+- **Descubrimiento.** Las tendencias muestran hasta seis obras por lectores únicos en las últimas 24 horas, 7 días o 30 días. Los géneros populares y las secciones de obras recién agregadas y terminadas enlazan a la biblioteca filtrada. El orden `sort=new` usa la fecha de creación de la obra con desempate por identificador.
+- **Biblioteca y ficha.** Cuadrícula y lista comparten filtros y paginación. Las tarjetas indican la antigüedad de la publicación, el estado y el progreso disponible. La ficha muestra seguidores, géneros enlazados, capítulos con fecha y hasta cuatro sugerencias del primer género, excluyendo la propia obra. Una primera visita ofrece empezar a leer.
+- **Auditoría.** Se eliminaron indicadores duplicados de estado y progreso, se ajustó el carrusel móvil y se corrigió la etiqueta de reanudación. Las pruebas de navegador con datos simulados cubren teclado, filtros, carrusel y búsqueda de capítulos a 360, 768 y 1440 px. También se probaron tendencias y reanudación. Compilaciones de producción de API y web, tipos y pruebas unitarias verificados. Pendiente medir con PostgreSQL real el coste de la agregación de tendencias y de cargar la colección personal en el inicio.
+
 ## Fases 14 y 15 · Catálogo y diseño (22 de diciembre de 2026)
 
 - **Fase 14.** La biblioteca y la búsqueda consultan `GET /api/catalog/summary?page=1&limit=24`. El número de página empieza en 1 y excluye el uso simultáneo de cursor. El servidor devuelve el total filtrado junto con las tarjetas. Se conserva el contrato por cursor y el listado anterior para clientes existentes. Las tarjetas usan `chapterCount` y consultan el estado de las obras visibles.

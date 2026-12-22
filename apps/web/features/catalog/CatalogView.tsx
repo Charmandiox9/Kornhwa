@@ -7,7 +7,9 @@ import { Pagination } from "@/components/ui/Pagination";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
-  BookOpen,
+  Sparkles,
+  LayoutGrid,
+  List,
   CheckCircle2,
   Clock3,
   Compass,
@@ -17,10 +19,10 @@ import { usePublications, PAGE_SIZE } from "./usePublications";
 import { LatestRelease } from "./LatestRelease";
 import { PublishedCards, type CardLibraryState } from "./PublishedCards";
 import { CardSkeleton } from "./CardSkeleton";
-import { workCover } from "./covers";
+import { Discovery, ContinueReading } from "./Discovery";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
-import type { CollectionEntry, LibraryUser } from "./types";
+import type { LibraryUser } from "./types";
 
 export function CatalogView({
   section,
@@ -36,6 +38,7 @@ export function CatalogView({
   const home = section === "inicio",
     library = section === "biblioteca",
     latestPage = section === "ultimos";
+  const [list, setList] = useState(false);
   const [latestScope, setLatestScope] = useState<"all" | "following">("all");
   const controls = useCatalogFilters(library, query, setQuery);
   const { filters, update, ready, reset } = controls;
@@ -44,7 +47,6 @@ export function CatalogView({
     Record<string, CardLibraryState>
   >({});
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
-  const [collection, setCollection] = useState<CollectionEntry[]>([]);
 
   const catalog = usePublications(
     section,
@@ -52,14 +54,21 @@ export function CatalogView({
     ready,
     !!user && latestPage && latestScope === "following",
   );
-  const { rows: visibleRows, completedRows, featuredItems } = catalog;
+  const { rows, completedRows, featuredItems, newRows } = catalog;
+  const landing = home && !query;
+  const visibleRows = useMemo(
+    () => (landing ? rows.slice(0, 6) : rows),
+    [landing, rows],
+  );
   const totalPages = Math.max(1, Math.ceil(catalog.total / PAGE_SIZE));
   const workIdsKey = useMemo(
     () =>
       Array.from(
-        new Set([...visibleRows, ...completedRows].map((r) => r.w.id)),
+        new Set(
+          [...visibleRows, ...completedRows, ...newRows].map((r) => r.w.id),
+        ),
       ).join(","),
-    [visibleRows, completedRows],
+    [visibleRows, completedRows, newRows],
   );
   useEffect(() => {
     if (!user?.id || !workIdsKey) {
@@ -80,26 +89,6 @@ export function CatalogView({
       });
     return () => controller.abort();
   }, [user?.id, workIdsKey]);
-
-  useEffect(() => {
-    if (!user?.id || !home) {
-      setCollection([]);
-      return;
-    }
-    const controller = new AbortController();
-    void fetchJson<CollectionEntry[]>(
-      "/api/library/collection",
-      {},
-      controller.signal,
-    )
-      .then((rows) => {
-        if (!controller.signal.aborted) setCollection(rows);
-      })
-      .catch(() => {
-        // Silencioso: las secciones personales se ocultan si no cargan.
-      });
-    return () => controller.abort();
-  }, [user?.id, home]);
 
   const handleToggleSave = useCallback(
     async (workId: string, currentlySaved: boolean) => {
@@ -152,11 +141,6 @@ export function CatalogView({
     [user],
   );
 
-  const continueReading = useMemo(() => {
-    if (!home || query || !user) return [];
-    return collection.filter((entry) => entry.progress?.chapterId).slice(0, 6);
-  }, [home, query, user, collection]);
-
   const filtered = Boolean(
     query.trim() ||
     (library && (type || genre || status || sort || page > 1)) ||
@@ -166,80 +150,8 @@ export function CatalogView({
   return (
     <>
       {featuredItems.length > 0 && <LatestRelease items={featuredItems} />}{" "}
-      {continueReading.length > 0 && (
-        <section aria-label="Continuar leyendo">
-          <div className="heading">
-            <h2>
-              <BookOpen />
-              Continuar leyendo
-            </h2>
-            <a href="/mi-biblioteca">
-              Ver lista <ArrowRight />
-            </a>
-          </div>
-          <div className="grid grid-cols-3 gap-4 max-[911px]:grid-cols-2 max-[641px]:grid-cols-1">
-            {continueReading.map((entry) => {
-              const targetChapterId =
-                entry.progress?.chapterId ?? entry.nextUnreadChapter?.id;
-              const coverSrc =
-                entry.work.coverUrl ??
-                (entry.work.cover
-                  ? `/media/pages/${entry.work.cover}`
-                  : workCover({
-                      id: entry.work.id,
-                      title: entry.work.title,
-                      type: entry.work.type,
-                      cover: entry.work.cover ?? "",
-                      coverUrl: entry.work.coverUrl ?? null,
-                    } as never));
-              return (
-                <a
-                  key={entry.workId}
-                  href={
-                    targetChapterId
-                      ? `/leer/${targetChapterId}`
-                      : `/obra/${entry.workId}`
-                  }
-                  className="flex items-center gap-3.5 rounded-[14px] border border-white/10 bg-[#171620] p-2.5 transition-colors hover:border-accent"
-                >
-                  <img
-                    src={coverSrc}
-                    alt={entry.work.title}
-                    className="h-[74px] w-[54px] flex-none rounded-[8px] object-cover"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <strong className="block truncate font-display text-[14px] font-bold">
-                      {entry.work.title}
-                    </strong>
-                    <span className="mt-1 block text-[12px] text-[#b9afca]">
-                      {entry.nextUnreadChapter
-                        ? `Continuar · Cap. ${entry.nextUnreadChapter.number}`
-                        : "Retomar lectura"}
-                    </span>
-                    {entry.chapterCount && entry.chapterCount > 0 && (
-                      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full bg-accent"
-                          style={{
-                            width: `${Math.min(
-                              100,
-                              Math.round(
-                                ((entry.readCount ?? 0) / entry.chapterCount) *
-                                  100,
-                              ),
-                            )}%`,
-                          }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </a>
-              );
-            })}
-          </div>
-        </section>
-      )}
-      <div className="heading">
+      {landing && user && <ContinueReading key={user.id} />}
+      <div className="heading flex-wrap">
         <h2>
           {query ? (
             <>
@@ -258,6 +170,30 @@ export function CatalogView({
             </>
           )}
         </h2>
+        {library && (
+          <div
+            role="group"
+            aria-label="Vista de biblioteca"
+            className="flex rounded-xl border border-line bg-surface"
+          >
+            <button
+              className="size-11 rounded-xl text-muted aria-pressed:bg-[#392859] aria-pressed:text-accent"
+              aria-label="Cuadrícula"
+              aria-pressed={!list}
+              onClick={() => setList(false)}
+            >
+              <LayoutGrid size={18} />
+            </button>
+            <button
+              className="size-11 rounded-xl text-muted aria-pressed:bg-[#392859] aria-pressed:text-accent"
+              aria-label="Lista"
+              aria-pressed={list}
+              onClick={() => setList(true)}
+            >
+              <List size={20} />
+            </button>
+          </div>
+        )}
         {home && !query && (
           <a href="/ultimos">
             Ver todos <ArrowRight />
@@ -267,6 +203,7 @@ export function CatalogView({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              aria-pressed={latestScope === "all"}
               className={latestScope === "all" ? "primary" : "secondary"}
               onClick={() => setLatestScope("all")}
             >
@@ -274,6 +211,7 @@ export function CatalogView({
             </button>
             <button
               type="button"
+              aria-pressed={latestScope === "following"}
               className={latestScope === "following" ? "primary" : "secondary"}
               onClick={() => setLatestScope("following")}
             >
@@ -324,9 +262,17 @@ export function CatalogView({
           )}
         </div>
       ) : (
-        <div className="catalog-grid grid grid-cols-6 gap-x-[18px] gap-y-[26px] max-[1121px]:grid-cols-4 max-[911px]:gap-x-3 max-[911px]:gap-y-5 max-[641px]:grid-cols-2">
+        <div
+          data-view={library && list ? "list" : "grid"}
+          className={
+            library && list
+              ? "catalog-grid grid grid-cols-1 gap-3"
+              : "catalog-grid grid grid-cols-6 gap-x-[18px] gap-y-[26px] max-[1121px]:grid-cols-4 max-[911px]:gap-x-3 max-[911px]:gap-y-5 max-[641px]:grid-cols-2"
+          }
+        >
           <PublishedCards
             rows={visibleRows}
+            list={library && list}
             states={cardStates}
             canSave={Boolean(user)}
             savingIds={savingIds}
@@ -347,24 +293,44 @@ export function CatalogView({
             }}
           />
         )}
-      {completedRows.length > 0 && (
-        <section aria-label="Obras terminadas">
-          <div className="heading">
-            <h2>
-              <CheckCircle2 />
-              Obras terminadas
-            </h2>
-          </div>
-          <div className="catalog-grid grid grid-cols-6 gap-x-[18px] gap-y-[26px] max-[1121px]:grid-cols-4 max-[911px]:gap-x-3 max-[911px]:gap-y-5 max-[641px]:grid-cols-2">
-            <PublishedCards
-              rows={completedRows}
-              states={cardStates}
-              canSave={Boolean(user)}
-              savingIds={savingIds}
-              onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
-            />
-          </div>
-        </section>
+      {landing && visibleRows.length > 0 && <Discovery />}
+      {[
+        {
+          items: newRows,
+          label: "Recién agregadas",
+          href: "/biblioteca?sort=new",
+          Icon: Sparkles,
+        },
+        {
+          items: completedRows,
+          label: "Obras terminadas",
+          href: "/biblioteca?status=COMPLETED",
+          Icon: CheckCircle2,
+        },
+      ].map(
+        ({ items, label, href, Icon }) =>
+          items.length > 0 && (
+            <section key={label} aria-label={label}>
+              <div className="heading">
+                <h2>
+                  <Icon />
+                  {label}
+                </h2>
+                <a href={href}>
+                  Ver todas <ArrowRight />
+                </a>
+              </div>
+              <div className="catalog-grid grid grid-cols-6 gap-x-[18px] gap-y-[26px] max-[1121px]:grid-cols-4 max-[911px]:gap-x-3 max-[911px]:gap-y-5 max-[641px]:grid-cols-2">
+                <PublishedCards
+                  rows={items}
+                  states={cardStates}
+                  canSave={Boolean(user)}
+                  savingIds={savingIds}
+                  onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+                />
+              </div>
+            </section>
+          ),
       )}
     </>
   );

@@ -1,0 +1,145 @@
+.work-intro {
+  @apply relative isolate mb-9 overflow-hidden rounded-3xl border border-line bg-surface;
+}
+.work-panorama {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 340px;
+  background-size: cover;
+  background-position: 50% 32%;
+  z-index: -1;
+}
+.work-panorama:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(0deg, var(--color-surface) 2%, transparent 88%),
+    linear-gradient(90deg, #15131e33, #12111ae8 42%, #101018c4);
+}
+.work-layout {
+  display: grid;
+  grid-template-columns: minmax(160px, 23%) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 64px);
+  padding: clamp(24px, 4vw, 58px);
+  align-items: start;
+}
+.work-portrait {
+  width: 100%;
+  aspect-ratio: 0.72;
+  object-fit: cover;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px #0007;
+  border: 1px solid #ffffff30;
+}
+.work-intro h1 {
+  margin: 14px 0;
+  font-size: clamp(32px, 4vw, 54px);
+  text-wrap: balance;
+}
+.work-metrics,
+.work-metrics span {
+  @apply flex flex-wrap items-center gap-2 text-sm font-semibold;
+}
+.work-metrics {
+  @apply mb-4 gap-x-6 text-[#d9c8ff];
+}
+.work-intro .lib-genre-chip {
+  @apply min-h-9 border-white/15 bg-white/5 px-3 text-sm hover:border-accent hover:text-white;
+}
+.work-summary p {
+  max-width: 76ch;
+  white-space: pre-line;
+}
+.work-summary {
+  max-height: 15rem;
+  overflow: auto;
+  margin-block: 16px;
+}
+.work-summary p {
+  margin: 0;
+}
+.work-intro .actions {
+  margin-top: 20px;
+}
+.work-intro .lib-meta-grid {
+  @apply mt-6 border-0 border-t border-solid border-line bg-transparent p-0 pt-5;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+}
+.work-chapters .lib-chapter-list {
+  @apply overflow-hidden rounded-2xl border border-line bg-surface;
+}
+.work-chapters .lib-chapter-row {
+  @apply border-line px-4 last:border-none hover:bg-white/5;
+}
+.work-chapters .lib-read-toggle {
+  @apply min-h-11 border-white/15;
+}
+.work-chapters .lib-chapter-title {
+  @apply text-sm font-semibold;
+}
+.work-chapters .lib-chapter-thumb {
+  width: 42px;
+}
+.work-chapters .lib-chapters-head {
+  margin-bottom: 18px;
+}
+.work-chapters .chapter-count {
+  @apply rounded-lg bg-surface-raised px-2.5 py-1 text-sm tracking-normal text-accent;
+}
+.work-chapters label:focus-within {
+  outline: 2px solid var(--color-accent);
+}
+@media (max-width: 700px) {
+  .work-layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+    gap: 20px;
+  }
+  .work-portrait {
+    width: 140px;
+    margin: auto;
+  }
+  .work-panorama {
+    height: 260px;
+  }
+  .work-panorama:after {
+    background: linear-gradient(0deg, var(--color-surface) 3%, #17132255);
+  }
+  .work-intro .lib-badges,
+  .work-metrics {
+    justify-content: center;
+  }
+  .work-intro h1 {
+    text-align: center;
+    font-size: 28px;
+  }
+  .work-intro .actions > * {
+    width: 100%;
+  }
+  .work-intro select {
+    width: 100%;
+  }
+  .work-chapters .lib-chapter-link {
+    flex-basis: 100%;
+  }
+  .work-chapters .lib-chapter-row {
+    padding: 10px;
+    justify-content: flex-end;
+  }
+  .work-chapters .lib-read-toggle {
+    font-size: 12px;
+  }
+  .work-chapters .lib-chapters-head > div {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .work-chapters .lib-chapters-head label {
+    flex: 1;
+    min-width: 0;
+  }
+  .work-chapters input {
+    min-width: 0;
+    width: 100%;
+  }
+}

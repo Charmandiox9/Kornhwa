@@ -5,6 +5,9 @@
 @import "../features/account/account.css" layer(components);
 @import "../features/catalog/catalog.css" layer(components);
 @import "../features/library/library.css" layer(components);
+@import "../features/catalog/hero.css" layer(components);
+@import "../features/catalog/cards.css" layer(components);
+@import "../features/catalog/detail.css" layer(components);
 @import "../features/reader/reader.css" layer(components);
 @import "../features/studio/dashboard.css" layer(components);
 @import "../features/studio/editor.css" layer(components);

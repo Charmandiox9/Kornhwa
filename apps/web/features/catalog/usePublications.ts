@@ -58,6 +58,13 @@ export function usePublications(
   const completed = useResource<Summary>(
     home ? "/api/catalog/summary?status=COMPLETED&limit=6" : null,
   );
+  const additions = useResource<Summary>(
+    home ? "/api/catalog/summary?sort=new&limit=6" : null,
+  );
+  const newRows = useMemo(
+    () => (home ? cards(additions.result) : []),
+    [home, additions.result],
+  );
   const resource = library || search ? summary : feed;
   const rows = useMemo(
     () =>
@@ -83,6 +90,7 @@ export function usePublications(
     rows,
     featuredItems,
     completedRows,
+    newRows,
     genres: genres.result ?? [],
     total: summary.result?.total ?? 0,
     loading: !ready || resource.loading,

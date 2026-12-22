@@ -97,7 +97,8 @@ export function CatalogToolbar({
           value={sort}
           onChange={(e) => update({ sort: e.target.value })}
         >
-          <option value="">Recientes</option>
+          <option value="">Actualizadas</option>
+          <option value="new">Recién agregadas</option>
           <option value="title">Título A–Z</option>
         </Select>
       </div>

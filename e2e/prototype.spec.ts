@@ -55,6 +55,18 @@ for (const width of [360, 768, 1440]) {
     mode = "full";
     await retry.press("Enter");
     await expect(page.locator(".grid .title")).toHaveText(work.title);
+    await page
+      .getByRole("button", { name: "Lista", exact: true })
+      .press("Enter");
+    await expect(page.locator(".catalog-card p")).toHaveText(work.synopsis);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByRole("button", { name: "Cuadrícula" }).click();
+    await page.getByRole("button", { name: /Ver sinopsis/ }).press("Enter");
+    await expect(page.locator(".catalog-card-synopsis")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".catalog-card-synopsis")).toHaveCount(0);
     await expect(page.locator(".grid .chapter")).toHaveAttribute(
       "href",
       "/leer/first",
@@ -174,11 +186,27 @@ test("Inicio y Últimos usan listados acotados y filtran seguidas en el servidor
       return r.fulfill({
         json: {
           items: [
-            { ...work, featured, title: featured ? "Destacada" : "Terminada" },
+            {
+              ...work,
+              featured,
+              title: featured
+                ? "Destacada"
+                : p.get("sort") === "new"
+                  ? "Nueva"
+                  : "Terminada",
+            },
           ],
         },
       });
     }
+    if (pathname === "/api/catalog/stats/genres")
+      return r.fulfill({ json: [{ name: "Fantasía", workCount: 2 }] });
+    if (pathname === "/api/catalog/stats/trending")
+      return r.fulfill({
+        json: {
+          items: [{ ...work, readers: p.get("period") === "month" ? 10 : 2 }],
+        },
+      });
     if (pathname === "/api/catalog/latest") {
       expect(p.get("limit")).toBe("24");
       return r.fulfill({
@@ -200,9 +228,129 @@ test("Inicio y Últimos usan listados acotados y filtran seguidas en el servidor
   await page.goto("/");
   await page.getByRole("button", { name: "Solo esenciales" }).click();
   await expect(page.locator(".hero h1")).toHaveText("Destacada");
-  await expect(page.locator(".title")).toHaveText(["Reciente", "Terminada"]);
+  await expect(page.locator(".title")).toHaveText([
+    "Reciente",
+    "Nueva",
+    "Terminada",
+  ]);
+  await expect(page.getByText("2 lectores")).toBeVisible();
+  await page.getByRole("button", { name: "Mes", exact: true }).click();
+  await expect(page.getByText("10 lectores")).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Géneros populares" })
+      .getByRole("link", { name: /Fantasía/ }),
+  ).toHaveAttribute("href", "/biblioteca?genre=Fantas%C3%ADa");
   await page.goto("/ultimos");
   await page.getByRole("button", { name: "Seguidas" }).click();
   await expect(page.locator(".title")).toHaveText("Mi serie");
   expect(requests).not.toContain("/api/catalog");
+});
+
+for (const width of [360, 768, 1440]) {
+  test("Carrusel y ficha a " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const second = {
+      ...work,
+      id: "sol",
+      title: "Otra historia",
+      latestChapter: { ...work.latestChapter, id: "two", number: "43" },
+    };
+    await page.route("**/api/**", (r) => {
+      const { pathname, searchParams } = new URL(r.request().url());
+      if (pathname === "/api/catalog/summary")
+        return r.fulfill({
+          json: {
+            items:
+              searchParams.has("featured") ||
+              searchParams.get("genre") === "Fantasía"
+                ? [work, second]
+                : [],
+          },
+        });
+      if (pathname === "/api/catalog/latest")
+        return r.fulfill({
+          json: { items: [{ ...work.latestChapter, work }] },
+        });
+      if (pathname === "/api/catalog/works/sol")
+        return r.fulfill({
+          json: {
+            ...second,
+            chapters: [work.latestChapter, second.latestChapter],
+          },
+        });
+      if (pathname === "/api/catalog/works/sol/stats")
+        return r.fulfill({ json: { followers: 12 } });
+      if (pathname === "/api/catalog/stats/genres")
+        return r.fulfill({ json: [] });
+      if (pathname === "/api/catalog/stats/trending")
+        return r.fulfill({ json: { items: [] } });
+      return r.fulfill({ status: 401, json: {} });
+    });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Solo esenciales" }).click();
+    await page
+      .getByRole("button", { name: "Siguiente destacado" })
+      .press("ArrowRight");
+    await expect(page.locator(".hero h1")).toHaveText(second.title);
+    await expect(
+      page.getByRole("link", { name: "Leer capítulo" }),
+    ).toHaveAttribute("href", "/leer/two");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await page.getByRole("link", { name: "Ver ficha" }).click();
+    await expect(page.getByText("12 seguidores")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Empezar a leer" }),
+    ).toHaveAttribute("href", "/leer/first");
+    const similar = page.getByRole("region", { name: "Obras similares" });
+    await expect(
+      similar.getByRole("link", { name: /Luna de invierno/ }),
+    ).toHaveAttribute("href", "/obra/luna");
+    await expect(
+      similar.getByRole("link", { name: /Otra historia/ }),
+    ).toHaveCount(0);
+    const rows = page.locator(".lib-chapter-link");
+    await expect(rows.first()).toHaveAttribute("href", "/leer/two");
+    await page.getByRole("button", { name: "Más recientes" }).click();
+    await expect(rows.first()).toHaveAttribute("href", "/leer/first");
+    await page.getByLabel("Buscar capítulo").fill("43");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toHaveAttribute("href", "/leer/two");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}
+
+test("Continuar leyendo respeta la última lectura aunque el siguiente pendiente sea diferente", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === "/api/me")
+      return r.fulfill({ json: { id: "lector", roles: [] } });
+    if (pathname === "/api/library/collection")
+      return r.fulfill({
+        json: ["2026-01-01", "2026-02-02"].map((updatedAt, i) => ({
+          workId: "w" + i,
+          work: { ...work, title: "Obra " + i },
+          nextUnreadChapter: { id: "another", number: "92" },
+          progress: { updatedAt, chapterId: "resume" + i },
+          chapterCount: 42,
+          readCount: 2,
+        })),
+      });
+    if (pathname === "/api/catalog/genres") return r.fulfill({ json: [] });
+    return r.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/");
+  const first = page
+    .getByRole("region", { name: "Continuar leyendo" })
+    .locator('a[href^="/leer/"]')
+    .first();
+  await expect(first).toHaveAttribute("href", "/leer/resume1");
+  await expect(first).toContainText("Obra 1");
+  await expect(first).not.toContainText("92");
 });

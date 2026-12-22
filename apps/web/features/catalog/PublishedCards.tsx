@@ -14,13 +14,35 @@ export type CardLibraryState = {
   readCount: number;
 };
 
+const relativeTime = new Intl.RelativeTimeFormat("es", {
+  numeric: "auto",
+  style: "short",
+});
+function publicationTime(iso: string) {
+  const elapsed = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(elapsed)) return null;
+  if (elapsed < 60000) return "Ahora";
+  if (elapsed < 3600000)
+    return relativeTime.format(-Math.floor(elapsed / 60000), "minute");
+  if (elapsed < 86400000)
+    return relativeTime.format(-Math.floor(elapsed / 3600000), "hour");
+  if (elapsed < 604800000)
+    return relativeTime.format(-Math.floor(elapsed / 86400000), "day");
+  return new Date(iso).toLocaleDateString("es", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 export function PublishedCards({
   rows,
+  list = false,
   states,
   canSave = false,
   savingIds,
   onToggleSave,
 }: {
+  list?: boolean;
   rows: ReturnType<typeof usePublications>["rows"];
   states?: Record<string, CardLibraryState>;
   canSave?: boolean;
@@ -43,9 +65,15 @@ export function PublishedCards({
         : 0;
     const showSynopsis = openSynopsisId === c.id;
     const isSaving = savingIds?.has(w.id) ?? false;
-
+    const relativeDate = publicationTime(c.publishedAt);
     return (
-      <article key={c.id} className="group/card relative min-w-0">
+      <article
+        key={c.id}
+        className="catalog-card group/card relative min-w-0"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpenSynopsisId(null);
+        }}
+      >
         <div className="cover group relative block aspect-[0.72] w-full overflow-hidden rounded-[13px]">
           <a className="block size-full" href={"/obra/" + w.id}>
             <img
@@ -56,35 +84,18 @@ export function PublishedCards({
             />
           </a>
           <span className="lib-card-type">{typeLabel}</span>
-          {w.demography && (
-            <span className="lib-card-demography">{w.demography}</span>
-          )}
-          {statusLabel && (
-            <span className="lib-card-status">{statusLabel}</span>
-          )}
-          {progressPct > 0 && (
-            <div
-              className="absolute inset-x-0 bottom-0 h-1 bg-black/60"
-              aria-label={`Progreso: ${progressPct}%`}
-            >
-              <div
-                className="h-full bg-accent transition-all duration-200"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          )}
-          {showSynopsis && w.synopsis && (
-            <div className="absolute inset-0 z-10 flex flex-col justify-end bg-[#0e0c16eb] p-3 text-[12px] leading-[1.45] text-[#ebe7f5]">
-              <p className="m-0 line-clamp-6 text-[12px] leading-[1.45] text-[#ebe7f5]">
+          {!list && showSynopsis && w.synopsis && (
+            <div className="catalog-card-synopsis absolute inset-x-0 bottom-0 z-10 pb-15 flex flex-col justify-end bg-[#0e0c16eb] p-3 text-[12px] leading-[1.45] text-[#ebe7f5]">
+              <p className="m-0 max-[641px]:line-clamp-4 line-clamp-6 text-[12px] leading-[1.45] text-[#ebe7f5]">
                 {w.synopsis}
               </p>
             </div>
           )}
           <div className="absolute right-2 bottom-2 z-20 flex items-center gap-1.5 opacity-95">
-            {w.synopsis && (
+            {!list && w.synopsis && (
               <button
                 type="button"
-                className="flex size-8 pointer-coarse:size-11 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
+                className="flex size-9 max-[641px]:size-11 pointer-coarse:size-11 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
                 aria-label={
                   showSynopsis
                     ? `Ocultar sinopsis de ${w.title}`
@@ -102,7 +113,7 @@ export function PublishedCards({
             {canSave && onToggleSave && (
               <button
                 type="button"
-                className={`flex size-8 pointer-coarse:size-11 items-center justify-center rounded-full border bg-[#100e18e6] transition-colors ${
+                className={`flex size-9 max-[641px]:size-11 pointer-coarse:size-11 items-center justify-center rounded-full border bg-[#100e18e6] transition-colors ${
                   isSaved
                     ? "border-accent text-accent"
                     : "border-white/20 text-[#ebe7f5] hover:border-accent hover:text-accent"
@@ -125,20 +136,42 @@ export function PublishedCards({
           </div>
         </div>
         <a
-          className="title mt-3 mb-[3px] font-display text-[16px] font-extrabold tracking-[-0.25px] max-[641px]:text-[15px]"
+          className="title wrap-anywhere mt-3 mb-[3px] font-display text-[16px] font-extrabold tracking-[-0.25px] max-[641px]:text-[15px]"
           href={"/obra/" + w.id}
         >
           {w.title}
         </a>
+        <div className="catalog-card-meta">
+          {list && <span>{typeLabel}</span>}
+          {statusLabel && <span>{statusLabel}</span>}
+          {relativeDate && <time dateTime={c.publishedAt}>{relativeDate}</time>}
+        </div>
+        {list && w.synopsis && (
+          <p className="my-1 line-clamp-2 max-w-none wrap-anywhere text-sm text-muted max-[641px]:text-xs">
+            {w.synopsis}
+          </p>
+        )}
+        {totalChapters > 0 && (isSaved || readCount > 0) && (
+          <div
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuenow={readCount}
+            aria-valuemax={totalChapters}
+            className="catalog-card-progress"
+            aria-label={`Progreso: ${readCount} de ${totalChapters} capítulos`}
+          >
+            <span style={{ width: `${progressPct}%` }} />
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
-            className="chapter gap-[3px] text-[13px] text-[#b9afca] [&_svg]:w-[14px]"
+            className="chapter min-h-11 gap-[3px] text-[13px] text-[#b9afca] [&_svg]:w-[14px]"
             href={"/leer/" + c.id}
           >
             Capítulo {c.number}
             <ChevronRight />
           </a>
-          {state && readCount > 0 && (
+          {state && (isSaved || readCount > 0) && (
             <span className="text-[11px] font-semibold text-[#c5a6ff]">
               {pendingCount > 0 ? `${pendingCount} pend.` : "Al día"}
             </span>

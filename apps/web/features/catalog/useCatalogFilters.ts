@@ -15,7 +15,12 @@ function fromLocation() {
     type: Object.hasOwn(WORK_TYPE_LABELS, type) ? type : "",
     status: Object.hasOwn(WORK_STATUS_LABELS, status) ? status : "",
     genre: p.get("genre") ?? "",
-    sort: p.get("sort") === "title" ? "title" : "",
+    sort:
+      p.get("sort") === "title"
+        ? "title"
+        : p.get("sort") === "new"
+          ? "new"
+          : "",
     page:
       Number.isInteger(page) &&
       page > 0 &&

@@ -8,10 +8,11 @@ export function CardSkeleton({ count = 6 }: { count?: number }) {
       aria-label="Cargando publicaciones"
     >
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="min-w-0 animate-pulse">
+        <div key={index} className="min-w-0 motion-safe:animate-pulse">
           <div className="aspect-[0.72] w-full rounded-[13px] bg-[#1e1d26]" />
           <div className="mt-3 h-4 w-4/5 rounded bg-[#23212c]" />
           <div className="mt-2 h-3 w-1/2 rounded bg-[#1d1c25]" />
+          <div className="my-4 h-3 w-2/3 rounded bg-surface" />
         </div>
       ))}
     </div>

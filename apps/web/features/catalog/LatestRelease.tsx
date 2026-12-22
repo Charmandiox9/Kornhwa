@@ -24,16 +24,19 @@ export function LatestRelease({
 
   return (
     <section
-      className="hero relative isolate mt-[30px] flex min-h-[388px] items-center overflow-hidden rounded-[22px] px-[4%] pt-[42px] pb-[61px] max-[641px]:mt-[17px] max-[641px]:min-h-[432px] max-[641px]:items-end max-[641px]:rounded-2xl max-[641px]:px-[18px] max-[641px]:pt-[150px] max-[641px]:pb-[60px]"
+      className="hero release-hero"
       aria-label="Destacados"
       aria-roledescription={hasMultiple ? "carrusel" : undefined}
-      style={{
-        backgroundImage:
-          "url(" + (active.c.coverUrl || workCover(active.w)) + ")",
-      }}
     >
-      <div className="w-[52%] max-[1121px]:w-[60%] max-[911px]:w-[69%] max-[641px]:w-full">
-        <div className="flex items-center gap-[9px] text-[12px] font-[750] tracking-[1.7px] text-[#c5a6ff]">
+      <div
+        className="release-hero__backdrop"
+        style={{
+          backgroundImage: `url("${active.c.coverUrl || workCover(active.w)}")`,
+        }}
+        aria-hidden="true"
+      />
+      <div className="release-hero__copy" aria-live="polite" aria-atomic="true">
+        <div className="release-hero__eyebrow">
           <Flame size={17} />{" "}
           {active.w.featured ? "OBRA DESTACADA" : "ÚLTIMA PUBLICACIÓN"}
         </div>
@@ -44,8 +47,8 @@ export function LatestRelease({
           <b>{WORK_TYPE_LABELS[active.w.type] ?? active.w.type}</b>
           <span>Cap. {active.c.number}</span>
         </div>
-        <p className="max-[641px]:line-clamp-2">{active.w.synopsis}</p>
-        <div className="actions">
+        <p className="release-hero__synopsis">{active.w.synopsis}</p>
+        <div className="actions release-hero__actions">
           <a className="primary" href={"/leer/" + active.c.id}>
             <BookOpen />
             Leer capítulo
@@ -55,11 +58,34 @@ export function LatestRelease({
           </a>
         </div>
       </div>
+      <a
+        className="release-hero__cover-link"
+        href={"/obra/" + active.w.id}
+        tabIndex={-1}
+        aria-hidden="true"
+      >
+        <img className="release-hero__cover" src={workCover(active.w)} alt="" />
+      </a>
       {hasMultiple && (
-        <div className="absolute right-5 bottom-5 flex items-center gap-2 max-[641px]:right-4 max-[641px]:bottom-3.5">
+        <div
+          className="release-hero__controls"
+          role="group"
+          aria-label="Controles de destacados"
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const next =
+              (safeIndex + (e.key === "ArrowRight" ? 1 : -1) + slides.length) %
+              slides.length;
+            setIndex(next);
+            e.currentTarget
+              .querySelectorAll<HTMLButtonElement>(".release-hero__dot")
+              [next]?.focus();
+          }}
+        >
           <button
             type="button"
-            className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#120f1dd9] text-[#f4f1fc] hover:border-accent hover:text-accent"
+            className="release-hero__arrow"
             aria-label="Destacado anterior"
             onClick={() =>
               setIndex((prev) => (prev - 1 + slides.length) % slides.length)
@@ -68,7 +94,7 @@ export function LatestRelease({
             <ChevronLeft size={16} />
           </button>
           <div
-            className="flex items-center gap-1.5"
+            className="flex items-center"
             role="group"
             aria-label="Seleccionar destacado"
           >
@@ -79,17 +105,13 @@ export function LatestRelease({
                 aria-label={`Ver destacado ${slideIndex + 1}: ${slide.w.title}`}
                 aria-current={slideIndex === safeIndex ? "true" : undefined}
                 onClick={() => setIndex(slideIndex)}
-                className={`h-2 rounded-full transition-all ${
-                  slideIndex === safeIndex
-                    ? "w-5 bg-accent"
-                    : "w-2 bg-white/35 hover:bg-white/60"
-                }`}
+                className="release-hero__dot"
               />
             ))}
           </div>
           <button
             type="button"
-            className="flex size-9 items-center justify-center rounded-full border border-white/20 bg-[#120f1dd9] text-[#f4f1fc] hover:border-accent hover:text-accent"
+            className="release-hero__arrow"
             aria-label="Siguiente destacado"
             onClick={() => setIndex((prev) => (prev + 1) % slides.length)}
           >
