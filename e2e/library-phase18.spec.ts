@@ -1,0 +1,262 @@
+import { test, expect } from "@playwright/test";
+
+const user = { id: "reader-1", name: "Lectora", roles: [] };
+const sampleWork = {
+  id: "luna",
+  title: "Luna de invierno",
+  aliases: [],
+  genres: ["Fantasía"],
+  status: "ONGOING",
+  type: "MANHWA",
+  coverUrl: "/art/0.webp",
+  synopsis: "Una noche de invierno.",
+  chapterCount: 2,
+  chapters: [
+    {
+      id: "ch1",
+      number: "1",
+      title: "Inicio",
+      publishedAt: "2026-12-01T00:00:00Z",
+    },
+    {
+      id: "ch2",
+      number: "2",
+      title: "Regreso",
+      publishedAt: "2026-12-10T00:00:00Z",
+    },
+  ],
+};
+
+test("Notificaciones permiten marcar individual y todas con teclado", async ({
+  page,
+}) => {
+  const notifications = [
+    {
+      id: "ch2",
+      workTitle: "Luna de invierno",
+      number: "2",
+      title: "Regreso",
+      publishedAt: "2026-12-10T00:00:00Z",
+      read: false,
+    },
+    {
+      id: "ch1",
+      workTitle: "Luna de invierno",
+      number: "1",
+      title: "Inicio",
+      publishedAt: "2026-12-01T00:00:00Z",
+      read: false,
+    },
+  ];
+  await page.route("**/api/**", (route) => {
+    const req = route.request();
+    const { pathname } = new URL(req.url());
+    if (pathname === "/api/me") return route.fulfill({ json: user });
+    if (pathname === "/api/library/notifications" && req.method() === "GET") {
+      return route.fulfill({
+        json: {
+          unread: notifications.filter((n) => !n.read).length,
+          total: notifications.length,
+          items: notifications,
+        },
+      });
+    }
+    if (pathname === "/api/library/notifications/ch2/read") {
+      notifications[0].read = true;
+      return route.fulfill({ json: { read: true } });
+    }
+    if (pathname === "/api/library/notifications/read-all") {
+      for (const n of notifications) n.read = true;
+      return route.fulfill({ json: { readAll: true, marked: 2 } });
+    }
+    if (pathname === "/api/library/collection")
+      return route.fulfill({ json: [] });
+    if (pathname === "/api/library/history")
+      return route.fulfill({
+        json: { items: [], hasMore: false, nextOffset: null },
+      });
+    if (pathname === "/api/catalog/genres") return route.fulfill({ json: [] });
+    return route.fulfill({ json: { items: [] } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Solo esenciales" }).click();
+  const bell = page.getByRole("button", { name: /Notificaciones, 2 sin leer/ });
+  await expect(bell).toBeVisible();
+  await bell.click();
+  await expect(
+    page.getByRole("dialog", { name: "Notificaciones" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Marcar capítulo 2 como leído" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /Notificaciones, 1 sin leer/ }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Marcar todas" }).click();
+  await expect(
+    page.getByRole("button", { name: "Notificaciones", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "Notificaciones" }),
+  ).toHaveCount(0);
+});
+
+for (const width of [360, 768, 1440]) {
+  test(`Organizador de obra y listas personales a ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let favorite = false;
+    const lists: { id: string; name: string; works: string[] }[] = [
+      { id: "l1", name: "Favoritas de invierno", works: [] },
+    ];
+    await page.route("**/api/**", async (route) => {
+      const req = route.request();
+      const { pathname } = new URL(req.url());
+      if (pathname === "/api/me") return route.fulfill({ json: user });
+      if (pathname === "/api/library/notifications")
+        return route.fulfill({ json: { unread: 0, total: 0, items: [] } });
+      if (pathname === "/api/catalog/works/luna")
+        return route.fulfill({ json: sampleWork });
+      if (pathname === "/api/catalog/works/luna/stats")
+        return route.fulfill({ json: { followers: 3, publishedChapters: 2 } });
+      if (pathname === "/api/catalog/summary")
+        return route.fulfill({ json: { items: [] } });
+      if (pathname === "/api/library/works/luna")
+        return route.fulfill({
+          json: { collection: null, progress: null, readChapterIds: [] },
+        });
+      if (pathname === "/api/library/organizer")
+        return route.fulfill({
+          json: {
+            favorite,
+            lists: lists.map((l) => ({
+              id: l.id,
+              name: l.name,
+              included: l.works.includes("luna"),
+            })),
+          },
+        });
+      if (pathname === "/api/library/favorites/luna") {
+        favorite = req.method() === "PUT";
+        return route.fulfill({ json: { favorite } });
+      }
+      if (pathname === "/api/library/favorites") {
+        const items = favorite
+          ? [
+              {
+                id: "luna",
+                title: sampleWork.title,
+                coverUrl: sampleWork.coverUrl,
+                type: sampleWork.type,
+              },
+            ]
+          : [];
+        return route.fulfill({ json: { items, total: items.length } });
+      }
+      if (pathname === "/api/library/lists" && req.method() === "GET")
+        return route.fulfill({
+          json: lists.map((l) => ({
+            id: l.id,
+            name: l.name,
+            count: l.works.length,
+          })),
+        });
+      if (pathname === "/api/library/lists" && req.method() === "POST") {
+        const body = req.postDataJSON() as { name: string };
+        const created = {
+          id: `l${lists.length + 1}`,
+          name: body.name,
+          works: [],
+        };
+        lists.push(created);
+        return route.fulfill({
+          json: { id: created.id, name: created.name, count: 0 },
+        });
+      }
+      const listMatch = pathname.match(/^\/api\/library\/lists\/([^/]+)$/);
+      if (listMatch && req.method() === "PATCH") {
+        const body = req.postDataJSON() as { name: string };
+        const found = lists.find((l) => l.id === listMatch[1]);
+        if (found) found.name = body.name;
+        return route.fulfill({ json: { id: listMatch[1], name: body.name } });
+      }
+      if (listMatch && req.method() === "DELETE") {
+        const idx = lists.findIndex((l) => l.id === listMatch[1]);
+        if (idx >= 0) lists.splice(idx, 1);
+        return route.fulfill({ json: { removed: true } });
+      }
+      const listWorksMatch = pathname.match(
+        /^\/api\/library\/lists\/([^/]+)\/works$/,
+      );
+      if (listWorksMatch) {
+        const found = lists.find((l) => l.id === listWorksMatch[1]);
+        const items =
+          found && found.works.includes("luna")
+            ? [
+                {
+                  id: "luna",
+                  title: sampleWork.title,
+                  coverUrl: sampleWork.coverUrl,
+                  type: sampleWork.type,
+                },
+              ]
+            : [];
+        return route.fulfill({ json: { items, total: items.length } });
+      }
+      const listWorkMatch = pathname.match(
+        /^\/api\/library\/lists\/([^/]+)\/works\/([^/]+)$/,
+      );
+      if (listWorkMatch) {
+        const found = lists.find((l) => l.id === listWorkMatch[1]);
+        if (found) {
+          if (req.method() === "PUT" && !found.works.includes(listWorkMatch[2]))
+            found.works.push(listWorkMatch[2]);
+          if (req.method() === "DELETE")
+            found.works = found.works.filter((id) => id !== listWorkMatch[2]);
+        }
+        return route.fulfill({ json: { included: req.method() === "PUT" } });
+      }
+      if (pathname === "/api/library/collection")
+        return route.fulfill({ json: [] });
+      if (pathname === "/api/library/history")
+        return route.fulfill({
+          json: { items: [], hasMore: false, nextOffset: null },
+        });
+      return route.fulfill({ status: 404, json: {} });
+    });
+
+    await page.goto("/obra/luna");
+    await page.getByRole("button", { name: "Solo esenciales" }).click();
+    await page.getByRole("button", { name: "Añadir a favoritos" }).click();
+    await expect(
+      page.getByRole("button", { name: "En favoritos" }),
+    ).toBeVisible();
+    await page.getByLabel("Favoritas de invierno").check();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+
+    await page.goto("/mi-biblioteca");
+    await expect(
+      page
+        .getByRole("region", { name: "Favoritos" })
+        .getByText("Luna de invierno"),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Listas personales" })
+        .getByText("Luna de invierno"),
+    ).toBeVisible();
+    await page.getByLabel("Nombre de la lista").fill("Releer");
+    await page.getByRole("button", { name: "Crear lista" }).click();
+    await expect(
+      page.getByRole("button", { name: "Releer (0)" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}

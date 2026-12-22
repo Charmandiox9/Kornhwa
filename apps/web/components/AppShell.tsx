@@ -20,6 +20,7 @@ import { CatalogView } from "@/features/catalog/CatalogView";
 import { WorkDetail } from "@/features/catalog/WorkDetail";
 import { PublishedReader } from "@/features/reader/PublishedReader";
 import { MyLibrary } from "@/features/library/MyLibrary";
+import { NotificationBell } from "@/features/library/NotificationBell";
 import Admin from "@/features/admin/Admin";
 import Publisher from "@/features/studio/Publisher";
 const links = [
@@ -167,6 +168,7 @@ export default function AppShell({
               </button>
             )}
           </label>
+          {user && <NotificationBell />}
           <button
             className="size-11 shrink-0 rounded-full border border-[#57417f] bg-[#32274b] text-[#c5abff] "
             aria-label="Cuenta"

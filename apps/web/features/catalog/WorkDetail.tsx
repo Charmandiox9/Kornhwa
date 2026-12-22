@@ -30,6 +30,7 @@ import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
+import { WorkOrganizer } from "@/features/library/WorkOrganizer";
 
 export function WorkDetail({
   id,
@@ -456,6 +457,12 @@ export function WorkDetail({
               </div>
             </div>
           </section>
+
+          {user && (
+            <div className="mb-6">
+              <WorkOrganizer workId={work.id} />
+            </div>
+          )}
 
           <section className="work-chapters" aria-label="Listado de capítulos">
             <div className="lib-chapters-head">

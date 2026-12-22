@@ -1,5 +1,12 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 18 · Favoritos, listas personales y notificaciones (22 de diciembre de 2026)
+
+- **Datos.** Aplicar la migración `20261222120000_library_lists_notifications` antes de actualizar la API. Se añaden los modelos `Favorite`, `PersonalList`, `PersonalListItem` y `ReadNotification` con claves compuestas e índices por usuario y fecha, además de unicidad de nombre de lista por cuenta.
+- **API.** `LibraryController` y `LibraryService` exponen favoritos (`GET/PUT/DELETE /api/library/favorites`), listas personales (`GET/POST /api/library/lists`, `PATCH/DELETE /api/library/lists/:listId`, `GET/PUT/DELETE /api/library/lists/:listId/works`), organizador de obra (`GET /api/library/organizer?workId=...`) y notificaciones derivadas de obras en estado `FOLLOWING` (`GET /api/library/notifications`, `PUT /api/library/notifications/read-all`, `PUT /api/library/notifications/:chapterId/read`). Todas las rutas exigen sesión y validan pertenencia, visibilidad y cabecera/origen en mutaciones con `Cache-Control: no-store`.
+- **Interfaz y auditoría.** Se corrigieron el envío de `JSON.stringify` al crear/renombrar listas, la limpieza de resultados al eliminar la última lista, las etiquetas de tipo de obra en `PersonalLists.tsx` y la actualización optimista con reversión en error de `WorkOrganizer.tsx`. Se integraron `NotificationBell` en `AppShell`, `WorkOrganizer` en `WorkDetail` y `PersonalLists` (favoritos y listas) en `MyLibrary` solo con sesión activa.
+- **Verificación.** Tipos (`pnpm typecheck` 5/5), pruebas unitarias API (8 suites, 35/35), compilación de producción (`pnpm build` 4/4 y `@kornhwa/web build`), `prisma validate` y Playwright (`e2e/library-phase18.spec.ts` 4/4 y `e2e/prototype.spec.ts` 10/10 a 360, 768 y 1440 px) en verde. Sin ejecutar Docker; queda pendiente aplicar la migración en PostgreSQL real y probar notificaciones y listas con dos cuentas reales en integración.
+
 ## Fase 17 · Lectura y recuperación de posición (22 de diciembre de 2026)
 
 - **Lectura.** En modo paginado se puede tocar un lateral o deslizar horizontalmente. La dirección japonesa invierte ambos gestos y las flechas. El centro alterna los controles. La doble página se activa a partir de 800 px. La barra permite saltar de página con teclado o arrastrando. El selector de capítulos admite búsqueda y paginación de 25 en 25.

@@ -17,6 +17,7 @@ import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 import { HistoryPanel } from "./HistoryPanel";
+import { PersonalLists } from "./PersonalLists";
 
 export function MyLibrary({
   user,
@@ -416,6 +417,8 @@ export function MyLibrary({
           })}
         </div>
       )}
+      <PersonalLists mode="favorites" />
+      <PersonalLists mode="lists" />
       <HistoryPanel />
     </section>
   );
