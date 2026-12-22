@@ -289,18 +289,104 @@ export function useStudio({
     setForm("edit-work");
   }
 
-  const notify = useCallback((toast: StudioToastInput) => {
-    const options = {
-      title: toast.title,
-      ...(toast.message ? { description: toast.message } : {}),
-      duration:
-        toast.kind === "error" || toast.kind === "warning" ? 10000 : 6500,
-    };
-    if (toast.kind === "success") sileo.success(options);
-    else if (toast.kind === "error") sileo.error(options);
-    else if (toast.kind === "warning") sileo.warning(options);
-    else sileo.info(options);
-  }, []);
+  const activeProcessingRef = useRef<Map<string, boolean>>(new Map());
+
+  const notify = useCallback(
+    (toast: StudioToastInput & { duration?: number }) => {
+      const defaultDuration =
+        toast.kind === "error" || toast.kind === "warning" ? 10000 : 6500;
+      const options = {
+        title: toast.title,
+        ...(toast.message ? { description: toast.message } : {}),
+        duration: toast.duration ?? defaultDuration,
+      };
+      if (toast.kind === "success") sileo.success(options);
+      else if (toast.kind === "error") sileo.error(options);
+      else if (toast.kind === "warning") sileo.warning(options);
+      else sileo.info(options);
+    },
+    [],
+  );
+
+  // Notify when chapters finish background processing (READY or FAILED)
+  useEffect(() => {
+    const nextProcessing = new Map<string, boolean>();
+    const completedReady: Array<{ work: Work; chapter: Chapter }> = [];
+    const completedFailed: Array<{ work: Work; chapter: Chapter }> = [];
+
+    for (const w of works) {
+      for (const c of w.chapters) {
+        const isProcessing =
+          Boolean(c.job && !terminal.includes(c.job.status)) ||
+          c.revisionStatus === "PROCESSING";
+        if (isProcessing) {
+          nextProcessing.set(c.id, true);
+        } else if (activeProcessingRef.current.has(c.id)) {
+          if (
+            c.revisionStatus === "READY" &&
+            c.pages.length > 0 &&
+            c.job?.status !== "FAILED"
+          ) {
+            completedReady.push({ work: w, chapter: c });
+          } else if (
+            c.job?.status === "FAILED" ||
+            c.revisionStatus === "FAILED"
+          ) {
+            completedFailed.push({ work: w, chapter: c });
+          }
+        }
+      }
+    }
+
+    activeProcessingRef.current = nextProcessing;
+
+    if (completedReady.length > 0 && completedReady.length <= 2) {
+      for (const { work: w, chapter: c } of completedReady) {
+        notify({
+          kind: "info",
+          title: `Cap. ${c.number} de ${w.title} listo para publicar`,
+          message: `Procesamiento completado (${c.pages.length} ${c.pages.length === 1 ? "página" : "páginas"}). Ya puedes revisarlo y publicarlo.`,
+          duration: 7000,
+        });
+      }
+    } else if (completedReady.length >= 3) {
+      const workTitles = Array.from(
+        new Set(completedReady.map((item) => item.work.title)),
+      );
+      const worksSummary =
+        workTitles.length === 1
+          ? workTitles[0]
+          : `${workTitles.slice(0, 2).join(", ")}${workTitles.length > 2 ? ` y ${workTitles.length - 2} más` : ""}`;
+      notify({
+        kind: "info",
+        title: `${completedReady.length} capítulos listos para publicar`,
+        message: `${worksSummary}. Ya pueden revisarse y publicarse en masa.`,
+        duration: 7500,
+      });
+    }
+
+    if (completedFailed.length > 0) {
+      const failedSummary =
+        completedFailed.length === 1
+          ? `Cap. ${completedFailed[0].chapter.number} de ${completedFailed[0].work.title}`
+          : completedFailed
+              .slice(0, 3)
+              .map((item) => `Cap. ${item.chapter.number} (${item.work.title})`)
+              .join(", ") +
+            (completedFailed.length > 3
+              ? ` y ${completedFailed.length - 3} más`
+              : "");
+      notify({
+        kind: "warning",
+        title:
+          completedFailed.length === 1
+            ? "Error al procesar capítulo"
+            : `${completedFailed.length} capítulos fallaron al procesar`,
+        message: `${failedSummary}. Revísalos para reintentar.`,
+        duration: 9000,
+      });
+    }
+  }, [works, notify]);
 
   function openImportModal() {
     setError("");
@@ -518,6 +604,7 @@ export function useStudio({
       await uploadWorkCover(work.id, file);
       await refresh();
       setNotice("Portada actualizada.");
+      notify({ kind: "success", title: "Portada actualizada." });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -719,11 +806,11 @@ export function useStudio({
               `Obra actualizada, pero no se pudo subir la portada: ${coverError}`,
             );
           } else {
-            setNotice(
-              pendingCover
-                ? "Obra y portada actualizadas."
-                : "Obra actualizada.",
-            );
+            const message = pendingCover
+              ? "Obra y portada actualizadas."
+              : "Obra actualizada.";
+            setNotice(message);
+            notify({ kind: "success", title: message });
           }
           return;
         }
@@ -753,7 +840,11 @@ export function useStudio({
             `Obra creada, pero no se pudo subir la portada: ${coverError}`,
           );
         } else {
-          setNotice(pendingCover ? "Obra y portada creadas." : "Obra creada.");
+          const message = pendingCover
+            ? "Obra y portada creadas."
+            : "Obra creada.";
+          setNotice(message);
+          notify({ kind: "success", title: message });
         }
       });
     } finally {
@@ -778,7 +869,9 @@ export function useStudio({
         await refresh();
         setChapterId(c.id);
         setForm(null);
-        setNotice("Capítulo creado. Ya puedes importar las páginas.");
+        const message = "Capítulo creado. Ya puedes importar las páginas.";
+        setNotice(message);
+        notify({ kind: "success", title: message });
       });
     } finally {
       setSavingForm(false);
@@ -818,15 +911,18 @@ export function useStudio({
       if (form === "create-work" || form === "edit-work") {
         event.preventDefault();
         selectModalCover(images[0]);
-        setNotice("Portada pegada desde el portapapeles.");
+        const message = "Portada pegada desde el portapapeles.";
+        setNotice(message);
+        notify({ kind: "success", title: message });
       } else if (chapter && !form && !confirm) {
         event.preventDefault();
         upload(images);
-        setNotice(
+        const message =
           images.length === 1
             ? "Imagen pegada desde el portapapeles."
-            : `${images.length} imágenes pegadas desde el portapapeles.`,
-        );
+            : `${images.length} imágenes pegadas desde el portapapeles.`;
+        setNotice(message);
+        notify({ kind: "success", title: message });
       } else if (work && work.status !== "WITHDRAWN" && !form && !confirm) {
         event.preventDefault();
         void handleUpdateWorkCover(images[0]);
@@ -940,7 +1036,9 @@ export function useStudio({
     await action(async () => {
       await request(`/chapters/${chapter.id}/revisions`, { method: "POST" });
       updateChapter(await request<Chapter>(`/chapters/${chapter.id}`));
-      setNotice("Nueva revisión lista para corregir.");
+      const message = "Nueva revisión lista para corregir.";
+      setNotice(message);
+      notify({ kind: "success", title: message });
     });
   }
 
@@ -961,7 +1059,9 @@ export function useStudio({
       if ("pages" in result) updateChapter(result);
       else updateChapter({ ...chapter, pages: next, version: result.version });
       setDraftPages(null);
-      setNotice("Orden guardado.");
+      const message = "Orden guardado.";
+      setNotice(message);
+      notify({ kind: "success", title: message });
       setUndoPages(null);
     } catch (e) {
       setDraftPages(null);
@@ -1004,6 +1104,13 @@ export function useStudio({
       setConfirm(false);
       setPreview(false);
       setNotice("Capítulo publicado.");
+      notify({
+        kind: "success",
+        title: "Capítulo publicado.",
+        message: work
+          ? `${work.title} · Cap. ${chapter.number} ya está disponible para lectura.`
+          : `Cap. ${chapter.number} ya está disponible para lectura.`,
+      });
     });
   }
 
@@ -1015,13 +1122,17 @@ export function useStudio({
           method: "POST",
         });
         await refresh();
-        setNotice("Capítulo retirado de lectura pública.");
+        const message = "Capítulo retirado de lectura pública.";
+        setNotice(message);
+        notify({ kind: "success", title: message });
       } else {
         await request(`/works/${withdrawTarget.work.id}/withdraw`, {
           method: "POST",
         });
         await refresh();
-        setNotice("Obra retirada de lectura pública.");
+        const message = "Obra retirada de lectura pública.";
+        setNotice(message);
+        notify({ kind: "success", title: message });
       }
       setWithdrawTarget(null);
     });

@@ -49,7 +49,6 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
     loading,
     error,
     setError,
-    notice,
     setPreview,
     setUndoPages,
     confirm,
@@ -177,11 +176,6 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
             <X size={17} />
           </button>
         </div>
-      )}
-      {notice && (
-        <p className="pub-notice" role="status">
-          {notice}
-        </p>
       )}
 
       {loading ? (
