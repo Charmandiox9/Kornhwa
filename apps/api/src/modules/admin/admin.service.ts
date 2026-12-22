@@ -15,10 +15,12 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { AuthService } from "../auth/auth.service";
 import { DatabaseService } from "../../infrastructure/database/database.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const ASSIGNABLE_ROLES = new Set<AdminAssignableRole>(["PUBLISHER", "ADMIN"]);
@@ -63,6 +65,7 @@ export class AdminService {
   constructor(
     private readonly db: DatabaseService,
     private readonly auth: AuthService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
 
   private async requireAdmin(
@@ -491,6 +494,7 @@ export class AdminService {
         },
       });
     });
+    await this.cache?.bumpNamespace("catalog");
     return { id: workId, featured };
   }
 

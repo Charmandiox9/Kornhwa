@@ -15,10 +15,12 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
 import { DatabaseService } from "../../infrastructure/database/database.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 import { saveCover } from "../../infrastructure/storage/covers";
 import { discardFiles } from "../../infrastructure/storage/object-storage";
 import { StudioAccessService } from "./studio-access.service";
@@ -37,6 +39,7 @@ export class WorksService {
   constructor(
     private readonly db: DatabaseService,
     private readonly access: StudioAccessService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
   private async latestImportJobs(
     db: Prisma.TransactionClient | DatabaseService,
@@ -347,6 +350,7 @@ export class WorksService {
         },
       });
     });
+    await this.cache?.bumpNamespace("catalog");
     return { withdrawn: true };
   }
 }

@@ -11,9 +11,11 @@ import {
   BadRequestException,
   ConflictException,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import { DatabaseService } from "../../infrastructure/database/database.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 import { receiveFiles } from "./uploads";
 import {
   copyObject,
@@ -30,6 +32,7 @@ export class ChaptersService {
   constructor(
     private readonly db: DatabaseService,
     private readonly access: StudioAccessService,
+    @Optional() private readonly cache?: CacheService,
   ) {}
   private async chapter(
     id: string,
@@ -984,6 +987,7 @@ export class ChaptersService {
           metadata: { revisionId: r.id },
         },
       });
+      await this.cache?.bumpNamespace("catalog");
       return { published: true };
     });
   }
@@ -1117,6 +1121,7 @@ export class ChaptersService {
         },
       });
     });
+    await this.cache?.bumpNamespace("catalog");
     return { withdrawn: true };
   }
 }

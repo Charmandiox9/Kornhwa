@@ -427,6 +427,48 @@ export class CatalogService {
     page?: string;
     featured?: string;
   }) {
+    const canCache = !params.readState && !params.userId;
+    if (canCache && this.cache) {
+      const ttl = params.featured === "true" ? 600 : 60;
+      const cacheKey = `summary:${JSON.stringify({
+        q: params.q ?? "",
+        type: params.type ?? "",
+        genre: params.genre ?? "",
+        excludeGenre: params.excludeGenre ?? "",
+        status: params.status ?? "",
+        demography: params.demography ?? "",
+        year: params.year ?? "",
+        author: params.author ?? "",
+        minChapters: params.minChapters ?? "",
+        sort: params.sort ?? "",
+        limit: params.limit ?? "",
+        cursor: params.cursor ?? "",
+        page: params.page ?? "",
+        featured: params.featured ?? "",
+      })}`;
+      return this.cachedPublic(cacheKey, ttl, () => this.runSummary(params));
+    }
+    return this.runSummary(params);
+  }
+
+  private async runSummary(params: {
+    q?: string;
+    type?: string;
+    genre?: string;
+    excludeGenre?: string;
+    status?: string;
+    demography?: string;
+    year?: string;
+    author?: string;
+    minChapters?: string;
+    readState?: string;
+    userId?: string;
+    sort?: string;
+    limit?: string;
+    cursor?: string;
+    page?: string;
+    featured?: string;
+  }) {
     const limit = parseLimit(params.limit, 24, 100);
     const requestedPage =
       params.page === undefined ? undefined : Number(params.page);
@@ -639,6 +681,17 @@ export class CatalogService {
     params: { type?: string; limit?: string; cursor?: string },
     followingUserId?: string,
   ) {
+    if (!followingUserId && this.cache) {
+      const key = `latest:${params.type ?? ""}:${params.limit ?? ""}:${params.cursor ?? ""}`;
+      return this.cachedPublic(key, 30, () => this.runLatest(params));
+    }
+    return this.runLatest(params, followingUserId);
+  }
+
+  private async runLatest(
+    params: { type?: string; limit?: string; cursor?: string },
+    followingUserId?: string,
+  ) {
     const limit = parseLimit(params.limit, 24, 100);
     const cursorId = decodeCursor(params.cursor);
     if (params.cursor && !cursorId) {
@@ -796,7 +849,7 @@ export class CatalogService {
   }
 
   async genres() {
-    return this.cachedPublic("genres", 60, async () => {
+    return this.cachedPublic("genres", 3600, async () => {
       const rows = await this.db.genre.findMany({
         where: {
           works: {
@@ -822,7 +875,7 @@ export class CatalogService {
       days === 1 ? "day" : days === 30 ? "month" : "week";
     return this.cachedPublic(
       `trending:${normalizedPeriod}:${limit}`,
-      60,
+      900,
       async () => {
         const since = new Date(Date.now() - days * 86_400_000);
 
@@ -879,7 +932,7 @@ export class CatalogService {
 
   async popularGenres(limitRaw?: string) {
     const limit = parseLimit(limitRaw, 12, 50);
-    return this.cachedPublic(`popular-genres:${limit}`, 60, async () => {
+    return this.cachedPublic(`popular-genres:${limit}`, 3600, async () => {
       const rows = await this.db.genre.findMany({
         where: {
           works: {
@@ -915,54 +968,58 @@ export class CatalogService {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Esta obra no está disponible.");
     }
-    const workExists = await this.db.work.findFirst({
-      where: { id, ...visible, chapters: { some: published } },
-      select: { id: true },
+    return this.cachedPublic(`work-stats:${id}`, 300, async () => {
+      const workExists = await this.db.work.findFirst({
+        where: { id, ...visible, chapters: { some: published } },
+        select: { id: true },
+      });
+      if (!workExists) {
+        throw new NotFoundException("Esta obra no está disponible.");
+      }
+      const [followers, readEvents, publishedChapters, ratings] =
+        await Promise.all([
+          this.db.collection.count({
+            where: { workId: id, status: "FOLLOWING" },
+          }),
+          this.db.readChapter.count({ where: { chapter: { workId: id } } }),
+          this.db.chapter.count({ where: { workId: id, ...published } }),
+          this.db.workRating.aggregate({
+            where: { workId: id },
+            _avg: { score: true },
+            _count: { score: true },
+          }),
+        ]);
+      const ratingCount = ratings._count.score;
+      const ratingAverage =
+        ratingCount > 0 && ratings._avg.score !== null
+          ? Math.round(ratings._avg.score * 10) / 10
+          : null;
+      return {
+        workId: id,
+        followers,
+        readEvents,
+        publishedChapters,
+        ratingAverage,
+        ratingCount,
+      };
     });
-    if (!workExists) {
-      throw new NotFoundException("Esta obra no está disponible.");
-    }
-    const [followers, readEvents, publishedChapters, ratings] =
-      await Promise.all([
-        this.db.collection.count({
-          where: { workId: id, status: "FOLLOWING" },
-        }),
-        this.db.readChapter.count({ where: { chapter: { workId: id } } }),
-        this.db.chapter.count({ where: { workId: id, ...published } }),
-        this.db.workRating.aggregate({
-          where: { workId: id },
-          _avg: { score: true },
-          _count: { score: true },
-        }),
-      ]);
-    const ratingCount = ratings._count.score;
-    const ratingAverage =
-      ratingCount > 0 && ratings._avg.score !== null
-        ? Math.round(ratings._avg.score * 10) / 10
-        : null;
-    return {
-      workId: id,
-      followers,
-      readEvents,
-      publishedChapters,
-      ratingAverage,
-      ratingCount,
-    };
   }
 
   async work(id: string) {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Esta obra no está disponible.");
     }
-    const row = await this.db.work.findFirst({
-      where: { id, ...visible, chapters: { some: published } },
-      select: workSummarySelect,
+    return this.cachedPublic(`work:${id}`, 300, async () => {
+      const row = await this.db.work.findFirst({
+        where: { id, ...visible, chapters: { some: published } },
+        select: workSummarySelect,
+      });
+      const summary = row ? toWorkSummary(row) : null;
+      if (!summary) {
+        throw new NotFoundException("Esta obra no está disponible.");
+      }
+      return summary;
     });
-    const summary = row ? toWorkSummary(row) : null;
-    if (!summary) {
-      throw new NotFoundException("Esta obra no está disponible.");
-    }
-    return summary;
   }
 
   async chapter(id: string) {

@@ -47,4 +47,24 @@ describe("CacheService", () => {
       "live",
     );
   });
+
+  it("increments namespace version on invalidation", async () => {
+    let ver = "0";
+    const client: CacheClient = {
+      get: jest.fn(async () => ver),
+      set: jest.fn(),
+      incr: jest.fn(async () => {
+        ver = String(Number(ver) + 1);
+        return Number(ver);
+      }),
+    };
+    const cache = new CacheService(client);
+    expect(await cache.versionedKey("catalog", "genres")).toBe(
+      "kornhwa:cache:catalog:0:genres",
+    );
+    await cache.bumpNamespace("catalog");
+    expect(await cache.versionedKey("catalog", "genres")).toBe(
+      "kornhwa:cache:catalog:1:genres",
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { CacheModule } from "./infrastructure/cache/cache.module";
 import { AdminModule } from "./modules/admin/admin.module";
 import { CatalogModule } from "./modules/catalog/catalog.module";
 import { DownloadsModule } from "./modules/downloads/downloads.module";
@@ -10,6 +11,7 @@ import { StudioModule } from "./modules/studio/studio.module";
 
 @Module({
   imports: [
+    CacheModule,
     AdminModule,
     CatalogModule,
     DownloadsModule,
