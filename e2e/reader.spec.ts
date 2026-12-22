@@ -374,3 +374,55 @@ test("Modo nocturno, brillo y vista previa en barra de progreso", async ({
   await page.mouse.up();
   await expect(page.locator(".reader-seek-preview")).toHaveCount(0);
 });
+
+for (const width of [1440, 360]) {
+  test(
+    "Selector de 3 modos: continuo, por páginas (deslizar) y manga doble página a " +
+      width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await mock(page);
+      await page.goto("/leer/uno");
+      await expect(page.locator(".reader-image")).toHaveCount(6);
+
+      const mangaBtn = page.getByRole("button", { name: "Manga (2 págs.)" });
+      await mangaBtn.click();
+      await expect(mangaBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".reader-image")).toHaveCount(
+        width >= 800 ? 2 : 1,
+      );
+
+      const pagedBtn = page.getByRole("button", { name: "Por páginas" });
+      await pagedBtn.click();
+      await expect(pagedBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".reader-image")).toHaveCount(1);
+
+      const slider = page.getByLabel("Ir a página");
+      await page.keyboard.press("ArrowRight");
+      await expect(slider).toHaveValue("2");
+      if (width >= 800) {
+        await page.getByRole("button", { name: "Página siguiente" }).click();
+        await expect(slider).toHaveValue("3");
+        await page.getByRole("button", { name: "Página anterior" }).click();
+        await expect(slider).toHaveValue("2");
+      } else {
+        await page
+          .getByRole("button", { name: "Siguiente", exact: true })
+          .click();
+        await expect(slider).toHaveValue("3");
+        await page
+          .getByRole("button", { name: "Anterior", exact: true })
+          .click();
+        await expect(slider).toHaveValue("2");
+      }
+
+      const continuousBtn = page.getByRole("button", { name: "Continuo" });
+      await continuousBtn.click();
+      await expect(continuousBtn).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator(".reader-image")).toHaveCount(6);
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    },
+  );
+}

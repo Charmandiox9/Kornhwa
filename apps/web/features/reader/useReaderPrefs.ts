@@ -13,6 +13,7 @@ export type ReaderPrefs = {
   background: ReaderBackground;
   doublePage: boolean;
   paged: boolean;
+  fitScreen: boolean;
   gestures: boolean;
   nightMode: boolean;
   brightness: number;
@@ -40,6 +41,7 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   background: "dark",
   doublePage: false,
   paged: false,
+  fitScreen: false,
   gestures: true,
   nightMode: false,
   brightness: 100,
@@ -90,6 +92,7 @@ function parsePrefs(raw: string): ReaderPrefs {
     background,
     doublePage,
     paged: typeof parsed.paged === "boolean" ? parsed.paged : false,
+    fitScreen: parsed.fitScreen === true,
     gestures: typeof parsed.gestures === "boolean" ? parsed.gestures : true,
     nightMode: parsed.nightMode === true,
     brightness,

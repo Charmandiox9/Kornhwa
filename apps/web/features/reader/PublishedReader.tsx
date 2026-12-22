@@ -2,12 +2,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
+  GalleryHorizontal,
   Maximize,
   Minimize,
   RotateCcw,
+  Rows3,
   SlidersHorizontal,
   List,
 } from "lucide-react";
@@ -113,6 +116,7 @@ function Reader({
   const single = prefs.paged;
   const [dialog, setDialog] = useState<"settings" | "chapters" | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [slideDir, setSlideDir] = useState<"next" | "prev" | "none">("none");
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wide, setWide] = useState(
@@ -155,14 +159,16 @@ function Reader({
   const currentSinglePage = result.pages[index];
   const pairedPage = step === 2 ? result.pages[index + 1] : null;
   const previous = () => {
-    if (index > 0) goTo(index - step);
+    if (index > 0) {
+      setSlideDir("prev");
+      goTo(index - step);
+    }
   };
   const next = () => {
-    if (index + step < total) goTo(index + step);
-  };
-  const toggleMode = () => {
-    flush();
-    updatePrefs({ paged: !single });
+    if (index + step < total) {
+      setSlideDir("next");
+      goTo(index + step);
+    }
   };
 
   useReaderPreload(result.pages, index, step, single);
@@ -327,9 +333,49 @@ function Reader({
               )}
             </button>
           )}
-          <button type="button" onClick={toggleMode}>
-            {single ? "Continuo" : "Por páginas"}
-          </button>
+          <div
+            className="lib-reader-modes flex items-center gap-1"
+            role="group"
+            aria-label="Modo de lectura"
+          >
+            <button
+              type="button"
+              aria-pressed={!single}
+              onClick={() => {
+                flush();
+                setSlideDir("none");
+                updatePrefs({ paged: false, doublePage: false });
+              }}
+            >
+              <Rows3 size={15} />
+              <span className="max-[641px]:sr-only">Continuo</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={single && !prefs.doublePage}
+              onClick={() => {
+                flush();
+                setSlideDir("none");
+                updatePrefs({ paged: true, doublePage: false });
+              }}
+            >
+              <GalleryHorizontal size={15} />
+              <span className="max-[641px]:sr-only">Por páginas</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={single && prefs.doublePage}
+              title="Vista tipo manga de 2 páginas juntas (en pantallas >= 800 px)"
+              onClick={() => {
+                flush();
+                setSlideDir("none");
+                updatePrefs({ paged: true, doublePage: true });
+              }}
+            >
+              <BookOpen size={15} />
+              <span className="max-[641px]:sr-only">Manga (2 págs.)</span>
+            </button>
+          </div>
           <button
             type="button"
             aria-label="Ajustes de lectura"
@@ -443,37 +489,78 @@ function Reader({
       )}
       {single ? (
         currentSinglePage && (
-          <div
-            className={`lib-reader-pages${
-              prefs.doublePage && pairedPage
-                ? ` is-double${prefs.direction === "rtl" ? " is-rtl" : ""}`
-                : ""
-            }`}
-            {...gestures}
-            onClick={
-              prefs.gestures
-                ? undefined
-                : (e) => {
-                    if (!(e.target as HTMLElement).closest("button"))
-                      toggleControls();
-                  }
-            }
-            data-gestures={prefs.gestures}
-          >
-            {[currentSinglePage, pairedPage].map(
-              (page, delta) =>
-                page && (
-                  <div
-                    className="lib-reader-page"
-                    key={page.id}
-                    ref={(el) => {
-                      pageRefs.current[index + delta] = el;
-                    }}
-                  >
-                    <Panel eager page={page} index={index + delta} />
-                  </div>
-                ),
-            )}{" "}
+          <div className="lib-reader-stage">
+            <button
+              type="button"
+              className={`lib-reader-side-btn is-left${!controlsVisible ? " is-hidden" : ""}`}
+              aria-label={
+                prefs.direction === "rtl"
+                  ? "Página siguiente"
+                  : "Página anterior"
+              }
+              disabled={
+                prefs.direction === "rtl" ? index + step >= total : index <= 0
+              }
+              onClick={prefs.direction === "rtl" ? next : previous}
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <div
+              key={index}
+              className={`lib-reader-pages is-paged${
+                prefs.fitScreen || (prefs.doublePage && pairedPage)
+                  ? " is-fit"
+                  : ""
+              }${
+                prefs.doublePage && pairedPage ? " is-double" : ""
+              }${prefs.direction === "rtl" ? " is-rtl" : ""}${
+                slideDir === "next"
+                  ? " reader-slide-next"
+                  : slideDir === "prev"
+                    ? " reader-slide-prev"
+                    : ""
+              }`}
+              {...gestures}
+              onClick={
+                prefs.gestures
+                  ? undefined
+                  : (e) => {
+                      if (!(e.target as HTMLElement).closest("button"))
+                        toggleControls();
+                    }
+              }
+              data-gestures={prefs.gestures}
+            >
+              {[currentSinglePage, pairedPage].map(
+                (page, delta) =>
+                  page && (
+                    <div
+                      className="lib-reader-page"
+                      key={page.id}
+                      ref={(el) => {
+                        pageRefs.current[index + delta] = el;
+                      }}
+                    >
+                      <Panel eager page={page} index={index + delta} />
+                    </div>
+                  ),
+              )}{" "}
+            </div>
+            <button
+              type="button"
+              className={`lib-reader-side-btn is-right${!controlsVisible ? " is-hidden" : ""}`}
+              aria-label={
+                prefs.direction === "rtl"
+                  ? "Página anterior"
+                  : "Página siguiente"
+              }
+              disabled={
+                prefs.direction === "rtl" ? index <= 0 : index + step >= total
+              }
+              onClick={prefs.direction === "rtl" ? previous : next}
+            >
+              <ChevronRight size={20} />
+            </button>
           </div>
         )
       ) : (

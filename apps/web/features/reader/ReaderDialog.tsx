@@ -142,6 +142,50 @@ export function ReaderSettings({
         />
         Ajustes propios de esta obra
       </label>
+      <div className="mb-4 grid gap-2">
+        <span className="text-[13px] font-semibold text-[#b8b3c7]">
+          Modo de lectura
+        </span>
+        <div
+          className="grid grid-cols-3 gap-2 max-[480px]:grid-cols-1"
+          role="group"
+          aria-label="Modo de lectura en ajustes"
+        >
+          {(
+            [
+              {
+                label: "Continuo",
+                active: !prefs.paged,
+                patch: { paged: false, doublePage: false },
+              },
+              {
+                label: "Por páginas",
+                active: prefs.paged && !prefs.doublePage,
+                patch: { paged: true, doublePage: false },
+              },
+              {
+                label: "Manga (2 págs.)",
+                active: prefs.paged && prefs.doublePage,
+                patch: { paged: true, doublePage: true },
+              },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.label}
+              type="button"
+              aria-pressed={mode.active}
+              onClick={() => updatePrefs(mode.patch)}
+              className={`min-h-11 rounded-[10px] border px-2.5 text-[13px] font-[650] transition-colors motion-reduce:transition-none ${
+                mode.active
+                  ? "border-[var(--color-accent)] bg-[#392859] text-[#e2d4ff]"
+                  : "border-white/15 bg-[#292733de] text-[#f5f2fa] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="grid grid-cols-2 gap-4 max-[641px]:grid-cols-1">
         <label className="grid gap-1.5 text-[13px]">
           <span className="text-[#b8b3c7]">Ancho</span>
@@ -247,6 +291,14 @@ export function ReaderSettings({
 
       {single && (
         <>
+          <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+            <input
+              type="checkbox"
+              checked={prefs.fitScreen}
+              onChange={(e) => updatePrefs({ fitScreen: e.target.checked })}
+            />
+            Ajustar página a la altura de la pantalla
+          </label>
           <label className="flex min-h-11 items-center gap-2.5 text-sm">
             <input
               type="checkbox"
