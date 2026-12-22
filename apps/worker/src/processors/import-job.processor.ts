@@ -11,7 +11,7 @@ import {
   type S3Client,
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
-import { processImages, processPdf } from "../index.js";
+import { DEFAULT_LIMITS, processImages, processPdf } from "../index.js";
 import {
   downloadManhwaWebChapter,
   downloadManhwaWebCover,
@@ -285,12 +285,22 @@ export function createImportJobProcessor(deps: {
         inputs.push(...downloadedInputs);
       }
 
+      const processingLimits = {
+        ...DEFAULT_LIMITS,
+        maxWidth: limits.maxImageWidth,
+        webpQuality: limits.webpQuality,
+        concurrency: limits.imageUploadConcurrency,
+      };
       const result =
         stored.kind === "pdf"
           ? await runPdfLimited(() =>
-              processPdf(inputs[0]!, path.join(temp, "out")),
+              processPdf(inputs[0]!, path.join(temp, "out"), processingLimits),
             )
-          : await processImages(inputs, path.join(temp, "out"));
+          : await processImages(
+              inputs,
+              path.join(temp, "out"),
+              processingLimits,
+            );
       await Promise.all(
         inputs.map((inputPath) =>
           rm(inputPath, { force: true }).catch(() => undefined),

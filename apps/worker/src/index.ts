@@ -10,6 +10,11 @@ export type Limits = {
   maxPages: number;
   maxPixels: number;
   thumbnailWidth: number;
+  maxWidth?: number;
+  webpQuality?: number;
+  thumbnailQuality?: number;
+  webpEffort?: number;
+  concurrency?: number;
 };
 export const DEFAULT_LIMITS: Limits = {
   maxBatchBytes: 150 * 1024 * 1024,
@@ -17,6 +22,11 @@ export const DEFAULT_LIMITS: Limits = {
   maxPages: 200,
   maxPixels: 40_000_000,
   thumbnailWidth: 240,
+  maxWidth: 2000,
+  webpQuality: 82,
+  thumbnailQuality: 72,
+  webpEffort: 4,
+  concurrency: 4,
 };
 export type ProcessResult = {
   pages: Array<{
@@ -65,8 +75,25 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
+type RawRgbaInput = {
+  data: Buffer | Uint8Array;
+  width: number;
+  height: number;
+  channels: 4;
+};
+
+function clampInt(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (value === undefined || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
 async function outputPair(
-  bytes: Buffer,
+  input: Buffer | RawRgbaInput,
   outputDir: string,
   index: number,
   limits: Limits,
@@ -76,16 +103,55 @@ async function outputPair(
     outputDir,
     `${String(index).padStart(4, "0")}.thumb.webp`,
   );
-  const rotated = sharp(bytes, {
-    limitInputPixels: limits.maxPixels,
-    failOn: "error",
-  }).rotate();
+  const rawMaxWidth = limits.maxWidth ?? DEFAULT_LIMITS.maxWidth ?? 2000;
+  const maxWidth =
+    Number.isFinite(rawMaxWidth) && rawMaxWidth > 0
+      ? Math.round(rawMaxWidth)
+      : 0;
+  const webpQuality = clampInt(
+    limits.webpQuality,
+    DEFAULT_LIMITS.webpQuality ?? 82,
+    50,
+    95,
+  );
+  const thumbnailQuality = clampInt(
+    limits.thumbnailQuality,
+    DEFAULT_LIMITS.thumbnailQuality ?? 72,
+    40,
+    90,
+  );
+  const webpEffort = clampInt(
+    limits.webpEffort,
+    DEFAULT_LIMITS.webpEffort ?? 4,
+    0,
+    6,
+  );
+  const source = Buffer.isBuffer(input)
+    ? sharp(input, {
+        limitInputPixels: limits.maxPixels,
+        failOn: "error",
+      }).rotate()
+    : sharp(input.data, {
+        raw: {
+          width: input.width,
+          height: input.height,
+          channels: input.channels,
+        },
+        limitInputPixels: limits.maxPixels,
+        failOn: "error",
+      });
+  const mainPipeline =
+    maxWidth > 0
+      ? source.clone().resize({ width: maxWidth, withoutEnlargement: true })
+      : source.clone();
   const [info] = await Promise.all([
-    rotated.clone().webp({ quality: 82 }).toFile(image),
-    rotated
+    mainPipeline
+      .webp({ quality: webpQuality, effort: webpEffort })
+      .toFile(image),
+    source
       .clone()
       .resize({ width: limits.thumbnailWidth, withoutEnlargement: true })
-      .webp({ quality: 72 })
+      .webp({ quality: thumbnailQuality, effort: webpEffort })
       .toFile(thumbnail),
   ]);
   return {
@@ -121,30 +187,40 @@ export async function processImages(
         `Archivo fuera del límite: ${checkedName(file)}`,
       );
   }
-  const pages = await mapWithConcurrency(ordered, 4, async (file, i) => {
-    try {
-      const bytes = await readFile(file);
-      const format = (
-        await sharp(bytes, {
-          limitInputPixels: limits.maxPixels,
-          failOn: "error",
-        }).metadata()
-      ).format;
-      if (format !== "jpeg" && format !== "png" && format !== "webp") {
+  const concurrency = clampInt(
+    limits.concurrency,
+    DEFAULT_LIMITS.concurrency ?? 4,
+    1,
+    8,
+  );
+  const pages = await mapWithConcurrency(
+    ordered,
+    concurrency,
+    async (file, i) => {
+      try {
+        const bytes = await readFile(file);
+        const format = (
+          await sharp(bytes, {
+            limitInputPixels: limits.maxPixels,
+            failOn: "error",
+          }).metadata()
+        ).format;
+        if (format !== "jpeg" && format !== "png" && format !== "webp") {
+          throw new ProcessingError(
+            "UNSUPPORTED",
+            `Formato no admitido: ${checkedName(file)}. Usa JPEG, PNG o WebP.`,
+          );
+        }
+        return await outputPair(bytes, outputDir, i + 1, limits);
+      } catch (error) {
+        if (error instanceof ProcessingError) throw error;
         throw new ProcessingError(
-          "UNSUPPORTED",
-          `Formato no admitido: ${checkedName(file)}. Usa JPEG, PNG o WebP.`,
+          "INVALID",
+          `Imagen ilegible: ${checkedName(file)}`,
         );
       }
-      return await outputPair(bytes, outputDir, i + 1, limits);
-    } catch (error) {
-      if (error instanceof ProcessingError) throw error;
-      throw new ProcessingError(
-        "INVALID",
-        `Imagen ilegible: ${checkedName(file)}`,
-      );
-    }
-  });
+    },
+  );
   return { pages };
 }
 export async function processPdf(
@@ -175,19 +251,32 @@ export async function processPdf(
           "LIMIT",
           `Página ${i} supera 40 megapíxeles.`,
         );
-      const canvas = createCanvas(
-        Math.ceil(viewport.width),
-        Math.ceil(viewport.height),
-      );
+      const canvasWidth = Math.ceil(viewport.width);
+      const canvasHeight = Math.ceil(viewport.height);
+      const canvas = createCanvas(canvasWidth, canvasHeight);
       const context = canvas.getContext("2d");
       await page.render({
         canvas: canvas as never,
         canvasContext: context as never,
         viewport,
       }).promise;
-      pages.push(
-        await outputPair(canvas.toBuffer("image/png"), outputDir, i, limits),
-      );
+      const expectedBytes = canvasWidth * canvasHeight * 4;
+      let rawData: Buffer | Uint8Array | undefined;
+      if (typeof (canvas as { data?: unknown }).data === "function") {
+        const candidate = (canvas as { data(): Buffer | Uint8Array }).data();
+        if (candidate && candidate.byteLength === expectedBytes) {
+          rawData = candidate;
+        }
+      }
+      const input: Buffer | RawRgbaInput = rawData
+        ? {
+            data: rawData,
+            width: canvasWidth,
+            height: canvasHeight,
+            channels: 4,
+          }
+        : canvas.toBuffer("image/png");
+      pages.push(await outputPair(input, outputDir, i, limits));
       page.cleanup();
     }
     return { pages };

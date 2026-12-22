@@ -12,6 +12,8 @@ export type WorkerLimits = {
   maxPdfBytes: number;
   maxImageBytes: number;
   maxJobTotalBytes: number;
+  maxImageWidth: number;
+  webpQuality: number;
 };
 
 function parsePositiveInt(
@@ -23,6 +25,11 @@ function parsePositiveInt(
   const parsed = Number(raw);
   if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) return fallback;
   return Math.max(min, Math.min(max, parsed));
+}
+
+function parseMaxImageWidth(raw: string | undefined, fallback = 2000): number {
+  if (raw !== undefined && raw.trim() === "0") return 0;
+  return parsePositiveInt(raw, fallback, 400, 8000);
 }
 
 export function loadWorkerLimits(
@@ -55,6 +62,8 @@ export function loadWorkerLimits(
       5 * 1024 * 1024,
       1024 * 1024 * 1024,
     ),
+    maxImageWidth: parseMaxImageWidth(env.WORKER_MAX_IMAGE_WIDTH, 2000),
+    webpQuality: parsePositiveInt(env.WORKER_WEBP_QUALITY, 82, 50, 95),
   };
 }
 
