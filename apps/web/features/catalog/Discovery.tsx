@@ -5,6 +5,7 @@ import {
   BookOpen,
   ChevronRight,
   Hash,
+  Star,
   TrendingUp,
   UsersRound,
 } from "lucide-react";
@@ -17,20 +18,47 @@ import type { CollectionEntry, WorkSummary } from "./types";
 type RankedWork = Pick<WorkSummary, "id" | "title" | "type" | "coverUrl"> & {
   cover: string | null;
 };
+type RelatedWork = RankedWork & {
+  status?: string;
+  chapterCount?: number;
+  followers?: number;
+  ratingAverage?: number | null;
+  ratingCount?: number;
+  sharedGenres?: string[];
+};
 type Ranking = {
   period: string;
   items: (RankedWork & { readers: number })[];
 };
+
 const periods = [
   ["day", "24 h"],
   ["week", "Semana"],
   ["month", "Mes"],
 ] as const;
 
+const typeFilters = [
+  ["", "Todos"],
+  ["MANHWA", "Manhwa"],
+  ["MANGA", "Manga"],
+  ["MANHUA", "Manhua"],
+  ["COMIC", "Cómic"],
+] as const;
+
+const discoveryShortcuts = [
+  { href: "/biblioteca?sort=rating", label: "Mejor valoradas" },
+  { href: "/biblioteca?sort=popular", label: "Más populares" },
+  { href: "/biblioteca?status=COMPLETED", label: "Terminadas" },
+] as const;
+
 export function Discovery() {
   const [period, setPeriod] = useState("week");
+  const [typeFilter, setTypeFilter] = useState("");
+  const trendingParams = new URLSearchParams({ period, limit: "6" });
+  if (typeFilter) trendingParams.set("type", typeFilter);
+
   const trends = useResource<Ranking>(
-    "/api/catalog/stats/trending?period=" + period + "&limit=6",
+    `/api/catalog/stats/trending?${trendingParams.toString()}`,
   );
   const genres = useResource<{ name: string; workCount: number }[]>(
     "/api/catalog/stats/genres?limit=10",
@@ -38,32 +66,56 @@ export function Discovery() {
   return (
     <>
       <section aria-label="Tendencias" className="discovery">
-        <div className="heading flex-wrap">
+        <div className="heading flex-wrap gap-3">
           <h2>
-            <TrendingUp />
+            <TrendingUp aria-hidden="true" />
             Tendencias
           </h2>
-          <div
-            role="group"
-            aria-label="Periodo de tendencias"
-            className="flex rounded-xl border border-line bg-surface p-1"
-          >
-            {periods.map(([key, label]) => (
-              <button
-                key={key}
-                aria-pressed={period === key}
-                onClick={() => setPeriod(key)}
-                className="min-h-11 rounded-lg px-4 text-sm font-semibold text-muted aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Filtrar tendencias por formato"
+              className="flex flex-wrap rounded-xl border border-line bg-surface p-1"
+            >
+              {typeFilters.map(([key, label]) => (
+                <button
+                  key={key || "all"}
+                  type="button"
+                  aria-pressed={typeFilter === key}
+                  onClick={() => setTypeFilter(key)}
+                  className="min-h-11 rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div
+              role="group"
+              aria-label="Periodo de tendencias"
+              className="flex rounded-xl border border-line bg-surface p-1"
+            >
+              {periods.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={period === key}
+                  onClick={() => setPeriod(key)}
+                  className="min-h-11 rounded-lg px-4 text-sm font-semibold text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         {trends.loading ? (
           <Skeleton className="h-24" />
         ) : trends.failed ? (
-          <button className="secondary" onClick={trends.reload}>
+          <button
+            type="button"
+            className="secondary min-h-11"
+            onClick={trends.reload}
+          >
             Reintentar tendencias
           </button>
         ) : trends.result?.items.length ? (
@@ -88,7 +140,7 @@ export function Discovery() {
                       {WORK_TYPE_LABELS[item.type] ?? item.type}
                     </span>
                     <span className="mt-2 flex items-center gap-1.5 text-xs text-accent">
-                      <UsersRound size={14} />
+                      <UsersRound size={14} aria-hidden="true" />
                       {item.readers}{" "}
                       {item.readers === 1 ? "lector" : "lectores"}
                     </span>
@@ -104,7 +156,11 @@ export function Discovery() {
         )}
       </section>
       {genres.failed ? (
-        <button onClick={genres.reload} className="secondary mt-6">
+        <button
+          type="button"
+          onClick={genres.reload}
+          className="secondary mt-6 min-h-11"
+        >
           Reintentar géneros
         </button>
       ) : (
@@ -112,18 +168,36 @@ export function Discovery() {
           <section aria-label="Géneros populares">
             <div className="heading">
               <h2>
-                <Hash />
+                <Hash aria-hidden="true" />
                 Géneros populares
               </h2>
-              <a href="/biblioteca">
-                Explorar <ArrowRight />
+              <a
+                href="/biblioteca"
+                className="inline-flex min-h-11 items-center gap-1"
+              >
+                Explorar <ArrowRight aria-hidden="true" />
               </a>
+            </div>
+            <div
+              className="mb-3 flex flex-wrap gap-2"
+              aria-label="Accesos rápidos de descubrimiento"
+            >
+              {discoveryShortcuts.map((shortcut) => (
+                <a
+                  key={shortcut.href}
+                  href={shortcut.href}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-[#1d172c] px-4 text-sm font-semibold text-[#dbcaff] transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                >
+                  {shortcut.label}
+                  <ArrowRight size={14} aria-hidden="true" />
+                </a>
+              ))}
             </div>
             <div className="flex flex-wrap gap-2">
               {genres.result.map((g) => (
                 <a
                   key={g.name}
-                  className="min-h-11 rounded-full border border-line bg-surface px-4 text-sm font-semibold hover:border-accent"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-4 text-sm font-semibold hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   href={"/biblioteca?genre=" + encodeURIComponent(g.name)}
                 >
                   {g.name}
@@ -146,7 +220,11 @@ export function ContinueReading() {
     .slice(0, 6);
   if (library.failed)
     return (
-      <button className="secondary mt-5" onClick={library.reload}>
+      <button
+        type="button"
+        className="secondary mt-5 min-h-11"
+        onClick={library.reload}
+      >
         Reintentar mis lecturas
       </button>
     );
@@ -155,11 +233,14 @@ export function ContinueReading() {
     <section aria-label="Continuar leyendo">
       <div className="heading">
         <h2>
-          <BookOpen />
+          <BookOpen aria-hidden="true" />
           Continuar leyendo
         </h2>
-        <a href="/mi-biblioteca">
-          Ver lista <ArrowRight />
+        <a
+          href="/mi-biblioteca"
+          className="inline-flex min-h-11 items-center gap-1"
+        >
+          Ver lista <ArrowRight aria-hidden="true" />
         </a>
       </div>
       <div className="grid grid-cols-3 gap-3 max-[911px]:grid-cols-2 max-[641px]:grid-cols-1">
@@ -196,7 +277,11 @@ export function ContinueReading() {
                   />
                 )}
               </div>
-              <ChevronRight size={18} className="text-accent" />
+              <ChevronRight
+                size={18}
+                className="text-accent"
+                aria-hidden="true"
+              />
             </a>
           );
         })}
@@ -207,46 +292,125 @@ export function ContinueReading() {
 
 export function RelatedWorks({ work }: { work: WorkSummary }) {
   const genre = work.genres[0];
-  const result = useResource<{ items: RankedWork[] }>(
-    genre
-      ? "/api/catalog/summary?limit=5&genre=" + encodeURIComponent(genre)
-      : null,
+  const result = useResource<{ items: RelatedWork[]; total?: number }>(
+    `/api/catalog/works/${encodeURIComponent(work.id)}/related?limit=4`,
   );
   const items = result.result?.items
     .filter((item) => item.id !== work.id)
     .slice(0, 4);
-  if (!items?.length || result.failed || result.loading) return null;
+
+  if (result.loading) {
+    return (
+      <section aria-label="Obras similares">
+        <div className="heading flex-wrap">
+          <h2>Obras similares</h2>
+        </div>
+        <div
+          role="status"
+          aria-label="Cargando obras similares"
+          className="grid grid-cols-4 gap-3 max-[1121px]:grid-cols-2 max-[641px]:grid-cols-1"
+        >
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-24 w-full rounded-xl" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (result.failed) {
+    return (
+      <section aria-label="Obras similares">
+        <div className="heading flex-wrap">
+          <h2>Obras similares</h2>
+        </div>
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4 text-sm text-muted"
+        >
+          <p className="m-0">No se pudieron cargar las obras similares.</p>
+          <button
+            type="button"
+            className="secondary min-h-11"
+            onClick={result.reload}
+          >
+            Reintentar similares
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!items?.length) return null;
+
   return (
     <section aria-label="Obras similares">
       <div className="heading flex-wrap">
-        <h2>Más de {genre}</h2>
-        <a href={"/biblioteca?genre=" + encodeURIComponent(genre)}>
-          Ver todas <ArrowRight />
-        </a>
+        <h2>Obras similares</h2>
+        {genre && (
+          <a
+            href={"/biblioteca?genre=" + encodeURIComponent(genre)}
+            className="inline-flex min-h-11 items-center gap-1"
+          >
+            Ver todas <ArrowRight aria-hidden="true" />
+          </a>
+        )}
       </div>
       <div className="grid grid-cols-4 gap-3 max-[1121px]:grid-cols-2 max-[641px]:grid-cols-1">
-        {items.map((item) => (
-          <a
-            key={item.id}
-            className="rank-link min-w-0"
-            href={"/obra/" + item.id}
-          >
-            <img
-              loading="lazy"
-              className="h-20 w-14 rounded-lg object-cover"
-              src={workCover(item)}
-              alt=""
-            />
-            <div className="min-w-0">
-              <strong className="line-clamp-2 wrap-anywhere text-sm">
-                {item.title}
-              </strong>
-              <span className="mt-2 block text-xs text-accent">
-                {WORK_TYPE_LABELS[item.type] ?? item.type}
-              </span>
-            </div>
-          </a>
-        ))}
+        {items.map((item) => {
+          const shared = item.sharedGenres?.slice(0, 2) ?? [];
+          const hasRating =
+            typeof item.ratingAverage === "number" && item.ratingAverage > 0;
+          return (
+            <a
+              key={item.id}
+              className="rank-link min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              href={"/obra/" + item.id}
+            >
+              <img
+                loading="lazy"
+                className="h-20 w-14 rounded-lg object-cover"
+                src={workCover(item)}
+                alt=""
+              />
+              <div className="min-w-0">
+                <strong className="line-clamp-2 wrap-anywhere text-sm">
+                  {item.title}
+                </strong>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="text-accent">
+                    {WORK_TYPE_LABELS[item.type] ?? item.type}
+                  </span>
+                  {hasRating && (
+                    <span
+                      className="inline-flex items-center gap-1 font-semibold text-amber-200"
+                      aria-label={`Valoración ${item.ratingAverage!.toFixed(1)} de 5`}
+                    >
+                      <Star
+                        size={12}
+                        className="fill-amber-300 text-amber-300"
+                        aria-hidden="true"
+                      />
+                      {item.ratingAverage!.toFixed(1)}
+                    </span>
+                  )}
+                </div>
+                {shared.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {shared.map((sharedGenre) => (
+                      <span
+                        key={sharedGenre}
+                        className="rounded-full border border-line bg-[#1d172c] px-2 py-0.5 text-[11px] font-medium text-muted"
+                      >
+                        {sharedGenre}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </a>
+          );
+        })}
       </div>
     </section>
   );

@@ -342,6 +342,8 @@ for (const width of [360, 768, 1440]) {
       }
       if (pathname === "/api/catalog/works/sol/stats")
         return r.fulfill({ json: { followers: 12 } });
+      if (pathname === "/api/catalog/works/sol/related")
+        return r.fulfill({ json: { items: [work, second], total: 2 } });
       if (pathname === "/api/catalog/stats/genres")
         return r.fulfill({ json: [] });
       if (pathname === "/api/catalog/stats/trending")
