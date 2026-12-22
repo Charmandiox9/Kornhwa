@@ -3,24 +3,44 @@ import { useEffect, useState } from "react";
 import { WORK_TYPE_LABELS, WORK_STATUS_LABELS } from "./labels";
 
 export const PAGE_SIZE = 24;
-const defaults = { type: "", status: "", genre: "", page: 1, q: "", sort: "" };
+const VALID_SORTS = new Set(["title", "new", "popular", "rating"]);
+const VALID_READ_STATES = new Set(["read", "unread"]);
+const defaults = {
+  type: "",
+  status: "",
+  genre: "",
+  excludeGenre: "",
+  demography: "",
+  year: "",
+  author: "",
+  minChapters: "",
+  readState: "",
+  page: 1,
+  q: "",
+  sort: "",
+};
 export type CatalogFilters = typeof defaults;
-function fromLocation() {
+function fromLocation(): CatalogFilters {
   const p = new URLSearchParams(location.search);
   const type = p.get("type") ?? "",
     status = p.get("status") ?? "",
+    sort = p.get("sort") ?? "",
+    readState = p.get("readState") ?? "",
+    year = p.get("year") ?? "",
+    minChapters = p.get("minChapters") ?? "",
     page = Number(p.get("page"));
   return {
     q: p.get("q") ?? "",
     type: Object.hasOwn(WORK_TYPE_LABELS, type) ? type : "",
     status: Object.hasOwn(WORK_STATUS_LABELS, status) ? status : "",
     genre: p.get("genre") ?? "",
-    sort:
-      p.get("sort") === "title"
-        ? "title"
-        : p.get("sort") === "new"
-          ? "new"
-          : "",
+    excludeGenre: p.get("excludeGenre") ?? "",
+    demography: p.get("demography") ?? "",
+    year: /^\d{4}$/.test(year) ? year : "",
+    author: p.get("author") ?? "",
+    minChapters: /^[1-9]\d*$/.test(minChapters) ? minChapters : "",
+    readState: VALID_READ_STATES.has(readState) ? readState : "",
+    sort: VALID_SORTS.has(sort) ? sort : "",
     page:
       Number.isInteger(page) &&
       page > 0 &&

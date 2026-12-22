@@ -85,7 +85,20 @@ export default function AppShell({
       if (initialPath !== "biblioteca") setQuery("");
       setFilter("");
       setMenu(false);
-      window.scrollTo(0, 0);
+      let keepScroll = false;
+      if (next === "biblioteca") {
+        try {
+          keepScroll =
+            Number(
+              window.sessionStorage.getItem(
+                `kornhwa:catalog-scroll:${location.search}`,
+              ),
+            ) > 0;
+        } catch {
+          keepScroll = false;
+        }
+      }
+      if (!keepScroll) window.scrollTo(0, 0);
     }
     route();
     window.addEventListener("hashchange", route);

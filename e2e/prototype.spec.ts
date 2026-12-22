@@ -396,3 +396,52 @@ test("Continuar leyendo respeta la última lectura aunque el siguiente pendiente
   await expect(first).toContainText("Obra 1");
   await expect(first).not.toContainText("92");
 });
+
+test("Filtros avanzados, múltiples géneros, exclusión y filtros guardados", async ({
+  page,
+}) => {
+  const seenUrls: string[] = [];
+  await page.route("**/api/**", (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === "/api/me")
+      return r.fulfill({ json: { id: "lector", roles: [] } });
+    if (pathname === "/api/library/notifications")
+      return r.fulfill({ json: { unread: 0, total: 0, items: [] } });
+    if (pathname === "/api/library/state")
+      return r.fulfill({ json: { states: {} } });
+    if (pathname === "/api/catalog/genres")
+      return r.fulfill({ json: ["Fantasía", "Acción", "Terror"] });
+    if (pathname === "/api/catalog/summary") {
+      seenUrls.push(r.request().url());
+      return r.fulfill({ json: { items: [work], total: 1, page: 1 } });
+    }
+    return r.fulfill({ status: 404, json: {} });
+  });
+
+  await page.goto("/biblioteca");
+  await page.getByRole("button", { name: "Solo esenciales" }).click();
+  await page.getByRole("button", { name: /Más filtros/ }).click();
+  await page.getByLabel("Filtrar por demografía").selectOption("Seinen");
+  await page.getByLabel("Año de publicación").fill("2024");
+  await page.getByLabel("Cantidad mínima de capítulos").selectOption("30");
+  await page.getByLabel("Filtrar por lectura").selectOption("unread");
+  await page.getByRole("button", { name: "Fantasía", exact: true }).click();
+  await page.getByRole("button", { name: "Acción", exact: true }).click();
+  await page.getByRole("button", { name: "Excluir género Terror" }).click();
+  await page.getByLabel("Ordenar obras").selectOption("rating");
+
+  await expect(page).toHaveURL(/demography=Seinen/);
+  await expect(page).toHaveURL(/year=2024/);
+  await expect(page).toHaveURL(/minChapters=30/);
+  await expect(page).toHaveURL(/readState=unread/);
+  await expect(page).toHaveURL(/excludeGenre=Terror/);
+  await expect(page).toHaveURL(/sort=rating/);
+
+  await page.getByLabel("Nombre del filtro guardado").fill("Mis top");
+  await page.getByRole("button", { name: "Guardar filtro" }).click();
+  await page.getByRole("button", { name: "Limpiar filtros" }).click();
+  await expect(page).not.toHaveURL(/demography=Seinen/);
+  await page.getByRole("button", { name: "Mis top", exact: true }).click();
+  await expect(page).toHaveURL(/demography=Seinen/);
+  expect(seenUrls.some((u) => u.includes("excludeGenre=Terror"))).toBe(true);
+});

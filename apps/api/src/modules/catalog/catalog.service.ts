@@ -248,11 +248,19 @@ export class CatalogService {
     genre?: string,
     status?: string,
     demography?: string,
+    extra?: {
+      excludeGenre?: string;
+      year?: string;
+      author?: string;
+      readState?: string;
+      userId?: string;
+    },
   ): Prisma.WorkWhereInput | null {
     const where: Prisma.WorkWhereInput = {
       ...visible,
       chapters: { some: published },
     };
+    const andFilters: Prisma.WorkWhereInput[] = [];
 
     const queryText = normalizeQuery(q);
     if (queryText) {
@@ -287,14 +295,79 @@ export class CatalogService {
       where.status = workStatus as WorkStatus;
     }
 
-    const workGenre = normalizeQuery(genre);
-    if (workGenre) {
-      where.genres = { some: { genre: { name: workGenre } } };
+    const includedGenres = (genre ?? "")
+      .split(",")
+      .map((item) => normalizeQuery(item))
+      .filter((item): item is string => Boolean(item));
+    if (includedGenres.length === 1) {
+      where.genres = { some: { genre: { name: includedGenres[0] } } };
+    } else if (includedGenres.length > 1) {
+      for (const name of Array.from(new Set(includedGenres))) {
+        andFilters.push({ genres: { some: { genre: { name } } } });
+      }
+    }
+
+    const excludedGenres = (extra?.excludeGenre ?? "")
+      .split(",")
+      .map((item) => normalizeQuery(item))
+      .filter((item): item is string => Boolean(item));
+    if (excludedGenres.length > 0) {
+      andFilters.push({
+        NOT: {
+          genres: {
+            some: {
+              genre: { name: { in: Array.from(new Set(excludedGenres)) } },
+            },
+          },
+        },
+      });
     }
 
     const workDemography = normalizeQuery(demography);
     if (workDemography) {
       where.demography = { equals: workDemography, mode: "insensitive" };
+    }
+
+    const rawYear = normalizeQuery(extra?.year);
+    if (rawYear) {
+      if (!/^\d{4}$/.test(rawYear)) {
+        throw new BadRequestException("Año de publicación no válido.");
+      }
+      const parsedYear = Number(rawYear);
+      if (parsedYear < 1900 || parsedYear > 2100) {
+        throw new BadRequestException("Año de publicación no válido.");
+      }
+      where.releaseYear = parsedYear;
+    }
+
+    const authorQuery = normalizeQuery(extra?.author);
+    if (authorQuery) {
+      andFilters.push({
+        OR: [
+          { author: { contains: authorQuery, mode: "insensitive" } },
+          { artist: { contains: authorQuery, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    if (extra?.readState) {
+      if (extra.readState !== "read" && extra.readState !== "unread") {
+        throw new BadRequestException("Estado de lectura no válido.");
+      }
+      if (extra.userId) {
+        const readClause: Prisma.WorkWhereInput = {
+          chapters: {
+            some: { ...published, readBy: { some: { userId: extra.userId } } },
+          },
+        };
+        andFilters.push(
+          extra.readState === "read" ? readClause : { NOT: readClause },
+        );
+      }
+    }
+
+    if (andFilters.length > 0) {
+      where.AND = andFilters;
     }
 
     return where;
@@ -325,8 +398,14 @@ export class CatalogService {
     q?: string;
     type?: string;
     genre?: string;
+    excludeGenre?: string;
     status?: string;
     demography?: string;
+    year?: string;
+    author?: string;
+    minChapters?: string;
+    readState?: string;
+    userId?: string;
     sort?: string;
     limit?: string;
     cursor?: string;
@@ -353,6 +432,13 @@ export class CatalogService {
       params.genre,
       params.status,
       params.demography,
+      {
+        excludeGenre: params.excludeGenre,
+        year: params.year,
+        author: params.author,
+        readState: params.readState,
+        userId: params.userId,
+      },
     );
     if (!where)
       return {
@@ -362,16 +448,128 @@ export class CatalogService {
         ...(requestedPage ? { page: requestedPage, total: 0 } : {}),
       };
     if (params.featured === "true") where.featured = true;
+
+    const rawMinChapters = normalizeQuery(params.minChapters);
+    if (rawMinChapters) {
+      if (!/^[1-9]\d*$/.test(rawMinChapters)) {
+        throw new BadRequestException(
+          "Cantidad mínima de capítulos no válida.",
+        );
+      }
+      const minChapters = Number(rawMinChapters);
+      if (this.db.chapter?.groupBy) {
+        const eligible = await this.db.chapter.groupBy({
+          by: ["workId"],
+          where: published,
+          _count: { id: true },
+          having: { id: { _count: { gte: minChapters } } },
+        });
+        const eligibleIds = eligible.map((row) => row.workId);
+        if (eligibleIds.length === 0) {
+          return {
+            items: [],
+            hasMore: false,
+            nextCursor: null,
+            ...(requestedPage ? { page: requestedPage, total: 0 } : {}),
+          };
+        }
+        where.id = { in: eligibleIds };
+      }
+    }
+
+    const cursorId = decodeCursor(params.cursor);
+    if (params.cursor && !cursorId) {
+      throw new BadRequestException("Cursor de paginación no válido.");
+    }
+
+    if (params.sort === "rating" && this.db.workRating?.groupBy) {
+      const candidates = await this.db.work.findMany({
+        where,
+        select: { id: true, updatedAt: true },
+      });
+      const candidateIds = candidates.map((c) => c.id);
+      const total = candidateIds.length;
+      if (total === 0) {
+        return {
+          items: [],
+          ...(requestedPage ? { total: 0, page: requestedPage } : {}),
+          nextCursor: null,
+          hasMore: false,
+        };
+      }
+      const grouped = await this.db.workRating.groupBy({
+        by: ["workId"],
+        where: { workId: { in: candidateIds } },
+        _avg: { score: true },
+        _count: { score: true },
+      });
+      const ratingMap = new Map<
+        string,
+        { average: number | null; count: number }
+      >();
+      for (const row of grouped) {
+        const count = row._count.score;
+        const average =
+          count > 0 && row._avg.score !== null
+            ? Math.round(row._avg.score * 10) / 10
+            : null;
+        ratingMap.set(row.workId, { average, count });
+      }
+      candidates.sort((a, b) => {
+        const ra = ratingMap.get(a.id);
+        const rb = ratingMap.get(b.id);
+        const avgDiff = (rb?.average ?? -1) - (ra?.average ?? -1);
+        if (avgDiff !== 0) return avgDiff;
+        const countDiff = (rb?.count ?? 0) - (ra?.count ?? 0);
+        if (countDiff !== 0) return countDiff;
+        const timeDiff = b.updatedAt.getTime() - a.updatedAt.getTime();
+        if (timeDiff !== 0) return timeDiff;
+        return b.id.localeCompare(a.id);
+      });
+      const startIndex = requestedPage
+        ? (requestedPage - 1) * limit
+        : cursorId
+          ? Math.max(0, candidates.findIndex((c) => c.id === cursorId) + 1)
+          : 0;
+      const sliced = candidates.slice(startIndex, startIndex + limit + 1);
+      const hasMore = sliced.length > limit;
+      const pageIds = (hasMore ? sliced.slice(0, limit) : sliced).map(
+        (c) => c.id,
+      );
+      const rows = pageIds.length
+        ? await this.db.work.findMany({
+            where: { id: { in: pageIds } },
+            select: workCardSelect,
+          })
+        : [];
+      const rowById = new Map(rows.map((r) => [r.id, r]));
+      const ordered = pageIds
+        .map((id) => rowById.get(id))
+        .filter((r): r is WorkCardRow => Boolean(r));
+      const nextCursor =
+        hasMore && ordered.length > 0
+          ? encodeCursor(ordered[ordered.length - 1].id)
+          : null;
+      return {
+        items: ordered.map((row) => toWorkCard(row, ratingMap.get(row.id))),
+        ...(requestedPage ? { total, page: requestedPage } : {}),
+        nextCursor,
+        hasMore,
+      };
+    }
+
     const orderBy: Prisma.WorkOrderByWithRelationInput[] =
       params.sort === "title"
         ? [{ title: "asc" }, { id: "asc" }]
         : params.sort === "new"
           ? [{ createdAt: "desc" }, { id: "desc" }]
-          : [{ updatedAt: "desc" }, { id: "desc" }];
-    const cursorId = decodeCursor(params.cursor);
-    if (params.cursor && !cursorId) {
-      throw new BadRequestException("Cursor de paginación no válido.");
-    }
+          : params.sort === "popular"
+            ? [
+                { collections: { _count: "desc" } },
+                { updatedAt: "desc" },
+                { id: "desc" },
+              ]
+            : [{ updatedAt: "desc" }, { id: "desc" }];
 
     const [rows, total] = await Promise.all([
       this.db.work.findMany({

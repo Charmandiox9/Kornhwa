@@ -33,23 +33,43 @@ export class CatalogController {
   @Get("summary")
   @Header("Cache-Control", "no-store")
   async summary(
+    @Req() req: IncomingMessage,
     @Query("q") q?: string,
     @Query("type") type?: string,
     @Query("genre") genre?: string,
+    @Query("excludeGenre") excludeGenre?: string,
     @Query("status") status?: string,
     @Query("demography") demography?: string,
+    @Query("year") year?: string,
+    @Query("author") author?: string,
+    @Query("minChapters") minChapters?: string,
+    @Query("readState") readState?: string,
     @Query("sort") sort?: string,
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
     @Query("page") page?: string,
     @Query("featured") featured?: string,
   ) {
+    let userId: string | undefined;
+    if (readState === "read" || readState === "unread") {
+      const session = await this.auth.getSession(req.headers);
+      if (!session) {
+        throw new UnauthorizedException("Inicia sesión para continuar.");
+      }
+      userId = session.user.id;
+    }
     return this.service.summary({
       q,
       type,
       genre,
+      excludeGenre,
       status,
       demography,
+      year,
+      author,
+      minChapters,
+      readState,
+      userId,
       sort,
       limit,
       cursor,

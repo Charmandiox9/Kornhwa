@@ -199,4 +199,81 @@ describe("CatalogService pagination", () => {
       service.summary({ cursor: "not-a-valid-cursor!!!" }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it("applies multi-genre, exclusion, year, author, minChapters, readState and popular sort", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const count = jest.fn().mockResolvedValue(0);
+    const groupBy = jest.fn().mockResolvedValue([{ workId: "work-1" }]);
+    const service = new CatalogService({
+      work: { findMany, count },
+      chapter: { groupBy },
+    } as unknown as DatabaseService);
+
+    await service.summary({
+      page: "1",
+      genre: "Acción,Fantasía",
+      excludeGenre: "Terror",
+      demography: "Seinen",
+      year: "2024",
+      author: "Kim",
+      minChapters: "30",
+      readState: "unread",
+      userId: "reader-1",
+      sort: "popular",
+    });
+
+    expect(groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        having: { id: { _count: { gte: 30 } } },
+      }),
+    );
+    const where = findMany.mock.calls[0][0].where;
+    expect(where.releaseYear).toBe(2024);
+    expect(where.demography).toEqual({ equals: "Seinen", mode: "insensitive" });
+    expect(where.id).toEqual({ in: ["work-1"] });
+    expect(where.AND).toEqual(
+      expect.arrayContaining([
+        { genres: { some: { genre: { name: "Acción" } } } },
+        { genres: { some: { genre: { name: "Fantasía" } } } },
+        { NOT: { genres: { some: { genre: { name: { in: ["Terror"] } } } } } },
+      ]),
+    );
+    expect(findMany.mock.calls[0][0].orderBy).toEqual([
+      { collections: { _count: "desc" } },
+      { updatedAt: "desc" },
+      { id: "desc" },
+    ]);
+
+    await expect(service.summary({ year: "1800" })).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.summary({ minChapters: "0" })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it("requires session when filtering summary by readState", async () => {
+    const service = new CatalogService({
+      work: { findMany: jest.fn().mockResolvedValue([]) },
+    } as unknown as DatabaseService);
+    const controller = new CatalogController(service, {
+      getSession: jest.fn().mockResolvedValue(null),
+    } as unknown as AuthService);
+    const req = { headers: {} } as IncomingMessage;
+    await expect(
+      controller.summary(
+        req,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "unread",
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+  });
 });

@@ -42,7 +42,19 @@ export function CatalogView({
   const [latestScope, setLatestScope] = useState<"all" | "following">("all");
   const controls = useCatalogFilters(library, query, setQuery);
   const { filters, update, ready, reset } = controls;
-  const { page, type, status, genre, sort } = filters;
+  const {
+    page,
+    type,
+    status,
+    genre,
+    excludeGenre,
+    demography,
+    year,
+    author,
+    minChapters,
+    readState,
+    sort,
+  } = filters;
   const [cardStates, setCardStates] = useState<
     Record<string, CardLibraryState>
   >({});
@@ -150,9 +162,61 @@ export function CatalogView({
 
   const filtered = Boolean(
     query.trim() ||
-    (library && (type || genre || status || sort || page > 1)) ||
+    (library &&
+      (type ||
+        genre ||
+        excludeGenre ||
+        demography ||
+        year ||
+        author ||
+        minChapters ||
+        readState ||
+        status ||
+        sort ||
+        page > 1)) ||
     (latestPage && latestScope === "following"),
   );
+
+  useEffect(() => {
+    if (!library) return;
+    const key = `kornhwa:catalog-scroll:${location.search}`;
+    const saveScroll = () => {
+      try {
+        window.sessionStorage.setItem(key, String(Math.round(window.scrollY)));
+      } catch {
+        // Ignorar si sessionStorage no está disponible.
+      }
+    };
+    window.addEventListener("scroll", saveScroll, { passive: true });
+    return () => window.removeEventListener("scroll", saveScroll);
+  }, [
+    library,
+    type,
+    status,
+    genre,
+    excludeGenre,
+    demography,
+    year,
+    author,
+    minChapters,
+    readState,
+    sort,
+    page,
+    query,
+  ]);
+
+  useEffect(() => {
+    if (!library || catalog.loading) return;
+    const key = `kornhwa:catalog-scroll:${location.search}`;
+    try {
+      const saved = Number(window.sessionStorage.getItem(key));
+      if (Number.isFinite(saved) && saved > 0) {
+        window.requestAnimationFrame(() => window.scrollTo(0, saved));
+      }
+    } catch {
+      // Ignorar si sessionStorage no está disponible.
+    }
+  }, [library, catalog.loading]);
 
   return (
     <>
@@ -232,6 +296,7 @@ export function CatalogView({
           controls={controls}
           catalog={catalog}
           filtered={filtered}
+          canFilterReadState={Boolean(user)}
         />
       )}
       {catalog.loading ? (
