@@ -61,6 +61,7 @@ export default function AppShell({
     ? `${initialSection}/${initialArg}`
     : initialSection;
   const searchRef = useRef<HTMLInputElement>(null);
+  const accountRef = useRef<HTMLButtonElement>(null);
   const [path, setPath] = useState(initialPath),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
@@ -68,6 +69,7 @@ export default function AppShell({
   useEffect(() => {
     function route() {
       const hash = location.hash.slice(1);
+      if (hash === "contenido" || hash.startsWith("ficha-")) return;
       if (hash) {
         if (hash === "historial") {
           setPath(initialPath || "inicio");
@@ -105,6 +107,22 @@ export default function AppShell({
     return () => window.removeEventListener("hashchange", route);
   }, [initialPath]);
   useEffect(() => {
+    if (!menu) return;
+    const dismiss = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        !event.target.closest("#account-links, #account-trigger")
+      )
+        setMenu(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [menu]);
+  useEffect(() => {
     function handleSearchKeys(event: KeyboardEvent) {
       if (
         !searchRef.current ||
@@ -112,7 +130,10 @@ export default function AppShell({
         document.querySelector('[aria-modal="true"],dialog[open]')
       )
         return;
-      if (event.key === "Escape") setMenu(false);
+      if (event.key === "Escape" && menu) {
+        setMenu(false);
+        accountRef.current?.focus();
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setMenu(false);
@@ -129,7 +150,7 @@ export default function AppShell({
     }
     window.addEventListener("keydown", handleSearchKeys);
     return () => window.removeEventListener("keydown", handleSearchKeys);
-  }, []);
+  }, [menu]);
   const [section, arg, subarg] = path.split("/"),
     collection = section === "mis-manhwas";
   const nav = links.map(([key, label, Icon, href]) => (
@@ -158,31 +179,47 @@ export default function AppShell({
     );
   return (
     <>
+      <a className="skip-content" href="#contenido">
+        Saltar al contenido
+      </a>
       <header className="site-header">
         <div className="wrap bar">
           <Brand href="/" onClick={() => setQuery("")} />{" "}
-          <nav className="site-nav max-[911px]:hidden">{nav}</nav>
+          <nav aria-label="Principal" className="site-nav max-[911px]:hidden">
+            {nav}
+          </nav>
           <label className="search">
             <Search />
             <input
               ref={searchRef}
               aria-keyshortcuts="Control+K Meta+K"
               aria-label="Buscar obras"
-              placeholder="Buscar…"
+              placeholder="Buscar"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setMenu(false);
               }}
             />
+            {!query && <kbd aria-hidden="true">Ctrl K</kbd>}
             {query && (
-              <button aria-label="Borrar búsqueda" onClick={() => setQuery("")}>
+              <button
+                className="size-11 shrink-0"
+                aria-label="Borrar búsqueda"
+                onClick={() => {
+                  setQuery("");
+                  searchRef.current?.focus();
+                }}
+              >
                 <X />
               </button>
             )}
           </label>
           {user && <NotificationBell />}
           <button
+            ref={accountRef}
+            id="account-trigger"
+            aria-controls={menu ? "account-links" : undefined}
             className="size-11 shrink-0 rounded-full border border-[#57417f] bg-[#32274b] text-[#c5abff] "
             aria-label="Cuenta"
             aria-expanded={menu}
@@ -191,7 +228,7 @@ export default function AppShell({
             <UserRound />
           </button>
           {menu && (
-            <div className="absolute top-[72px] right-0 z-4 rounded-xl bg-[#212127] p-[18px] shadow-[0_10px_40px_#0008] max-[641px]:top-[60px] [&_a]:pt-4">
+            <div id="account-links" className="account-links">
               {user ? (
                 <>
                   <small>{user.name}</small>
@@ -230,7 +267,7 @@ export default function AppShell({
           )}
         </div>
       </header>
-      <main className="wrap">
+      <main id="contenido" tabIndex={-1} className="wrap">
         {!query && section === "perfil" ? (
           ready ? (
             <Account section="perfil" user={user} refresh={refresh} />
@@ -345,7 +382,9 @@ export default function AppShell({
       <footer className="wrap">
         Kornhwa · Manga, manhwa y cómic en español
       </footer>
-      <nav className="site-nav mobile">{nav}</nav>
+      <nav aria-label="Principal móvil" className="site-nav mobile">
+        {nav}
+      </nav>
     </>
   );
 }

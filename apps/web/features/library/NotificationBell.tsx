@@ -28,6 +28,7 @@ export function NotificationBell() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const requestId = useRef(0);
   const [markingAll, setMarkingAll] = useState(false);
@@ -75,10 +76,34 @@ export function NotificationBell() {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Tab") return;
+      const dialog = dialogRef.current;
+      const controls = dialog?.querySelectorAll<HTMLElement>(
+        "a[href], button:not(:disabled)",
+      );
+      if (!controls?.length) return;
+      if (
+        event.shiftKey &&
+        (document.activeElement === dialog ||
+          document.activeElement === controls[0])
+      ) {
+        event.preventDefault();
+        controls[controls.length - 1].focus();
+      } else if (
+        !event.shiftKey &&
+        document.activeElement === controls[controls.length - 1]
+      ) {
+        event.preventDefault();
+        controls[0].focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     dialogRef.current?.focus();
-    return () => document.removeEventListener("keydown", onKey);
+    const button = trigger.current;
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      button?.focus({ preventScroll: true });
+    };
   }, [open]);
 
   async function markRead(id: string) {
@@ -125,10 +150,11 @@ export function NotificationBell() {
     <div className="relative">
       <button
         type="button"
-        className="relative flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#eee8ff] hover:border-violet-400/50 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
+        className="relative flex size-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#eee8ff] hover:border-violet-400/50 hover:bg-violet-500/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-400"
         aria-label={`Notificaciones${data.unread ? `, ${data.unread} sin leer` : ""}`}
         aria-expanded={open}
-        aria-controls="notification-dialog"
+        ref={trigger}
+        aria-controls={open ? "notification-dialog" : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <Bell size={18} aria-hidden="true" />
@@ -167,7 +193,7 @@ export function NotificationBell() {
                     type="button"
                     onClick={() => void markAll()}
                     disabled={markingAll}
-                    className="rounded-lg px-2 py-1 text-xs text-violet-200 hover:bg-white/10"
+                    className="min-h-11 rounded-lg px-2 py-1 text-xs text-violet-200 hover:bg-white/10"
                   >
                     Marcar todas
                   </button>
@@ -176,7 +202,7 @@ export function NotificationBell() {
                   type="button"
                   aria-label="Cerrar notificaciones"
                   onClick={() => setOpen(false)}
-                  className="rounded-lg p-2 text-white/70 hover:bg-white/10"
+                  className="size-11 shrink-0 rounded-lg p-2 text-white/70 hover:bg-white/10"
                 >
                   <X size={16} />
                 </button>
@@ -222,7 +248,7 @@ export function NotificationBell() {
                         if (!item.read) void markRead(item.id);
                         setOpen(false);
                       }}
-                      className="min-w-0 flex-1 text-sm text-white hover:text-violet-200"
+                      className="grid min-h-11 min-w-0 flex-1 gap-1 wrap-anywhere text-sm text-white hover:text-violet-200"
                     >
                       <span className="block font-semibold">
                         {item.workTitle}
@@ -232,7 +258,7 @@ export function NotificationBell() {
                         {item.title ? ` · ${item.title}` : ""}
                       </span>
                       <time
-                        className="mt-1 block text-xs text-white/40"
+                        className="mt-1 block text-xs text-white/65"
                         dateTime={item.publishedAt}
                       >
                         {new Date(item.publishedAt).toLocaleDateString("es-CL")}
@@ -243,7 +269,7 @@ export function NotificationBell() {
                         type="button"
                         aria-label={`Marcar capítulo ${item.number} como leído`}
                         onClick={() => void markRead(item.id)}
-                        className="rounded-lg p-2 text-violet-200 hover:bg-violet-400/15"
+                        className="size-11 shrink-0 rounded-lg p-2 text-violet-200 hover:bg-violet-400/15"
                       >
                         <Check size={16} />
                       </button>

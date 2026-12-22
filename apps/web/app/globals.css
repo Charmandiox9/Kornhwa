@@ -272,7 +272,7 @@ html [data-sileo-viewport] {
     @apply mx-auto w-[min(90%,1280px)];
   }
   .back {
-    @apply my-8;
+    @apply my-4 min-h-11 w-fit text-sm font-semibold text-muted max-[641px]:my-2;
   }
   .primary,
   .secondary {
