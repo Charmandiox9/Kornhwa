@@ -346,3 +346,31 @@ test("Un fallo al cargar la biblioteca no sobrescribe el progreso", async ({
   await expect(page.getByText("Retomaste en página 2")).toBeVisible();
   await expect(page.getByLabel("Ir a página")).toHaveValue("2");
 });
+
+test("Modo nocturno, brillo y vista previa en barra de progreso", async ({
+  page,
+}) => {
+  await mock(page);
+  await page.goto("/leer/uno");
+  await page.getByRole("button", { name: "Ajustes de lectura" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("checkbox", { name: /Modo de lectura nocturna/ })
+    .check();
+  await dialog.getByLabel("Brillo de página").fill("75");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".reader")).toHaveAttribute("data-night", "true");
+  const filter = await page
+    .locator(".reader")
+    .evaluate((el) => getComputedStyle(el).getPropertyValue("--reader-filter"));
+  expect(filter).toContain("brightness(0.75)");
+  expect(filter).toContain("sepia(0.18)");
+
+  const slider = page.getByLabel("Ir a página");
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.locator(".reader-seek-preview img")).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator(".reader-seek-preview")).toHaveCount(0);
+});

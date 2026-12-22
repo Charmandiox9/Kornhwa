@@ -9,6 +9,8 @@
 .reader img {
   @apply block mx-auto;
   width: 100%;
+  filter: var(--reader-filter, none);
+  transition: filter 0.15s ease;
 }
 .lib-reader-pages.is-double {
   @apply mx-auto grid grid-cols-2 items-start justify-center;
@@ -183,6 +185,13 @@ body:has(.reader-dialog[open]) {
 }
 .reader-seek span {
   font-variant-numeric: tabular-nums;
+}
+.reader-seek-preview {
+  @apply pointer-events-none absolute -top-2 flex -translate-x-1/2 -translate-y-full flex-col items-center gap-1 rounded-xl border border-white/20 bg-[#14121cf2] p-1.5 shadow-2xl;
+}
+.reader-seek-thumb {
+  @apply h-28 w-20 rounded-lg object-cover;
+  filter: var(--reader-filter, none);
 }
 .lib-reader-pager span {
   background: #191720;

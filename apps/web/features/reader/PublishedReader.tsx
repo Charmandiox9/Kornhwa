@@ -248,12 +248,22 @@ function Reader({
     return () => window.removeEventListener("keydown", navigate);
   });
   const hidden = !controlsVisible && !dialog;
+  const imageFilter = [
+    prefs.brightness < 100 ? `brightness(${prefs.brightness / 100})` : "",
+    prefs.nightMode ? "sepia(0.18) contrast(0.95) brightness(0.92)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <div
       className="reader"
+      data-night={prefs.nightMode ? "true" : "false"}
       style={
         {
-          "--reader-bg": READER_BG_CSS[prefs.background],
+          "--reader-bg": prefs.nightMode
+            ? "#08070a"
+            : READER_BG_CSS[prefs.background],
+          "--reader-filter": imageFilter || "none",
           "--reader-spread":
             prefs.width === "full" ? "100%" : Number(prefs.width) * 2 + "px",
           "--reader-width": READER_WIDTH_CSS[prefs.width],
@@ -493,6 +503,7 @@ function Reader({
         <ReaderSeek
           index={index}
           total={total}
+          pages={result.pages}
           hidden={hidden}
           direction={single ? prefs.direction : "ltr"}
           jump={goTo}

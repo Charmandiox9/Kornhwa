@@ -206,6 +206,34 @@ export function ReaderSettings({
           </select>
         </label>
       </div>
+      <div className="mt-4 grid gap-3 border-t border-white/10 pt-3">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            checked={prefs.nightMode}
+            onChange={(e) => updatePrefs({ nightMode: e.target.checked })}
+          />
+          Modo de lectura nocturna (filtro cálido)
+        </label>
+        <label className="grid gap-1 text-[13px]">
+          <span className="flex items-center justify-between text-[#b8b3c7]">
+            <span>Brillo de página</span>
+            <span>{prefs.brightness}%</span>
+          </span>
+          <input
+            type="range"
+            aria-label="Brillo de página"
+            min={50}
+            max={100}
+            step={5}
+            value={prefs.brightness}
+            onChange={(e) =>
+              updatePrefs({ brightness: Number(e.target.value) })
+            }
+            className="h-9 w-full accent-violet-400"
+          />
+        </label>
+      </div>
       {single && (
         <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
           <input

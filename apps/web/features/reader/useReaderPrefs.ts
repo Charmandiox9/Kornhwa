@@ -14,6 +14,8 @@ export type ReaderPrefs = {
   doublePage: boolean;
   paged: boolean;
   gestures: boolean;
+  nightMode: boolean;
+  brightness: number;
 };
 
 const STORAGE_KEY = "kornhwa:reader-prefs:v1";
@@ -39,6 +41,8 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   doublePage: false,
   paged: false,
   gestures: true,
+  nightMode: false,
+  brightness: 100,
 };
 
 export const READER_WIDTH_CSS: Record<ReaderWidth, string> = {
@@ -75,6 +79,10 @@ function parsePrefs(raw: string): ReaderPrefs {
       ? parsed.background
       : "dark";
   const doublePage = parsed.doublePage === true;
+  const brightness =
+    typeof parsed.brightness === "number" && Number.isFinite(parsed.brightness)
+      ? Math.max(50, Math.min(100, Math.round(parsed.brightness)))
+      : 100;
   return {
     direction,
     width,
@@ -83,6 +91,8 @@ function parsePrefs(raw: string): ReaderPrefs {
     doublePage,
     paged: typeof parsed.paged === "boolean" ? parsed.paged : false,
     gestures: typeof parsed.gestures === "boolean" ? parsed.gestures : true,
+    nightMode: parsed.nightMode === true,
+    brightness,
   };
 }
 
