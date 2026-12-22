@@ -2,9 +2,11 @@ import {
   Injectable,
   BadRequestException,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
 import type { Prisma } from "@kornhwa/database";
 import { DatabaseService } from "../../infrastructure/database/database.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 
 type WorkType = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
 type WorkStatus =
@@ -240,7 +242,20 @@ const toWorkCard = (
 
 @Injectable()
 export class CatalogService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    @Optional() private readonly cache?: CacheService,
+  ) {}
+
+  private async cachedPublic<T>(
+    key: string,
+    ttlSeconds: number,
+    loader: () => Promise<T>,
+  ): Promise<T> {
+    if (!this.cache) return loader();
+    const versioned = await this.cache.versionedKey("catalog", key);
+    return this.cache.getOrSet(versioned, ttlSeconds, loader);
+  }
 
   private buildWorkFilter(
     q?: string,
@@ -781,21 +796,23 @@ export class CatalogService {
   }
 
   async genres() {
-    const rows = await this.db.genre.findMany({
-      where: {
-        works: {
-          some: {
-            work: {
-              ...visible,
-              chapters: { some: published },
+    return this.cachedPublic("genres", 60, async () => {
+      const rows = await this.db.genre.findMany({
+        where: {
+          works: {
+            some: {
+              work: {
+                ...visible,
+                chapters: { some: published },
+              },
             },
           },
         },
-      },
-      select: { name: true },
-      orderBy: { name: "asc" },
+        select: { name: true },
+        orderBy: { name: "asc" },
+      });
+      return rows.map((g) => g.name).sort((a, b) => a.localeCompare(b, "es"));
     });
-    return rows.map((g) => g.name).sort((a, b) => a.localeCompare(b, "es"));
   }
 
   async trending(period?: string, limitRaw?: string) {
@@ -803,87 +820,95 @@ export class CatalogService {
     const days = period === "day" ? 1 : period === "month" ? 30 : 7;
     const normalizedPeriod =
       days === 1 ? "day" : days === 30 ? "month" : "week";
-    const since = new Date(Date.now() - days * 86_400_000);
+    return this.cachedPublic(
+      `trending:${normalizedPeriod}:${limit}`,
+      60,
+      async () => {
+        const since = new Date(Date.now() - days * 86_400_000);
 
-    const recentReads = await this.db.readChapter.findMany({
-      where: {
-        readAt: { gte: since },
-        chapter: {
-          ...published,
-          work: visible,
-        },
+        const recentReads = await this.db.readChapter.findMany({
+          where: {
+            readAt: { gte: since },
+            chapter: {
+              ...published,
+              work: visible,
+            },
+          },
+          select: {
+            userId: true,
+            chapter: { select: { workId: true } },
+          },
+        });
+
+        const uniqueReadersByWork = new Map<string, Set<string>>();
+        for (const row of recentReads) {
+          const workId = row.chapter.workId;
+          let set = uniqueReadersByWork.get(workId);
+          if (!set) {
+            set = new Set();
+            uniqueReadersByWork.set(workId, set);
+          }
+          set.add(row.userId);
+        }
+
+        const ranked = Array.from(uniqueReadersByWork.entries())
+          .map(([workId, readers]) => ({ workId, readers: readers.size }))
+          .sort((a, b) => b.readers - a.readers)
+          .slice(0, limit);
+
+        if (ranked.length === 0) {
+          return { period: normalizedPeriod, items: [] };
+        }
+
+        const works = await this.db.work.findMany({
+          where: { id: { in: ranked.map((r) => r.workId) }, ...visible },
+          select: workCardSelect,
+        });
+        const byId = new Map(works.map((w) => [w.id, toWorkCard(w)]));
+
+        return {
+          period: normalizedPeriod,
+          items: ranked.flatMap(({ workId, readers }) => {
+            const card = byId.get(workId);
+            return card ? [{ ...card, readers }] : [];
+          }),
+        };
       },
-      select: {
-        userId: true,
-        chapter: { select: { workId: true } },
-      },
-    });
-
-    const uniqueReadersByWork = new Map<string, Set<string>>();
-    for (const row of recentReads) {
-      const workId = row.chapter.workId;
-      let set = uniqueReadersByWork.get(workId);
-      if (!set) {
-        set = new Set();
-        uniqueReadersByWork.set(workId, set);
-      }
-      set.add(row.userId);
-    }
-
-    const ranked = Array.from(uniqueReadersByWork.entries())
-      .map(([workId, readers]) => ({ workId, readers: readers.size }))
-      .sort((a, b) => b.readers - a.readers)
-      .slice(0, limit);
-
-    if (ranked.length === 0) {
-      return { period: normalizedPeriod, items: [] };
-    }
-
-    const works = await this.db.work.findMany({
-      where: { id: { in: ranked.map((r) => r.workId) }, ...visible },
-      select: workCardSelect,
-    });
-    const byId = new Map(works.map((w) => [w.id, toWorkCard(w)]));
-
-    return {
-      period: normalizedPeriod,
-      items: ranked.flatMap(({ workId, readers }) => {
-        const card = byId.get(workId);
-        return card ? [{ ...card, readers }] : [];
-      }),
-    };
+    );
   }
 
   async popularGenres(limitRaw?: string) {
     const limit = parseLimit(limitRaw, 12, 50);
-    const rows = await this.db.genre.findMany({
-      where: {
-        works: {
-          some: {
-            work: { ...visible, chapters: { some: published } },
+    return this.cachedPublic(`popular-genres:${limit}`, 60, async () => {
+      const rows = await this.db.genre.findMany({
+        where: {
+          works: {
+            some: {
+              work: { ...visible, chapters: { some: published } },
+            },
           },
         },
-      },
-      select: {
-        name: true,
-        _count: {
-          select: {
-            works: {
-              where: {
-                work: { ...visible, chapters: { some: published } },
+        select: {
+          name: true,
+          _count: {
+            select: {
+              works: {
+                where: {
+                  work: { ...visible, chapters: { some: published } },
+                },
               },
             },
           },
         },
-      },
+      });
+      return rows
+        .map((g) => ({ name: g.name, workCount: g._count.works }))
+        .sort(
+          (a, b) =>
+            b.workCount - a.workCount || a.name.localeCompare(b.name, "es"),
+        )
+        .slice(0, limit);
     });
-    return rows
-      .map((g) => ({ name: g.name, workCount: g._count.works }))
-      .sort(
-        (a, b) =>
-          b.workCount - a.workCount || a.name.localeCompare(b.name, "es"),
-      )
-      .slice(0, limit);
   }
 
   async workStats(id: string) {

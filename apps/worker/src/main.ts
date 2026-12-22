@@ -448,10 +448,14 @@ async function processJob(id: string): Promise<void> {
           readFile(p.image),
           readFile(p.thumbnail),
         ]);
+        const smallThumb = await sharp(thumb)
+          .resize({ width: 180, withoutEnlargement: true })
+          .webp({ quality: 72 })
+          .toBuffer();
         const key = replacePageId
           ? `revisions/${revision.id}/replacements/${id}/${p.index}.webp`
           : `revisions/${revision.id}/pages/${p.index}.webp`;
-        const [, , stats, fallbackMeta] = await Promise.all([
+        const [, , , stats, fallbackMeta] = await Promise.all([
           s3.send(
             new PutObjectCommand({
               Bucket: bucket,
@@ -465,6 +469,14 @@ async function processJob(id: string): Promise<void> {
               Bucket: bucket,
               Key: `${key}.thumb.webp`,
               Body: thumb,
+              ContentType: "image/webp",
+            }),
+          ),
+          s3.send(
+            new PutObjectCommand({
+              Bucket: bucket,
+              Key: `${key}.thumb-sm.webp`,
+              Body: smallThumb,
               ContentType: "image/webp",
             }),
           ),

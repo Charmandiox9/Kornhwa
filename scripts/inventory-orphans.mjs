@@ -74,6 +74,7 @@ try {
   for (const p of pages) {
     referenced.add(p.objectKey);
     referenced.add(`${p.objectKey}.thumb.webp`);
+    referenced.add(`${p.objectKey}.thumb-sm.webp`);
   }
   for (const job of activeJobs) {
     const files = job.payload?.files;
