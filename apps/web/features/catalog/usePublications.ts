@@ -1,73 +1,92 @@
 "use client";
 import { useMemo } from "react";
-import { WorkSummary } from "@/features/catalog/types";
-import {
-  TYPE_PARAM_BY_FILTER,
-  WORK_STATUS_PARAM_BY_FILTER,
-} from "@/features/catalog/labels";
+import type { ChapterSummary, WorkSummary } from "./types";
 import { useResource } from "@/hooks/useResource";
+import { PAGE_SIZE, type CatalogFilters } from "./useCatalogFilters";
 
-export function useGenres() {
-  const resource = useResource<string[]>("/api/catalog/genres");
-  return {
-    genres: resource.result ?? [],
-    loading: resource.loading,
-    failed: resource.failed,
-    reload: resource.reload,
-  };
+export { PAGE_SIZE };
+type Card = Pick<
+  WorkSummary,
+  | "id"
+  | "title"
+  | "type"
+  | "status"
+  | "synopsis"
+  | "demography"
+  | "featured"
+  | "coverUrl"
+> & { cover: string | null; chapterCount: number };
+type Summary = {
+  items: (Card & { latestChapter: ChapterSummary | null })[];
+  total?: number;
+};
+type Feed = { items: (ChapterSummary & { work: Card })[] };
+function cards(result?: Summary) {
+  return (result?.items ?? []).flatMap(({ latestChapter, ...w }) =>
+    latestChapter ? [{ w, c: latestChapter }] : [],
+  );
 }
 
 export function usePublications(
   section: string,
-  query: string,
-  filter: string,
-  extra?: { genre?: string; status?: string },
+  filters: CatalogFilters,
+  ready: boolean,
+  following: boolean,
 ) {
-  const trimmedQuery = query.trim();
-  const mappedType = TYPE_PARAM_BY_FILTER[filter];
-  const mappedGenre = extra?.genre?.trim();
-  const mappedStatus = extra?.status
-    ? WORK_STATUS_PARAM_BY_FILTER[extra.status.trim()]
-    : undefined;
-
-  const catalogPath = useMemo(() => {
-    const params = new URLSearchParams();
-    if (trimmedQuery) params.set("q", trimmedQuery);
-    if (mappedType) params.set("type", mappedType);
-    if (mappedGenre) params.set("genre", mappedGenre);
-    if (mappedStatus) params.set("status", mappedStatus);
-    const qs = params.toString();
-    return qs ? `/api/catalog?${qs}` : "/api/catalog";
-  }, [trimmedQuery, mappedType, mappedGenre, mappedStatus]);
-
-  const resource = useResource<WorkSummary[]>(
-    trimmedQuery || ["inicio", "biblioteca", "ultimos"].includes(section)
-      ? catalogPath
+  const library = section === "biblioteca",
+    search = !!filters.q.trim(),
+    home = section === "inicio" && !search;
+  const params = new URLSearchParams({
+    page: String(filters.page),
+    limit: String(PAGE_SIZE),
+  });
+  for (const [key, value] of Object.entries(filters))
+    if (key !== "page" && typeof value === "string" && value.trim())
+      params.set(key, value.trim());
+  const summary = useResource<Summary>(
+    ready && (library || search) ? "/api/catalog/summary?" + params : null,
+  );
+  const feed = useResource<Feed>(
+    ready && !library && !search
+      ? "/api/catalog/latest?limit=24" + (following ? "&scope=following" : "")
       : null,
   );
-  const genresResource = useGenres();
-  const { result = [], loading, failed } = resource;
+  const genres = useResource<string[]>(library ? "/api/catalog/genres" : null);
+  const featured = useResource<Summary>(
+    home ? "/api/catalog/summary?featured=true&limit=6" : null,
+  );
+  const completed = useResource<Summary>(
+    home ? "/api/catalog/summary?status=COMPLETED&limit=6" : null,
+  );
+  const resource = library || search ? summary : feed;
   const rows = useMemo(
     () =>
-      result
-        .flatMap((w) => {
-          const latest = [...w.chapters].sort((a, b) =>
-            b.publishedAt.localeCompare(a.publishedAt),
-          );
-          return (
-            section === "ultimos" && !trimmedQuery ? latest : latest.slice(0, 1)
-          ).map((c) => ({ w, c }));
-        })
-        .sort((a, b) => b.c.publishedAt.localeCompare(a.c.publishedAt)),
-    [result, trimmedQuery, section],
+      library || search
+        ? cards(summary.result)
+        : (feed.result?.items ?? []).map(({ work, ...c }) => ({ w: work, c })),
+    [library, search, summary.result, feed.result],
   );
-
-  const empty = !loading && !failed && rows.length === 0;
-
+  const completedRows = useMemo(
+    () => (home ? cards(completed.result) : []),
+    [home, completed.result],
+  );
+  const curated = home ? cards(featured.result) : [];
+  const featuredItems =
+    !home || resource.loading || resource.failed
+      ? []
+      : curated.length
+        ? curated
+        : rows
+            .filter((r, i) => rows.findIndex((x) => x.w.id === r.w.id) === i)
+            .slice(0, 5);
   return {
     rows,
-    genres: genresResource.genres,
-    empty,
-    ...resource,
+    featuredItems,
+    completedRows,
+    genres: genres.result ?? [],
+    total: summary.result?.total ?? 0,
+    loading: !ready || resource.loading,
+    failed: resource.failed,
+    reload: resource.reload,
   };
 }

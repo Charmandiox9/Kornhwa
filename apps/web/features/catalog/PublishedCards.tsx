@@ -34,7 +34,7 @@ export function PublishedCards({
     const statusLabel = w.status ? WORK_STATUS_LABELS[w.status] : undefined;
     const state = states?.[w.id];
     const isSaved = Boolean(state?.collection);
-    const totalChapters = w.chapters.length;
+    const totalChapters = w.chapterCount;
     const readCount = Math.min(state?.readCount ?? 0, totalChapters);
     const pendingCount = Math.max(0, totalChapters - readCount);
     const progressPct =
@@ -84,7 +84,7 @@ export function PublishedCards({
             {w.synopsis && (
               <button
                 type="button"
-                className="flex size-8 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
+                className="flex size-8 pointer-coarse:size-11 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
                 aria-label={
                   showSynopsis
                     ? `Ocultar sinopsis de ${w.title}`
@@ -102,7 +102,7 @@ export function PublishedCards({
             {canSave && onToggleSave && (
               <button
                 type="button"
-                className={`flex size-8 items-center justify-center rounded-full border bg-[#100e18e6] transition-colors ${
+                className={`flex size-8 pointer-coarse:size-11 items-center justify-center rounded-full border bg-[#100e18e6] transition-colors ${
                   isSaved
                     ? "border-accent text-accent"
                     : "border-white/20 text-[#ebe7f5] hover:border-accent hover:text-accent"

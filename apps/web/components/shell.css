@@ -8,7 +8,7 @@
   @apply flex h-full items-center gap-7 text-[14px] font-[550] text-[#bbb9c5] max-[1121px]:gap-4;
 }
 .site-nav a {
-  @apply relative h-full;
+  @apply relative flex min-h-11 h-full items-center rounded-md;
 }
 .site-nav .active {
   @apply text-accent;
@@ -22,7 +22,7 @@
   @apply hidden;
 }
 .search {
-  @apply ml-auto flex h-[42px] w-[245px] items-center gap-[9px] rounded-xl border border-[#303038] bg-[#202026] px-[14px] text-[#9c9ba9] max-[1121px]:w-[190px] max-[911px]:w-[40%] max-[641px]:h-9 max-[641px]:gap-[3px] max-[641px]:px-2;
+  @apply ml-auto flex h-[42px] w-[245px] items-center gap-[9px] rounded-xl border border-[#303038] bg-[#202026] px-[14px] text-[#9c9ba9] max-[1121px]:w-[190px] max-[911px]:w-[40%] max-[641px]:h-11 max-[641px]:gap-[3px] max-[641px]:px-2;
 }
 .search svg {
   @apply w-[18px];
@@ -39,12 +39,33 @@ footer.wrap {
 }
 @media (max-width: 910px) {
   .mobile {
-    @apply fixed inset-x-0 bottom-0 z-3 flex h-[68px] justify-evenly gap-0 border-t border-line bg-[#16161c] text-[12px];
+    @apply fixed inset-x-0 bottom-0 z-30 flex h-[68px] justify-evenly gap-0 border-t border-line bg-[#16161c] text-[12px];
   }
   .mobile a {
     @apply flex-col justify-center gap-1;
   }
   .mobile svg {
     @apply block w-[21px];
+  }
+}
+
+.site-nav a:focus-visible,
+.site-header button:focus-visible,
+.search:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+@media (max-width: 910px) {
+  .bar {
+    @apply gap-2;
+  }
+  .bar > a:first-child {
+    @apply shrink-0;
+  }
+  .mobile a {
+    @apply min-w-16 min-h-11 items-center;
+  }
+  .mobile a:focus-visible {
+    @apply rounded-md outline outline-2 outline-offset-2 outline-accent;
   }
 }

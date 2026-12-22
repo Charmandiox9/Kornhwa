@@ -1,6 +1,14 @@
 # Kornhwa · Plan de trabajo y auditoría
 
-## Próximo ciclo
+## Fases 14 y 15 · Catálogo y diseño (22 de diciembre de 2026)
+
+- **Fase 14.** La biblioteca y la búsqueda consultan `GET /api/catalog/summary?page=1&limit=24`. El número de página empieza en 1 y excluye el uso simultáneo de cursor. El servidor devuelve el total filtrado junto con las tarjetas. Se conserva el contrato por cursor y el listado anterior para clientes existentes. Las tarjetas usan `chapterCount` y consultan el estado de las obras visibles.
+- **Navegación.** En `/biblioteca`, los parámetros `q`, `type`, `genre`, `status`, `sort` y `page` permiten compartir y recuperar resultados. La búsqueda reemplaza la entrada actual del historial. Los filtros y la paginación generan entradas para volver atrás.
+- **Inicio y últimas publicaciones.** El inicio muestra los últimos 24 capítulos y solicita hasta seis obras destacadas y seis terminadas por separado. La opción Seguidas usa `/api/catalog/latest?scope=following` y exige sesión. El servidor filtra por la cuenta antes de limitar los resultados.
+- **Fase 15.** Los componentes de `apps/web/components/ui` comparten los colores y tamaños de Tailwind. Cuenta y catálogo usan estos controles. Los filtros se despliegan en móvil. Ctrl o Cmd + K enfoca el buscador y Escape permite salir. Se ajustó el aviso de privacidad y la navegación inferior.
+- **Auditoría.** Se corrigieron el envío del formulario de acceso y el solapamiento de controles con la navegación inferior. Se verificaron los tipos, las compilaciones de API y web y las pruebas unitarias. Las pruebas de navegador emplean respuestas simuladas, incluidos 110 títulos y el progreso de la obra 101. Queda validar las consultas con PostgreSQL y medir el rendimiento bajo carga. La ficha de obra aún solicita su lista completa de capítulos.
+
+## Ciclo anterior
 
 El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `615df78`. La fase 7 está verificada en local. La fase 8 tiene sus cambios principales implementados y probados con pruebas unitarias y compilación; falta validar con carga sintética e integraciones vivas antes de cerrarla.
 

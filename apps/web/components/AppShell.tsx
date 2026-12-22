@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   Clock3,
@@ -59,6 +59,7 @@ export default function AppShell({
   const initialPath = initialArg
     ? `${initialSection}/${initialArg}`
     : initialSection;
+  const searchRef = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState(initialPath),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState(""),
@@ -80,7 +81,7 @@ export default function AppShell({
       const next =
         hash && hash !== "historial" ? hash : initialPath || "inicio";
       setPath(next);
-      setQuery("");
+      if (initialPath !== "biblioteca") setQuery("");
       setFilter("");
       setMenu(false);
       window.scrollTo(0, 0);
@@ -89,6 +90,32 @@ export default function AppShell({
     window.addEventListener("hashchange", route);
     return () => window.removeEventListener("hashchange", route);
   }, [initialPath]);
+  useEffect(() => {
+    function handleSearchKeys(event: KeyboardEvent) {
+      if (
+        !searchRef.current ||
+        event.defaultPrevented ||
+        document.querySelector('[aria-modal="true"],dialog[open]')
+      )
+        return;
+      if (event.key === "Escape") setMenu(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setMenu(false);
+        searchRef.current.focus();
+        searchRef.current.select();
+      }
+      if (
+        event.key === "Escape" &&
+        document.activeElement === searchRef.current
+      ) {
+        setQuery("");
+        searchRef.current?.blur();
+      }
+    }
+    window.addEventListener("keydown", handleSearchKeys);
+    return () => window.removeEventListener("keydown", handleSearchKeys);
+  }, []);
   const [section, arg, subarg] = path.split("/"),
     collection = section === "mis-manhwas";
   const nav = links.map(([key, label, Icon, href]) => (
@@ -96,6 +123,7 @@ export default function AppShell({
       key={key}
       className={section === key && !query ? "active" : ""}
       href={href}
+      aria-current={section === key ? "page" : undefined}
       onClick={() => {
         setMenu(false);
         setQuery("");
@@ -117,8 +145,10 @@ export default function AppShell({
           <label className="search">
             <Search />
             <input
+              ref={searchRef}
+              aria-keyshortcuts="Control+K Meta+K"
               aria-label="Buscar obras"
-              placeholder="Buscar obras..."
+              placeholder="Buscar…"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -132,7 +162,7 @@ export default function AppShell({
             )}
           </label>
           <button
-            className="size-[42px] shrink-0 rounded-full border border-[#57417f] bg-[#32274b] text-[#c5abff] max-[641px]:size-9"
+            className="size-11 shrink-0 rounded-full border border-[#57417f] bg-[#32274b] text-[#c5abff] "
             aria-label="Cuenta"
             aria-expanded={menu}
             onClick={() => setMenu(!menu)}
@@ -285,7 +315,8 @@ export default function AppShell({
             key={section}
             section={section}
             query={query}
-            clearQuery={() => setQuery("")}
+            setQuery={setQuery}
+
             user={user}
           />
         )}
