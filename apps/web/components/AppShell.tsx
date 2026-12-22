@@ -356,8 +356,11 @@ export default function AppShell({
         ) : !query && section === "estudio" ? (
           <Publisher
             key={`${arg || ""}:${subarg || ""}`}
-            initialWorkId={arg}
-            initialAction={subarg}
+            initialWorkId={arg || undefined}
+            initialChapterId={
+              subarg && subarg !== "nuevo-capitulo" ? subarg : undefined
+            }
+            initialAction={subarg === "nuevo-capitulo" ? subarg : undefined}
           />
         ) : !query && section === "serie" ? (
           <WorkDetail key={arg} id={arg} user={user} />
