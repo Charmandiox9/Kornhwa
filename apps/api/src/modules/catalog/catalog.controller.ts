@@ -109,8 +109,9 @@ export class CatalogController {
   async trending(
     @Query("period") period?: string,
     @Query("limit") limit?: string,
+    @Query("type") type?: string,
   ) {
-    return this.service.trending(period, limit);
+    return this.service.trending(period, limit, type);
   }
 
   @Get("stats/genres")
@@ -123,6 +124,12 @@ export class CatalogController {
   @Header("Cache-Control", "no-store")
   async workStats(@Param("id") id: string) {
     return this.service.workStats(id);
+  }
+
+  @Get("works/:id/related")
+  @Header("Cache-Control", "no-store")
+  async relatedWorks(@Param("id") id: string, @Query("limit") limit?: string) {
+    return this.service.relatedWorks(id, limit);
   }
 
   @Get("works/:id")

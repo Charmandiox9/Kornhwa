@@ -13,6 +13,8 @@ import {
   published,
   normalizeQuery,
   buildWorkFilter,
+  WORK_TYPES,
+  type WorkType,
 } from "./catalog-criteria";
 import {
   chapterFields,
@@ -189,23 +191,37 @@ export class CatalogService {
     });
   }
 
-  async trending(period?: string, limitRaw?: string) {
+  async trending(period?: string, limitRaw?: string, typeRaw?: string) {
     const limit = parseLimit(limitRaw, 12, 50);
     const days = period === "day" ? 1 : period === "month" ? 30 : 7;
     const normalizedPeriod =
       days === 1 ? "day" : days === 30 ? "month" : "week";
+    const cleanedType = normalizeQuery(typeRaw);
+    let normalizedType: WorkType | undefined;
+    if (cleanedType) {
+      const upperType = cleanedType.toUpperCase();
+      if (!WORK_TYPES.has(upperType as WorkType)) {
+        throw new BadRequestException("Tipo de obra no válido.");
+      }
+      normalizedType = upperType as WorkType;
+    }
+
     return this.cachedPublic(
-      `trending:${normalizedPeriod}:${limit}`,
+      `trending:${normalizedPeriod}:${limit}:${normalizedType || "all"}`,
       900,
       async () => {
         const since = new Date(Date.now() - days * 86_400_000);
+        const workWhere: Prisma.WorkWhereInput = {
+          ...visible,
+          ...(normalizedType ? { type: normalizedType } : {}),
+        };
 
         const recentReads = await this.db.readChapter.findMany({
           where: {
             readAt: { gte: since },
             chapter: {
               ...published,
-              work: visible,
+              work: workWhere,
             },
           },
           select: {
@@ -235,7 +251,7 @@ export class CatalogService {
         }
 
         const works = await this.db.work.findMany({
-          where: { id: { in: ranked.map((r) => r.workId) }, ...visible },
+          where: { id: { in: ranked.map((r) => r.workId) }, ...workWhere },
           select: workCardSelect,
         });
         const byId = new Map(works.map((w) => [w.id, toWorkCard(w)]));
@@ -249,6 +265,151 @@ export class CatalogService {
         };
       },
     );
+  }
+
+  async relatedWorks(workId: string, limitRaw?: string) {
+    if (!idPattern.test(workId)) {
+      throw new NotFoundException("Obra no encontrada.");
+    }
+    const limit = parseLimit(limitRaw, 4, 12);
+    return this.cachedPublic(`related:${workId}:${limit}`, 900, async () => {
+      const baseWork = await this.db.work.findFirst({
+        where: { id: workId, ...visible },
+        select: {
+          id: true,
+          type: true,
+          demography: true,
+          author: true,
+          genres: { select: { genre: { select: { name: true } } } },
+        },
+      });
+      if (!baseWork) {
+        throw new NotFoundException("Obra no encontrada.");
+      }
+
+      const baseGenreNames = Array.from(
+        new Set(
+          baseWork.genres.map((g) => g.genre.name.trim()).filter(Boolean),
+        ),
+      );
+      const baseGenreSet = new Set(
+        baseGenreNames.map((name) => name.toLowerCase()),
+      );
+      const baseAuthorRaw = baseWork.author?.trim() ?? "";
+      const baseAuthor = baseAuthorRaw.toLowerCase();
+      const baseDemography = baseWork.demography?.trim().toLowerCase() ?? "";
+
+      const orClauses: Prisma.WorkWhereInput[] = [];
+      if (baseGenreNames.length > 0) {
+        orClauses.push({
+          genres: {
+            some: { genre: { name: { in: baseGenreNames } } },
+          },
+        });
+      }
+      if (baseAuthorRaw) {
+        orClauses.push({
+          author: { equals: baseAuthorRaw, mode: "insensitive" },
+        });
+      }
+      if (baseWork.type) {
+        orClauses.push({ type: baseWork.type });
+      }
+      if (orClauses.length === 0) {
+        return { items: [], total: 0 };
+      }
+
+      const candidates = await this.db.work.findMany({
+        where: {
+          id: { not: workId },
+          ...visible,
+          chapters: { some: published },
+          OR: orClauses,
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: 60,
+        select: workCardSelect,
+      });
+
+      const scored = candidates.map((candidate) => {
+        const seenShared = new Set<string>();
+        const sharedGenres: string[] = [];
+        for (const item of candidate.genres) {
+          const name = item.genre.name.trim();
+          const key = name.toLowerCase();
+          if (name && baseGenreSet.has(key) && !seenShared.has(key)) {
+            seenShared.add(key);
+            sharedGenres.push(name);
+          }
+        }
+
+        let score = sharedGenres.length * 3;
+        const candidateAuthor = candidate.author?.trim().toLowerCase() ?? "";
+        if (baseAuthor && candidateAuthor && candidateAuthor === baseAuthor) {
+          score += 2;
+        }
+        if (candidate.type === baseWork.type) {
+          score += 1;
+        }
+        const candidateDemography =
+          candidate.demography?.trim().toLowerCase() ?? "";
+        if (
+          baseDemography &&
+          candidateDemography &&
+          candidateDemography === baseDemography
+        ) {
+          score += 1;
+        }
+
+        return {
+          work: candidate,
+          sharedGenres,
+          score,
+          followers: candidate._count.collections ?? 0,
+        };
+      });
+
+      const selected = scored
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.followers - a.followers ||
+            b.work.updatedAt.getTime() - a.work.updatedAt.getTime() ||
+            b.work.id.localeCompare(a.work.id),
+        )
+        .slice(0, limit);
+
+      const ratingsByWork = new Map<
+        string,
+        { average: number | null; count: number }
+      >();
+      if (
+        selected.length > 0 &&
+        typeof this.db.workRating?.groupBy === "function"
+      ) {
+        const grouped = await this.db.workRating.groupBy({
+          by: ["workId"],
+          where: { workId: { in: selected.map((entry) => entry.work.id) } },
+          _avg: { score: true },
+          _count: { score: true },
+        });
+        for (const row of grouped) {
+          const count = row._count.score;
+          const average =
+            count > 0 && row._avg.score !== null
+              ? Math.round(row._avg.score * 10) / 10
+              : null;
+          ratingsByWork.set(row.workId, { average, count });
+        }
+      }
+
+      const items = selected.map((entry) => ({
+        ...toWorkCard(entry.work, ratingsByWork.get(entry.work.id)),
+        sharedGenres: entry.sharedGenres,
+      }));
+
+      return { items, total: items.length };
+    });
   }
 
   async popularGenres(limitRaw?: string) {
