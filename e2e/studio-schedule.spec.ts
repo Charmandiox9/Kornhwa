@@ -28,7 +28,11 @@ for (const width of [360, 768, 1440]) {
           version,
           scheduledAt,
           scheduledTimezone,
-          pages: [{ id: "p1", position: 1, originalName: "001.webp" }],
+          pages: [1, 2, 3].map((position) => ({
+            id: `p${position}`,
+            position,
+            originalName: `00${position}.webp`,
+          })),
           job: null,
         },
       ],
@@ -112,6 +116,15 @@ for (const width of [360, 768, 1440]) {
     await panel.getByRole("button", { name: "Cancelar" }).click();
     await expect(panel.getByText("Programación cancelada.")).toBeVisible();
     await expect(panel.getByText(/Programado:/)).toHaveCount(0);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("Seleccionar página 1").press("Space");
+    await button("Seleccionar página 2").press("Space");
+    await button("Bajar bloque").press("Enter");
+    await expect(button("Ampliar página 1 (003.webp)")).toBeVisible();
+    await expect(button("Ampliar página 2 (001.webp)")).toBeVisible();
+    await button("Deshacer").press("Enter");
+    await expect(button("Ampliar página 1 (001.webp)")).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);
