@@ -1,5 +1,11 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 19 · Programación visual en el Estudio (22 de diciembre de 2026)
+
+- **API.** `chapterDto` en `apps/api/src/modules/studio/studio.mapper.ts` ahora expone `scheduledAt` (ISO UTC) y `scheduledTimezone` de la revisión más reciente, permitiendo mostrar y gestionar programaciones activas sin consultas adicionales. Se añadieron pruebas unitarias para `chapterDto`, `schedulePublish` (fecha pasada, revisión no `READY`, CAS y auditoría `CHAPTER_SCHEDULED`) y `cancelSchedule` (`CHAPTER_SCHEDULE_CANCELLED`) en `studio-schedule.spec.ts`.
+- **Interfaz.** Nuevo componente `SchedulePublishPanel.tsx` integrado en `PageEditor.tsx` con selector `datetime-local`, validación de fecha futura, reprogramación, cancelación (`DELETE /chapters/:id/schedule?revisionId=...`), visualización en zona horaria local y avisos con Sileo. `WorkOverview.tsx` muestra ahora la insignia `Programado` en capítulos con fecha programada.
+- **Verificación.** Tipos (`pnpm typecheck` 5/5), compilación (`pnpm build` 4/4), pruebas unitarias de API (4/4 en `studio-schedule.spec.ts`) y Playwright (`e2e/studio-schedule.spec.ts` 3/3 a 360, 768 y 1440 px) en verde. Sin ejecutar Docker; queda pendiente probar el despacho automático de `publishScheduledRevisions` en el worker contra PostgreSQL real.
+
 ## Fase 18 · Favoritos, listas personales y notificaciones (22 de diciembre de 2026)
 
 - **Datos.** Aplicar la migración `20261222120000_library_lists_notifications` antes de actualizar la API. Se añaden los modelos `Favorite`, `PersonalList`, `PersonalListItem` y `ReadNotification` con claves compuestas e índices por usuario y fecha, además de unicidad de nombre de lista por cuenta.

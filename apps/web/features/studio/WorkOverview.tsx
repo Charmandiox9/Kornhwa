@@ -277,6 +277,11 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
                             Corrección en curso
                           </span>
                         )}
+                        {c.scheduledAt && (
+                          <span className="pub-live-pill is-ready">
+                            Programado
+                          </span>
+                        )}
                         <span className="pub-muted-sm">
                           {formatPagesCount(c.pages.length)}
                         </span>

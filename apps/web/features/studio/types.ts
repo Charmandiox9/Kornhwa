@@ -20,6 +20,8 @@ export type Chapter = {
   revisionId: string | null;
   revisionStatus: string;
   version: number;
+  scheduledAt?: string | null;
+  scheduledTimezone?: string | null;
   pages: Page[];
   job: Job;
 };

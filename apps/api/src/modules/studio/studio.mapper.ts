@@ -81,6 +81,8 @@ export function chapterDto(
     revisionId: r?.id ?? null,
     revisionStatus: r ? String(r.status) : null,
     version: r?.version ?? 0,
+    scheduledAt: r?.scheduledAt ? r.scheduledAt.toISOString() : null,
+    scheduledTimezone: r?.scheduledTimezone ?? null,
     pages: (r?.pages ?? []).map(
       (p: {
         id: string;

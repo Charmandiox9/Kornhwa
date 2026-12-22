@@ -27,6 +27,7 @@ import { stateLabel, formatPagesCount } from "./presentation";
 import { sileo } from "sileo";
 import { request } from "./api";
 import { RevisionHistory } from "./RevisionHistory";
+import { SchedulePublishPanel } from "./SchedulePublishPanel";
 import { PageLightbox } from "./PageLightbox";
 import { type PublisherModel } from "./useStudio";
 
@@ -761,6 +762,14 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           </a>
         )}
       </div>
+      <SchedulePublishPanel
+        chapter={chapter}
+        workWithdrawn={work.status === "WITHDRAWN"}
+        hasUnsavedChanges={Boolean(draftPages)}
+        onUpdated={async () => {
+          await model.refresh();
+        }}
+      />
       <RevisionHistory
         chapterId={chapter.id}
         refreshKey={`${chapter.revisionId}:${chapter.version}:${chapter.revisionStatus}`}
