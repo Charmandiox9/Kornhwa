@@ -29,24 +29,27 @@ export function NotificationBell() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useRef<HTMLDivElement>(null);
+  const requestId = useRef(0);
+  const [markingAll, setMarkingAll] = useState(false);
 
   const load = useCallback(async () => {
+    const current = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      setData(
-        await fetchJson<NotificationResponse>(
-          "/api/library/notifications?limit=20&offset=0",
-        ),
+      const response = await fetchJson<NotificationResponse>(
+        "/api/library/notifications?limit=20&offset=0",
       );
+      if (current === requestId.current) setData(response);
     } catch (err) {
+      if (current !== requestId.current) return;
       setError(
         err instanceof Error
           ? err.message
           : "No se pudieron cargar las notificaciones.",
       );
     } finally {
-      setLoading(false);
+      if (current === requestId.current) setLoading(false);
     }
   }, []);
 
@@ -103,19 +106,18 @@ export function NotificationBell() {
   }
 
   async function markAll() {
+    setMarkingAll(true);
     try {
       await fetchJson("/api/library/notifications/read-all", { method: "PUT" });
-      setData((prev) => ({
-        ...prev,
-        unread: 0,
-        items: prev.items.map((item) => ({ ...item, read: true })),
-      }));
+      await load();
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
           : "No se pudieron marcar como leídas.",
       );
+    } finally {
+      setMarkingAll(false);
     }
   }
 
@@ -164,6 +166,7 @@ export function NotificationBell() {
                   <button
                     type="button"
                     onClick={() => void markAll()}
+                    disabled={markingAll}
                     className="rounded-lg px-2 py-1 text-xs text-violet-200 hover:bg-white/10"
                   >
                     Marcar todas

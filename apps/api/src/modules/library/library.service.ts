@@ -18,6 +18,7 @@ import { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
 import { AuthService } from "../auth/auth.service";
 import { DatabaseService } from "../../infrastructure/database/database.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 
 type CollectionStatus =
   "FOLLOWING" | "PENDING" | "READING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
@@ -77,6 +78,7 @@ export class LibraryService {
   constructor(
     private readonly db: DatabaseService,
     private readonly auth: AuthService,
+    private readonly cache?: CacheService,
   ) {}
 
   private async requireUser(
@@ -402,7 +404,13 @@ export class LibraryService {
   async workState(req: IncomingMessage, workId: string) {
     const userId = await this.requireUser(req);
     if (!idPattern.test(workId)) {
-      return { collection: null, progress: null, readChapterIds: [] };
+      return {
+        collection: null,
+        progress: null,
+        readChapterIds: [],
+        savedChapter: null,
+        nextUnreadChapter: null,
+      };
     }
 
     const [collection, progress, readChapters] = await Promise.all([
@@ -420,6 +428,29 @@ export class LibraryService {
       }),
     ]);
 
+    const [saved, nextUnread] = await Promise.all([
+      progress?.chapterId
+        ? this.db.chapter.findFirst({
+            where: {
+              id: progress.chapterId,
+              workId,
+              ...published,
+              work: visible,
+            },
+            select: { id: true, number: true },
+          })
+        : Promise.resolve(null),
+      this.db.chapter.findFirst({
+        where: {
+          workId,
+          ...published,
+          work: visible,
+          readBy: { none: { userId } },
+        },
+        orderBy: [{ editorialOrder: "asc" }, { id: "asc" }],
+        select: { id: true, number: true },
+      }),
+    ]);
     return {
       collection: collection
         ? {
@@ -429,6 +460,12 @@ export class LibraryService {
         : null,
       progress: progress ? formatProgress(progress) : null,
       readChapterIds: readChapters.map((r) => r.chapterId),
+      savedChapter: saved
+        ? { id: saved.id, number: saved.number.toString() }
+        : null,
+      nextUnreadChapter: nextUnread
+        ? { id: nextUnread.id, number: nextUnread.number.toString() }
+        : null,
     };
   }
 
@@ -488,6 +525,7 @@ export class LibraryService {
       select: { workId: true, status: true, note: true, updatedAt: true },
     });
 
+    await this.cache?.bumpNamespace("catalog");
     return {
       workId: saved.workId,
       status: String(saved.status),
@@ -515,6 +553,7 @@ export class LibraryService {
       const deleted = await this.db.collection.deleteMany({
         where: { userId, workId: { in: workIds } },
       });
+      if (deleted.count) await this.cache?.bumpNamespace("catalog");
       return { updatedCount: deleted.count };
     }
     if (body.action === "status") {
@@ -528,6 +567,7 @@ export class LibraryService {
         where: { userId, workId: { in: workIds } },
         data: { status: body.status as CollectionStatus },
       });
+      if (updated.count) await this.cache?.bumpNamespace("catalog");
       return { updatedCount: updated.count };
     }
     throw new BadRequestException("Acción de edición múltiple no válida.");
@@ -561,12 +601,15 @@ export class LibraryService {
 
   async importLibrary(req: IncomingMessage, body: ImportLibraryDto) {
     const userId = await this.requireUser(req, true);
-    const rawCollection = Array.isArray(body?.collection)
-      ? body.collection.slice(0, 500)
-      : [];
-    const rawFavorites = Array.isArray(body?.favorites)
-      ? body.favorites.slice(0, 500)
-      : [];
+    const rawCollection = body?.collection ?? [];
+    const rawFavorites = body?.favorites ?? [];
+    if (
+      !Array.isArray(rawCollection) ||
+      !Array.isArray(rawFavorites) ||
+      (body?.collection == null && body?.favorites == null)
+    ) {
+      throw new BadRequestException("El archivo de biblioteca no es válido.");
+    }
 
     const validEntries: {
       workId: string;
@@ -584,10 +627,13 @@ export class LibraryService {
       ) {
         continue;
       }
+      if (
+        rec.note != null &&
+        (typeof rec.note !== "string" || rec.note.trim().length > 1000)
+      )
+        continue;
       const note =
-        typeof rec.note === "string"
-          ? rec.note.trim().slice(0, 1000) || null
-          : null;
+        typeof rec.note === "string" ? rec.note.trim() || null : null;
       validEntries.push({
         workId: rec.workId,
         status: rec.status as CollectionStatus,
@@ -602,46 +648,56 @@ export class LibraryService {
       ),
     );
 
-    const allWorkIds = Array.from(
-      new Set([...validEntries.map((e) => e.workId), ...favoriteIds]),
-    );
-    if (allWorkIds.length === 0) {
-      return { importedCollection: 0, importedFavorites: 0 };
-    }
-    const visibleWorks = await this.db.work.findMany({
-      where: { id: { in: allWorkIds }, ...visible },
-      select: { id: true },
-    });
-    const visibleSet = new Set(visibleWorks.map((w) => w.id));
-
     let importedCollection = 0;
-    for (const entry of validEntries) {
-      if (!visibleSet.has(entry.workId)) continue;
-      await this.db.collection.upsert({
-        where: { userId_workId: { userId, workId: entry.workId } },
-        create: {
-          userId,
-          workId: entry.workId,
-          status: entry.status,
-          note: entry.note,
-        },
-        update: { status: entry.status, note: entry.note },
+    for (let offset = 0; offset < validEntries.length; offset += 100) {
+      const batch = validEntries.slice(offset, offset + 100);
+      const works = await this.db.work.findMany({
+        where: { id: { in: batch.map((entry) => entry.workId) }, ...visible },
+        select: { id: true },
       });
-      importedCollection += 1;
+      const visibleSet = new Set(works.map((work) => work.id));
+      for (const entry of batch) {
+        if (!visibleSet.has(entry.workId)) continue;
+        await this.db.collection.upsert({
+          where: { userId_workId: { userId, workId: entry.workId } },
+          create: {
+            userId,
+            workId: entry.workId,
+            status: entry.status,
+            note: entry.note,
+          },
+          update: { status: entry.status, note: entry.note },
+        });
+        importedCollection += 1;
+      }
     }
 
+    if (importedCollection) await this.cache?.bumpNamespace("catalog");
     let importedFavorites = 0;
-    for (const workId of favoriteIds) {
-      if (!visibleSet.has(workId)) continue;
-      await this.db.favorite.upsert({
-        where: { userId_workId: { userId, workId } },
-        create: { userId, workId },
-        update: {},
+    for (let offset = 0; offset < favoriteIds.length; offset += 100) {
+      const batch = favoriteIds.slice(offset, offset + 100);
+      const works = await this.db.work.findMany({
+        where: { id: { in: batch }, ...visible },
+        select: { id: true },
       });
-      importedFavorites += 1;
+      const visibleSet = new Set(works.map((work) => work.id));
+      for (const workId of batch) {
+        if (!visibleSet.has(workId)) continue;
+        await this.db.favorite.upsert({
+          where: { userId_workId: { userId, workId } },
+          create: { userId, workId },
+          update: {},
+        });
+        importedFavorites += 1;
+      }
     }
 
-    return { importedCollection, importedFavorites };
+    return {
+      importedCollection,
+      importedFavorites,
+      omittedCollection: rawCollection.length - importedCollection,
+      omittedFavorites: rawFavorites.length - importedFavorites,
+    };
   }
 
   async recommendations(req: IncomingMessage) {
@@ -836,6 +892,7 @@ export class LibraryService {
       await this.db.collection.deleteMany({
         where: { userId, workId },
       });
+      await this.cache?.bumpNamespace("catalog");
     }
     return { removed: true };
   }
@@ -1182,6 +1239,7 @@ export class LibraryService {
       create: { userId, workId, score: body.score },
       update: { score: body.score },
     });
+    await this.cache?.bumpNamespace("catalog");
     return { workId, score: body.score };
   }
 
@@ -1189,6 +1247,7 @@ export class LibraryService {
     const userId = await this.requireUser(req, true);
     if (idPattern.test(workId)) {
       await this.db.workRating.deleteMany({ where: { userId, workId } });
+      await this.cache?.bumpNamespace("catalog");
     }
     return { workId, score: null };
   }
@@ -1505,24 +1564,31 @@ export class LibraryService {
     if (!where) {
       return { readAll: true, marked: 0 };
     }
-    const unreadChapters = await this.db.chapter.findMany({
-      where: {
-        ...where,
-        NOT: { readNotifications: { some: { userId } } },
-      },
-      select: { id: true },
-      take: 500,
-    });
-    if (unreadChapters.length > 0) {
-      await this.db.readNotification.createMany({
+    const cutoff = new Date();
+    let marked = 0;
+    while (true) {
+      const unreadChapters = await this.db.chapter.findMany({
+        where: {
+          ...where,
+          publishedAt: { lte: cutoff },
+          NOT: { readNotifications: { some: { userId } } },
+        },
+        orderBy: [{ publishedAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+        take: 500,
+      });
+      if (!unreadChapters.length) break;
+      const result = await this.db.readNotification.createMany({
         data: unreadChapters.map((chapter) => ({
           userId,
           chapterId: chapter.id,
         })),
         skipDuplicates: true,
       });
+      marked += result.count;
+      if (unreadChapters.length < 500) break;
     }
-    return { readAll: true, marked: unreadChapters.length };
+    return { readAll: true, marked };
   }
 
   async markNotificationRead(req: IncomingMessage, chapterId: string) {

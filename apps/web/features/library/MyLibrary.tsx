@@ -63,6 +63,7 @@ export function MyLibrary({
   const importInputRef = useRef<HTMLInputElement>(null);
   const [busyWorkIds, setBusyWorkIds] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
+  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState("");
 
   useEffect(() => {
@@ -298,34 +299,75 @@ export function MyLibrary({
   }
 
   async function handleImport(file: File) {
+    if (importing) return;
+    setImporting(true);
     setActionError("");
+    setNotice("");
+    let completed = 0;
     try {
       const parsed = JSON.parse(await file.text()) as {
         collection?: unknown;
         favorites?: unknown;
       };
-      const res = await fetchJson<{
-        importedCollection: number;
-        importedFavorites: number;
-      }>("/api/library/import", {
-        method: "POST",
-        body: JSON.stringify({
-          collection: parsed.collection ?? [],
-          favorites: parsed.favorites ?? [],
-        }),
-      });
+      const collection = parsed?.collection ?? [];
+      const favorites = parsed?.favorites ?? [];
+      if (
+        !Array.isArray(collection) ||
+        !Array.isArray(favorites) ||
+        (parsed?.collection == null && parsed?.favorites == null)
+      ) {
+        throw new Error("El archivo no contiene una biblioteca válida.");
+      }
+      const res = {
+        importedCollection: 0,
+        importedFavorites: 0,
+        omittedCollection: 0,
+        omittedFavorites: 0,
+      };
+      const total = Math.max(collection.length, favorites.length);
+      for (let start = 0; start < total;) {
+        let size = Math.min(100, total - start);
+        let body: string;
+        // Keep each request below the JSON parser limit, including UTF-8 notes.
+        for (;;) {
+          body = JSON.stringify({
+            collection: collection.slice(start, start + size),
+            favorites: favorites.slice(start, start + size),
+          });
+          if (new Blob([body]).size <= 90 * 1024) break;
+          if (size === 1)
+            throw new Error("Una entrada supera el tamaño permitido.");
+          size = Math.ceil(size / 2);
+        }
+        const batch = await fetchJson<typeof res>("/api/library/import", {
+          method: "POST",
+          body,
+        });
+        res.importedCollection += batch.importedCollection;
+        res.importedFavorites += batch.importedFavorites;
+        res.omittedCollection += batch.omittedCollection;
+        res.omittedFavorites += batch.omittedFavorites;
+        start += size;
+        completed++;
+      }
       setNotice(
-        `Importadas ${res.importedCollection} obras y ${res.importedFavorites} favoritos.`,
+        `Importadas ${res.importedCollection} obras y ${res.importedFavorites} favoritos. Omitidas: ${res.omittedCollection} obras y ${res.omittedFavorites} favoritos.`,
       );
       sileo.success({ title: "Biblioteca importada" });
-      reload();
     } catch (error: unknown) {
       const msg =
         error instanceof Error
           ? error.message
           : "El archivo JSON no es válido.";
-      setActionError(msg);
+      setActionError(
+        completed
+          ? `Importación parcial. Se confirmaron ${completed} lotes. Puedes volver a importar el archivo. ${msg}`
+          : msg,
+      );
       sileo.error({ title: msg });
+    } finally {
+      setImporting(false);
+      reload();
     }
   }
 
@@ -397,9 +439,10 @@ export function MyLibrary({
             type="button"
             className="secondary lib-explore-btn"
             onClick={() => importInputRef.current?.click()}
+            disabled={importing}
           >
             <Upload size={15} aria-hidden="true" />
-            Importar
+            {importing ? "Importando…" : "Importar"}
           </button>
           <input
             ref={importInputRef}

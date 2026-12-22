@@ -9,6 +9,7 @@ import type { IncomingMessage } from "node:http";
 import type { AuthService } from "../auth/auth.service";
 import type { DatabaseService } from "../../infrastructure/database/database.service";
 import { LibraryService } from "./library.service";
+import { CacheService } from "../../infrastructure/cache/cache.service";
 
 jest.mock("../auth/auth.service", () => ({ AuthService: class {} }));
 jest.mock("../../infrastructure/database/database.service", () => ({
@@ -93,11 +94,15 @@ function setup(userId: string | null = "reader-1") {
   const auth = {
     getSession: async () => (userId ? { user: { id: userId } } : null),
   };
+  const cache = CacheService.withClient(null);
+  const bump = jest.spyOn(cache, "bumpNamespace");
   return {
+    bump,
     db,
     service: new LibraryService(
       db as unknown as DatabaseService,
       auth as unknown as AuthService,
+      cache,
     ),
   };
 }
@@ -204,6 +209,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       }),
     );
 
+    db.readNotification.createMany.mockResolvedValueOnce({ count: 1 });
     const markAll = await service.markAllNotificationsRead(req());
     expect(markAll).toEqual({ readAll: true, marked: 1 });
     expect(db.readNotification.createMany).toHaveBeenCalledWith({
@@ -221,7 +227,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
   });
 
   it("validates, stores and removes work ratings", async () => {
-    const { service, db } = setup();
+    const { service, db, bump } = setup();
     await expect(
       service.upsertRating(req(), "work-1", { score: 0 }),
     ).rejects.toBeInstanceOf(BadRequestException);
@@ -249,6 +255,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     expect(db.workRating.deleteMany).toHaveBeenCalledWith({
       where: { userId: "reader-1", workId: "work-1" },
     });
+    expect(bump.mock.calls).toEqual([["catalog"], ["catalog"]]);
   });
 
   it("marks all published chapters up to target editorialOrder as read", async () => {
@@ -322,7 +329,57 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
         ],
         favorites: ["work-1"],
       }),
-    ).resolves.toEqual({ importedCollection: 1, importedFavorites: 1 });
+    ).resolves.toEqual({
+      importedCollection: 1,
+      importedFavorites: 1,
+      omittedCollection: 0,
+      omittedFavorites: 0,
+    });
+  });
+
+  it("imports beyond 500, bounding visibility queries and reporting invalid entries", async () => {
+    const { service, db } = setup();
+    const ids = Array.from({ length: 501 }, (_, i) => "work-" + i);
+    db.work.findMany.mockImplementation(({ where }) => {
+      expect(where.id.in.length).toBeLessThanOrEqual(100);
+      return where.id.in.map((id: string) => ({ id }));
+    });
+    expect(
+      await service.importLibrary(req(), {
+        collection: [
+          ...ids.map((workId) => ({ workId, status: "READING" })),
+          null,
+        ],
+        favorites: [...ids, "bad id"],
+      }),
+    ).toEqual({
+      importedCollection: 501,
+      importedFavorites: 501,
+      omittedCollection: 1,
+      omittedFavorites: 1,
+    });
+    expect(db.collection.upsert).toHaveBeenCalledTimes(501);
+    expect(db.favorite.upsert).toHaveBeenCalledTimes(501);
+  });
+
+  it("marks beyond 500 and counts only inserts won by this request", async () => {
+    const { service, db } = setup();
+    db.collection.findMany.mockResolvedValue([
+      { workId: "work-1", createdAt: new Date(0) },
+    ]);
+    db.chapter.findMany
+      .mockResolvedValueOnce(
+        Array.from({ length: 500 }, (_, i) => ({ id: "c-" + i })),
+      )
+      .mockResolvedValueOnce([{ id: "c-500" }]);
+    db.readNotification.createMany
+      .mockResolvedValueOnce({ count: 499 })
+      .mockResolvedValueOnce({ count: 1 });
+    expect(await service.markAllNotificationsRead(req())).toEqual({
+      readAll: true,
+      marked: 500,
+    });
+    expect(db.readNotification.createMany).toHaveBeenCalledTimes(2);
   });
 
   it("recommends unseen works ranked by the user's top genres", async () => {
