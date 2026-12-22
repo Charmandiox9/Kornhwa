@@ -227,7 +227,13 @@ try {
   await publish(publisher.req, capB1Ready);
 
   // Pruebas de descarga ZIP (/api/downloads/chapters/:chapterId)
-  await call(anonCtx.request, "downloads/chapters/" + capA1Id, "GET", null, 401);
+  await call(
+    anonCtx.request,
+    "downloads/chapters/" + capA1Id,
+    "GET",
+    null,
+    401,
+  );
   await reader.req("downloads/chapters/" + capB1Id, "GET", null, 403);
 
   const zipRes = await reader.ctx.request.fetch(
@@ -282,10 +288,14 @@ try {
   await readerPage.locator('input[name="email"]').fill(reader.email);
   await readerPage.locator('input[name="password"]').fill(reader.password);
   await readerPage.getByRole("button", { name: "Iniciar sesión" }).click();
-  await readerPage.getByRole("heading", { name: "Perfil" }).waitFor();
+  await readerPage
+    .getByRole("heading", { name: "Datos de la cuenta" })
+    .waitFor();
 
   await readerPage.goto("/#perfil");
-  await readerPage.getByRole("heading", { name: "Perfil" }).waitFor();
+  await readerPage
+    .getByRole("heading", { name: "Datos de la cuenta" })
+    .waitFor();
   const nameInput = readerPage
     .getByRole("textbox", { name: /nombre/i })
     .or(readerPage.locator('input[name="name"]'))
@@ -304,7 +314,9 @@ try {
   ]);
 
   await readerPage.reload();
-  await readerPage.getByRole("heading", { name: "Perfil" }).waitFor();
+  await readerPage
+    .getByRole("heading", { name: "Datos de la cuenta" })
+    .waitFor();
   await readerPage.waitForFunction(
     (expected) =>
       document.body.innerText.includes(expected) ||
@@ -388,7 +400,9 @@ try {
   await adminPage.locator('input[name="email"]').fill(admin.email);
   await adminPage.locator('input[name="password"]').fill(admin.password);
   await adminPage.getByRole("button", { name: "Iniciar sesión" }).click();
-  await adminPage.getByRole("heading", { name: "Perfil" }).waitFor();
+  await adminPage
+    .getByRole("heading", { name: "Datos de la cuenta" })
+    .waitFor();
 
   await adminPage.goto("/#admin");
   const tabUsers = adminPage
@@ -412,11 +426,16 @@ try {
   await adminPage.getByText(reader.email).first().waitFor();
 
   await tabAssignments.click();
-  await adminPage.locator("option", { hasText: titleB }).first().waitFor({ state: "attached" });
+  await adminPage
+    .locator("option", { hasText: titleB })
+    .first()
+    .waitFor({ state: "attached" });
 
   await tabAudit.click();
   await adminPage
-    .getByText(/ROLE_GRANTED|PROFILE_UPDATED|CHAPTER_DOWNLOADED|Rol|Perfil|Descarga/i)
+    .getByText(
+      /ROLE_GRANTED|PROFILE_UPDATED|CHAPTER_DOWNLOADED|Rol|Perfil|Descarga/i,
+    )
     .first()
     .waitFor();
 

@@ -197,12 +197,18 @@ try {
     anonCtx.request,
     "catalog?q=" + encodeURIComponent("SinResultados-" + randomUUID()),
   );
-  assert.equal(byMissingQuery.some((w) => w.id === workId), false);
+  assert.equal(
+    byMissingQuery.some((w) => w.id === workId),
+    false,
+  );
 
   const byType = await call(anonCtx.request, "catalog?type=MANHWA");
   assert.ok(byType.some((w) => w.id === workId));
   const byOtherType = await call(anonCtx.request, "catalog?type=MANGA");
-  assert.equal(byOtherType.some((w) => w.id === workId), false);
+  assert.equal(
+    byOtherType.some((w) => w.id === workId),
+    false,
+  );
 
   const byGenre = await call(
     anonCtx.request,
@@ -213,12 +219,18 @@ try {
     anonCtx.request,
     "catalog?genre=" + encodeURIComponent("Inexistente-" + randomUUID()),
   );
-  assert.equal(byOtherGenre.some((w) => w.id === workId), false);
+  assert.equal(
+    byOtherGenre.some((w) => w.id === workId),
+    false,
+  );
 
   const byStatus = await call(anonCtx.request, "catalog?status=ONGOING");
   assert.ok(byStatus.some((w) => w.id === workId));
   const byOtherStatus = await call(anonCtx.request, "catalog?status=COMPLETED");
-  assert.equal(byOtherStatus.some((w) => w.id === workId), false);
+  assert.equal(
+    byOtherStatus.some((w) => w.id === workId),
+    false,
+  );
 
   const alias = "Éter " + randomUUID().slice(0, 8);
   const combined = new URLSearchParams({
@@ -230,8 +242,13 @@ try {
   const matches = () => call(anonCtx.request, "catalog?" + combined);
   await publisher.req("studio/works/" + workId, "PATCH", { aliases: [alias] });
   assert.deepEqual(await matches(), []);
-  await publisher.req("studio/works/" + workId, "PATCH", { status: "CANCELLED" });
-  assert.deepEqual((await matches()).map((work) => work.id), [workId]);
+  await publisher.req("studio/works/" + workId, "PATCH", {
+    status: "CANCELLED",
+  });
+  assert.deepEqual(
+    (await matches()).map((work) => work.id),
+    [workId],
+  );
   await publisher.req("studio/works/" + workId, "PATCH", { status: "ONGOING" });
 
   const genres = await call(anonCtx.request, "catalog/genres");
@@ -262,35 +279,29 @@ try {
     assert.ok(typeof p.id === "string" && p.id.length > 0);
     assert.ok(typeof p.stableId === "string" && p.stableId.length > 0);
   }
-  console.log("OK · catálogo público, filtros, géneros y navegación de capítulos");
+  console.log(
+    "OK · catálogo público, filtros, géneros y navegación de capítulos",
+  );
 
   // Biblioteca personal y aislamiento entre lectores
-  const pending = await readerA.req(
-    "library/collection/" + workId,
-    "PUT",
-    { status: "PENDING" },
-  );
+  const pending = await readerA.req("library/collection/" + workId, "PUT", {
+    status: "PENDING",
+  });
   assert.equal(pending.status, "PENDING");
 
-  const following = await readerA.req(
-    "library/collection/" + workId,
-    "PUT",
-    { status: "FOLLOWING" },
-  );
+  const following = await readerA.req("library/collection/" + workId, "PUT", {
+    status: "FOLLOWING",
+  });
   assert.equal(following.status, "FOLLOWING");
 
   const page2 = ch1.pages[1];
-  const savedProgress = await readerA.req(
-    "library/progress/" + workId,
-    "PUT",
-    {
-      chapterId: cap1Id,
-      pageId: page2.stableId,
-      position: 0.5,
-      pageOffset: 0.375,
-      version: 0,
-    },
-  );
+  const savedProgress = await readerA.req("library/progress/" + workId, "PUT", {
+    chapterId: cap1Id,
+    pageId: page2.stableId,
+    position: 0.5,
+    pageOffset: 0.375,
+    version: 0,
+  });
   assert.equal(Number(savedProgress.pageOffset), 0.375);
   assert.equal(savedProgress.version, 1);
   assert.equal(savedProgress.chapterId, cap1Id);
@@ -318,28 +329,29 @@ try {
 
   // Aislamiento de Lector B
   const colB = await readerB.req("library/collection");
-  assert.equal(colB.some((e) => e.workId === workId), false);
+  assert.equal(
+    colB.some((e) => e.workId === workId),
+    false,
+  );
   const workStateB = await readerB.req("library/works/" + workId);
   assert.equal(workStateB.collection, null);
   assert.equal(workStateB.progress, null);
   assert.deepEqual(workStateB.readChapterIds, []);
 
   // Lector A marca COMPLETED y elimina de la colección conservando progreso y leídos
-  const completed = await readerA.req(
-    "library/collection/" + workId,
-    "PUT",
-    { status: "COMPLETED" },
-  );
+  const completed = await readerA.req("library/collection/" + workId, "PUT", {
+    status: "COMPLETED",
+  });
   assert.equal(completed.status, "COMPLETED");
 
-  const deleted = await readerA.req(
-    "library/collection/" + workId,
-    "DELETE",
-  );
+  const deleted = await readerA.req("library/collection/" + workId, "DELETE");
   assert.equal(deleted.removed, true);
 
   const colAAfterDelete = await readerA.req("library/collection");
-  assert.equal(colAAfterDelete.some((e) => e.workId === workId), false);
+  assert.equal(
+    colAAfterDelete.some((e) => e.workId === workId),
+    false,
+  );
 
   const workStateA = await readerA.req("library/works/" + workId);
   assert.equal(workStateA.collection, null);
@@ -364,7 +376,7 @@ try {
   await page.locator('input[name="email"]').fill(readerA.email);
   await page.locator('input[name="password"]').fill(readerA.password);
   await page.getByRole("button", { name: "Iniciar sesión" }).click();
-  await page.getByRole("heading", { name: "Perfil" }).waitFor();
+  await page.getByRole("heading", { name: "Datos de la cuenta" }).waitFor();
 
   await page.goto("/#mis-manhwas");
   await page.getByText(title).first().waitFor();
@@ -380,7 +392,10 @@ try {
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
-  await page.locator('a[href="/obra/' + workId + '"]').first().click();
+  await page
+    .locator('a[href="/obra/' + workId + '"]')
+    .first()
+    .click();
   await page.getByRole("heading", { name: title }).waitFor();
   await page.getByRole("link", { name: "Continuar Cap. 2" }).waitFor();
   await page.getByText(/Leído/i).first().waitFor();
@@ -393,7 +408,10 @@ try {
 
   await page.goto("/leer/" + cap1Id);
   await page.locator(".lib-reader-pages img").first().waitFor();
-  await page.locator(".lib-reader-pages img").first().evaluate((img) => img.decode());
+  await page
+    .locator(".lib-reader-pages img")
+    .first()
+    .evaluate((img) => img.decode());
   assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
   await page
     .getByText(/Leído|Reanud|Pág(ina)?\s*2/i)
@@ -409,12 +427,21 @@ try {
   await page.getByRole("button", { name: "Continuo" }).click();
   assert.equal(await page.locator(".lib-reader-pages img").count(), 3);
 
-  await page.locator('a[href="/leer/' + cap2Id + '"]').first().click();
+  await page
+    .locator('a[href="/leer/' + cap2Id + '"]')
+    .first()
+    .click();
   await page.waitForFunction((id) => location.pathname.includes(id), cap2Id);
-  await page.locator(".lib-reader-title").filter({ hasText: /Cap\.\s*2\b/ }).waitFor();
+  await page
+    .locator(".lib-reader-title")
+    .filter({ hasText: /Cap\.\s*2\b/ })
+    .waitFor();
   await page.locator(".lib-reader-pages img").first().waitFor();
   assert.equal(await page.locator(".lib-reader-pages img").count(), 2);
-  await page.locator(".lib-reader-pages img").first().evaluate((img) => img.decode());
+  await page
+    .locator(".lib-reader-pages img")
+    .first()
+    .evaluate((img) => img.decode());
   console.log(
     "OK · inicio de sesión en nuevo dispositivo, Mis manhwas, ficha de serie y lector con reanudación",
   );
