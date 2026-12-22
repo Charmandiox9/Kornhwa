@@ -69,6 +69,9 @@ function setup(userId: string | null = "reader-1") {
       createMany: jest.fn().mockResolvedValue({ count: 0 }),
       upsert: jest.fn().mockResolvedValue({}),
     },
+    readChapter: {
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
   };
   const auth = {
     getSession: async () => (userId ? { user: { id: userId } } : null),
@@ -228,6 +231,34 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     });
     expect(db.workRating.deleteMany).toHaveBeenCalledWith({
       where: { userId: "reader-1", workId: "work-1" },
+    });
+  });
+
+  it("marks all published chapters up to target editorialOrder as read", async () => {
+    const { service, db } = setup();
+    db.chapter.findFirst.mockResolvedValueOnce({
+      id: "ch-3",
+      workId: "work-1",
+      editorialOrder: 3,
+    });
+    db.chapter.findMany.mockResolvedValueOnce([
+      { id: "ch-1" },
+      { id: "ch-2" },
+      { id: "ch-3" },
+    ]);
+
+    await expect(service.markReadUpTo(req(), "ch-3")).resolves.toEqual({
+      workId: "work-1",
+      chapterIds: ["ch-1", "ch-2", "ch-3"],
+      markedCount: 3,
+    });
+    expect(db.readChapter.createMany).toHaveBeenCalledWith({
+      data: [
+        { userId: "reader-1", chapterId: "ch-1" },
+        { userId: "reader-1", chapterId: "ch-2" },
+        { userId: "reader-1", chapterId: "ch-3" },
+      ],
+      skipDuplicates: true,
     });
   });
 });

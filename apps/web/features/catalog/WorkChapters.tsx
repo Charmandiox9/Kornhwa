@@ -5,12 +5,15 @@ import {
   ArrowUpDown,
   BookOpen,
   Check,
+  CheckCheck,
   ChevronRight,
+  Download,
   LoaderCircle,
   RotateCcw,
   Search,
 } from "lucide-react";
 import { fetchJson } from "@/lib/http";
+import { sileo } from "sileo";
 import { workCover } from "./covers";
 import { type WorkSummary } from "./types";
 
@@ -34,16 +37,20 @@ export function WorkChapters({
   work,
   totalChapters,
   readSet,
+  lastReadChapterId = null,
   togglingChapterIds,
   canReadActions,
   onToggleRead,
+  onMarkReadUpTo,
 }: {
   work: WorkSummary;
   totalChapters: number;
   readSet: Set<string>;
+  lastReadChapterId?: string | null;
   togglingChapterIds: string[];
   canReadActions: boolean;
   onToggleRead: (chapterId: string, currentlyRead: boolean) => void;
+  onMarkReadUpTo?: (chapterId: string) => void;
 }) {
   const [chapterQuery, setChapterQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -54,6 +61,8 @@ export function WorkChapters({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [downloadingBatch, setDownloadingBatch] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -136,8 +145,34 @@ export function WorkChapters({
     }
   }
 
+  async function downloadSelected() {
+    if (!selectedIds.length || downloadingBatch) return;
+    setDownloadingBatch(true);
+    try {
+      for (const chapterId of selectedIds) {
+        const link = document.createElement("a");
+        link.href = `/api/downloads/chapters/${encodeURIComponent(chapterId)}`;
+        link.rel = "noopener";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
+      sileo.success({
+        title: `Descarga iniciada (${selectedIds.length} ${selectedIds.length === 1 ? "capítulo" : "capítulos"})`,
+      });
+      setSelectedIds([]);
+    } finally {
+      setDownloadingBatch(false);
+    }
+  }
+
   return (
-    <section className="work-chapters" aria-label="Listado de capítulos">
+    <section
+      id="ficha-capitulos"
+      className="work-chapters"
+      aria-label="Listado de capítulos"
+    >
       <div className="lib-chapters-head">
         <div className="flex flex-wrap items-baseline gap-3">
           <h2>
@@ -192,6 +227,37 @@ export function WorkChapters({
         </div>
       )}
 
+      {canReadActions && work.downloadsEnabled && items.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#171620] px-3 py-2 text-xs">
+          <button
+            type="button"
+            className="lib-read-toggle"
+            onClick={() =>
+              setSelectedIds(
+                selectedIds.length === items.length
+                  ? []
+                  : items.map((c) => c.id),
+              )
+            }
+          >
+            {selectedIds.length === items.length
+              ? "Limpiar selección"
+              : "Seleccionar visibles"}
+          </button>
+          {selectedIds.length > 0 && (
+            <button
+              type="button"
+              className="primary min-h-9 px-3 text-xs"
+              disabled={downloadingBatch}
+              onClick={() => void downloadSelected()}
+            >
+              <Download size={14} aria-hidden="true" />
+              Descargar {selectedIds.length} ZIP
+            </button>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <p
           className="flex items-center gap-2 py-6 text-[14px] text-[#9e99b0]"
@@ -211,6 +277,8 @@ export function WorkChapters({
           <div className="lib-chapter-list grid">
             {items.map((c) => {
               const isRead = readSet.has(c.id);
+              const isLastRead = lastReadChapterId === c.id;
+              const isSelected = selectedIds.includes(c.id);
               const isToggling = togglingChapterIds.includes(c.id);
               const chapterCoverSrc = c.coverUrl || workCover(work);
               return (
@@ -218,6 +286,21 @@ export function WorkChapters({
                   className={`lib-chapter-row${isRead ? " is-read" : ""}`}
                   key={c.id}
                 >
+                  {canReadActions && work.downloadsEnabled && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Seleccionar capítulo ${c.number} para descargar`}
+                      checked={isSelected}
+                      onChange={() =>
+                        setSelectedIds((prev) =>
+                          prev.includes(c.id)
+                            ? prev.filter((id) => id !== c.id)
+                            : [...prev, c.id],
+                        )
+                      }
+                      className="ml-2 size-4 shrink-0 accent-violet-400"
+                    />
+                  )}
                   <a className="lib-chapter-link" href={"/leer/" + c.id}>
                     <span className="lib-chapter-main">
                       <span className="lib-chapter-thumb">
@@ -245,6 +328,11 @@ export function WorkChapters({
                       </span>
                     </span>
                     <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
+                      {isLastRead && (
+                        <span className="rounded-full border border-violet-400/50 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-100">
+                          Última lectura
+                        </span>
+                      )}
                       {isRead && (
                         <span className="lib-read-pill">
                           <Check size={13} />
@@ -279,6 +367,19 @@ export function WorkChapters({
                       onClick={() => onToggleRead(c.id, isRead)}
                     >
                       {isRead ? "Leído" : "Marcar leído"}
+                    </button>
+                  )}
+                  {canReadActions && onMarkReadUpTo && (
+                    <button
+                      type="button"
+                      className="lib-read-toggle"
+                      aria-label={`Marcar hasta el capítulo ${c.number} como leído`}
+                      title="Marcar este capítulo y todos los anteriores como leídos"
+                      disabled={isToggling}
+                      onClick={() => onMarkReadUpTo(c.id)}
+                    >
+                      <CheckCheck size={14} aria-hidden="true" />
+                      Hasta aquí
                     </button>
                   )}
                 </div>

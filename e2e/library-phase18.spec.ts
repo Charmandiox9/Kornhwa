@@ -4,10 +4,11 @@ const user = { id: "reader-1", name: "Lectora", roles: [] };
 const sampleWork = {
   id: "luna",
   title: "Luna de invierno",
-  aliases: [],
+  aliases: ["Winter Moon"],
   genres: ["Fantasía"],
   status: "ONGOING",
   type: "MANHWA",
+  downloadsEnabled: true,
   coverUrl: "/art/0.webp",
   synopsis: "Una noche de invierno.",
   chapterCount: 2,
@@ -142,7 +143,21 @@ for (const width of [360, 768, 1440]) {
         return route.fulfill({ json: { items: [] } });
       if (pathname === "/api/library/works/luna")
         return route.fulfill({
-          json: { collection: null, progress: null, readChapterIds: [] },
+          json: {
+            collection: null,
+            progress: {
+              chapterId: "ch1",
+              pageId: "p1",
+              position: "0.5",
+              version: 1,
+              updatedAt: "2026-12-10T00:00:00Z",
+            },
+            readChapterIds: [],
+          },
+        });
+      if (pathname === "/api/library/read-up-to/ch2")
+        return route.fulfill({
+          json: { workId: "luna", chapterIds: ["ch1", "ch2"], markedCount: 2 },
         });
       if (pathname === "/api/library/organizer")
         return route.fulfill({
@@ -266,6 +281,23 @@ for (const width of [360, 768, 1440]) {
     await page.getByRole("button", { name: "Quitar valoración" }).click();
     await expect(page.getByText("4.0 (1)")).toHaveCount(0);
     await page.getByLabel("Favoritas de invierno").check();
+    await page.getByText("Títulos alternativos (1)").click();
+    await expect(page.getByText("Winter Moon")).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Secciones de la ficha" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Compartir obra" }),
+    ).toBeVisible();
+    await expect(page.getByText("Última lectura")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Marcar hasta el capítulo 2 como leído" })
+      .click();
+    await expect(page.getByText("2 de 2 leídos")).toBeVisible();
+    await page.getByRole("button", { name: "Seleccionar visibles" }).click();
+    await expect(
+      page.getByRole("button", { name: "Descargar 2 ZIP" }),
+    ).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

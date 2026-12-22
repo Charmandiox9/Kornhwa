@@ -7,6 +7,7 @@ import {
   BookOpen,
   RotateCcw,
   Settings,
+  Share2,
   Star,
   Upload,
 } from "lucide-react";
@@ -187,6 +188,64 @@ export function WorkDetail({
     }
   }
 
+  async function handleMarkReadUpTo(chapterId: string) {
+    if (!user) return;
+    setCollectionError("");
+    setTogglingChapterIds((prev) =>
+      prev.includes(chapterId) ? prev : [...prev, chapterId],
+    );
+    try {
+      const response = await fetchJson<{
+        workId: string;
+        chapterIds: string[];
+        markedCount: number;
+      }>(`/api/library/read-up-to/${encodeURIComponent(chapterId)}`, {
+        method: "POST",
+      });
+      setLibrary((prev) => ({
+        collection: prev?.collection ?? null,
+        progress: prev?.progress ?? null,
+        readChapterIds: Array.from(
+          new Set([...(prev?.readChapterIds ?? []), ...response.chapterIds]),
+        ),
+      }));
+      sileo.success({
+        title: `Marcados ${response.markedCount} capítulos como leídos`,
+      });
+    } catch (error: unknown) {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : "No se pudieron marcar los capítulos.";
+      setCollectionError(msg);
+      sileo.error({ title: msg });
+    } finally {
+      setTogglingChapterIds((prev) =>
+        prev.filter((item) => item !== chapterId),
+      );
+    }
+  }
+
+  async function handleShare() {
+    if (!work) return;
+    const shareUrl = window.location.href;
+    try {
+      if (typeof navigator.share === "function") {
+        await navigator.share({ title: work.title, url: shareUrl });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        sileo.success({ title: "Enlace copiado al portapapeles" });
+        return;
+      }
+      sileo.info({ title: shareUrl });
+    } catch (error: unknown) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      sileo.error({ title: "No se pudo compartir el enlace." });
+    }
+  }
+
   const readSet = useMemo(
     () => new Set(library?.readChapterIds ?? []),
     [library?.readChapterIds],
@@ -301,10 +360,14 @@ export function WorkDetail({
                     )}
                 </div>
                 {work.aliases && work.aliases.length > 0 && (
-                  <p className="lib-aliases">
-                    <span className="lib-meta-label">Nombres asociados:</span>{" "}
-                    {work.aliases.join(" · ")}
-                  </p>
+                  <details className="lib-aliases group mt-1">
+                    <summary className="cursor-pointer select-none text-xs font-medium text-[#b8b2cc] hover:text-white">
+                      Títulos alternativos ({work.aliases.length})
+                    </summary>
+                    <p className="mt-1.5 text-xs text-[#cfc9e0]">
+                      {work.aliases.join(" · ")}
+                    </p>
+                  </details>
                 )}
                 {work.genres.length > 0 && (
                   <div className="lib-genres" aria-label="Géneros">
@@ -320,7 +383,7 @@ export function WorkDetail({
                   </div>
                 )}
                 {work.synopsis && (
-                  <div className="work-summary">
+                  <div id="ficha-sinopsis" className="work-summary">
                     <p>{work.synopsis}</p>
                   </div>
                 )}
@@ -365,6 +428,15 @@ export function WorkDetail({
                       Inicia sesión para seguir
                     </a>
                   )}
+                  <button
+                    type="button"
+                    className="secondary"
+                    aria-label="Compartir obra"
+                    onClick={() => void handleShare()}
+                  >
+                    <Share2 size={16} aria-hidden="true" />
+                    Compartir
+                  </button>
                   {user?.roles?.some(
                     (role) => role === "ADMIN" || role === "PUBLISHER",
                   ) && (
@@ -392,7 +464,7 @@ export function WorkDetail({
                   work.category ||
                   work.contentRating ||
                   work.releaseYear != null) && (
-                  <dl className="lib-meta-grid">
+                  <dl id="ficha-informacion" className="lib-meta-grid">
                     {work.author && (
                       <div className="lib-meta-item">
                         <dt className="lib-meta-label">Autoría</dt>
@@ -457,6 +529,47 @@ export function WorkDetail({
             </div>
           </section>
 
+          <nav
+            aria-label="Secciones de la ficha"
+            className="mb-5 flex flex-wrap gap-2 border-b border-white/10 pb-3 text-sm"
+          >
+            {work.synopsis && (
+              <a
+                href="#ficha-sinopsis"
+                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
+              >
+                Sinopsis
+              </a>
+            )}
+            <a
+              href="#ficha-capitulos"
+              className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
+            >
+              Capítulos
+            </a>
+            {(work.author ||
+              work.artist ||
+              work.demography ||
+              work.category ||
+              work.contentRating ||
+              work.releaseYear != null) && (
+              <a
+                href="#ficha-informacion"
+                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
+              >
+                Información
+              </a>
+            )}
+            {work.genres.length > 0 && (
+              <a
+                href="#ficha-similares"
+                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
+              >
+                Similares
+              </a>
+            )}
+          </nav>
+
           {user && (
             <div className="mb-6">
               <WorkOrganizer
@@ -472,13 +585,17 @@ export function WorkDetail({
               stats.result?.publishedChapters ?? work.chapters.length
             }
             readSet={readSet}
+            lastReadChapterId={library?.progress?.chapterId ?? null}
             togglingChapterIds={togglingChapterIds}
             canReadActions={Boolean(user)}
             onToggleRead={(chapterId, currentlyRead) =>
               void handleToggleRead(chapterId, currentlyRead)
             }
+            onMarkReadUpTo={(chapterId) => void handleMarkReadUpTo(chapterId)}
           />
-          <RelatedWorks work={work} />
+          <div id="ficha-similares">
+            <RelatedWorks work={work} />
+          </div>
         </>
       )}
     </>

@@ -672,6 +672,40 @@ export class LibraryService {
     return { chapterId, read: false };
   }
 
+  async markReadUpTo(req: IncomingMessage, chapterId: string) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(chapterId)) {
+      throw new NotFoundException("Este capítulo no está disponible.");
+    }
+    const target = await this.db.chapter.findFirst({
+      where: { id: chapterId, ...published, work: visible },
+      select: { id: true, workId: true, editorialOrder: true },
+    });
+    if (!target) {
+      throw new NotFoundException("Este capítulo no está disponible.");
+    }
+    const chapters = await this.db.chapter.findMany({
+      where: {
+        workId: target.workId,
+        editorialOrder: { lte: target.editorialOrder },
+        ...published,
+      },
+      select: { id: true },
+    });
+    const chapterIds = chapters.map((c) => c.id);
+    if (chapterIds.length > 0) {
+      await this.db.readChapter.createMany({
+        data: chapterIds.map((id) => ({ userId, chapterId: id })),
+        skipDuplicates: true,
+      });
+    }
+    return {
+      workId: target.workId,
+      chapterIds,
+      markedCount: chapterIds.length,
+    };
+  }
+
   private parsePagination(req: IncomingMessage, defaultLimit = 24) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const limitRaw = Number.parseInt(

@@ -113,6 +113,15 @@ export class LibraryController {
     return this.service.unmarkRead(req, chapterId);
   }
 
+  @Post("read-up-to/:chapterId")
+  @Header("Cache-Control", "no-store")
+  async markReadUpTo(
+    @Req() req: IncomingMessage,
+    @Param("chapterId") chapterId: string,
+  ) {
+    return this.service.markReadUpTo(req, chapterId);
+  }
+
   @Get("organizer")
   @Header("Cache-Control", "no-store")
   async organizer(@Req() req: IncomingMessage) {
