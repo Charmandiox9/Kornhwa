@@ -17,6 +17,13 @@ import {
   downloadManhwaWebCover,
   isValidChapterSlug,
 } from "./manhwaweb.js";
+import {
+  cleanupOrphanTempDirs,
+  createSemaphore,
+  hashStreamBody,
+  loadWorkerLimits,
+  streamBodyToFile,
+} from "./storage-stream.js";
 
 type InputFile = { key: string; name: string };
 type UploadedPayload = {
@@ -74,6 +81,8 @@ const RECONCILE_BATCH_SIZE = Math.max(
   1,
   Math.min(500, Number(process.env.RECONCILE_BATCH_SIZE ?? 100)),
 );
+const WORKER_LIMITS = loadWorkerLimits(process.env);
+const runPdfLimited = createSemaphore(WORKER_LIMITS.pdfConcurrency);
 
 const TERMINAL_ERROR_CODES = new Set([
   "REVOKED",
@@ -133,15 +142,6 @@ async function mapWithConcurrency<T, R>(
   return results;
 }
 
-const data = async (body: unknown): Promise<Buffer> => {
-  if (!body || typeof body !== "object" || !("transformToByteArray" in body))
-    throw new Error("S3_EMPTY_BODY");
-  return Buffer.from(
-    await (
-      body as { transformToByteArray(): Promise<Uint8Array> }
-    ).transformToByteArray(),
-  );
-};
 const sha = (bytes: Buffer): string =>
   createHash("sha256").update(bytes).digest("hex");
 function validPayload(value: unknown): value is Payload {
@@ -332,19 +332,32 @@ async function processJob(id: string): Promise<void> {
         ),
       );
       orderedNames = orderedFiles.map((file) => file.name);
+      const perFileLimit =
+        stored.kind === "pdf"
+          ? WORKER_LIMITS.maxPdfBytes
+          : WORKER_LIMITS.maxImageBytes;
+      let cumulativeBytes = 0;
       const downloadedInputs = await mapWithConcurrency(
         orderedFiles,
-        4,
+        WORKER_LIMITS.imageUploadConcurrency,
         async (file, i) => {
-          const bytes = await data(
-            (
-              await s3.send(
-                new GetObjectCommand({ Bucket: bucket, Key: file.key }),
-              )
-            ).Body,
-          );
           const target = path.join(temp, `${String(i).padStart(4, "0")}.input`);
-          await writeFile(target, bytes, { flag: "wx" });
+          const response = await s3.send(
+            new GetObjectCommand({ Bucket: bucket, Key: file.key }),
+          );
+          const written = await streamBodyToFile(
+            response.Body,
+            target,
+            perFileLimit,
+          );
+          cumulativeBytes += written;
+          if (cumulativeBytes > WORKER_LIMITS.maxJobTotalBytes) {
+            const err = new Error(
+              "El tamaño total del trabajo excede el límite permitido.",
+            ) as Error & { code: string };
+            err.code = "LIMIT";
+            throw err;
+          }
           return target;
         },
       );
@@ -352,8 +365,15 @@ async function processJob(id: string): Promise<void> {
     }
     const result =
       stored.kind === "pdf"
-        ? await processPdf(inputs[0]!, path.join(temp, "out"))
+        ? await runPdfLimited(() =>
+            processPdf(inputs[0]!, path.join(temp, "out")),
+          )
         : await processImages(inputs, path.join(temp, "out"));
+    await Promise.all(
+      inputs.map((inputPath) =>
+        rm(inputPath, { force: true }).catch(() => undefined),
+      ),
+    );
     let remoteCover: {
       bytes: Buffer;
       ext: ".jpg" | ".png" | ".webp";
@@ -403,19 +423,15 @@ async function processJob(id: string): Promise<void> {
           })
         : [];
     const priorHashes = new Map<string, string>();
-    for (const p of prior)
+    for (const p of prior) {
+      const response = await s3.send(
+        new GetObjectCommand({ Bucket: bucket, Key: p.objectKey }),
+      );
       priorHashes.set(
-        sha(
-          await data(
-            (
-              await s3.send(
-                new GetObjectCommand({ Bucket: bucket, Key: p.objectKey }),
-              )
-            ).Body,
-          ),
-        ),
+        await hashStreamBody(response.Body, WORKER_LIMITS.maxImageBytes),
         p.stableId,
       );
+    }
     const created: Array<{
       stableId?: string;
       revisionId: string;
@@ -671,7 +687,10 @@ async function processJob(id: string): Promise<void> {
 const worker = new Worker(
   "chapter-import",
   async (task) => processJob(String(task.data.id)),
-  { connection: redis, concurrency: 1 },
+  { connection: redis, concurrency: WORKER_LIMITS.workerConcurrency },
+);
+void cleanupOrphanTempDirs(os.tmpdir(), "kornhwa-", 6 * 3600_000).catch(
+  () => undefined,
 );
 worker.on("error", (error) => console.error("Error del worker BullMQ", error));
 queue.on("error", (error) => console.error("Error de la cola BullMQ", error));
