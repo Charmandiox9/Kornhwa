@@ -131,13 +131,25 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 {chapterLiveStatus.label}
               </span>
             )}
-            <span className="pub-status">
-              {stateLabel[chapter.revisionStatus] ?? chapter.revisionStatus}
-              {chapter.currentRevisionId &&
-              chapter.currentRevisionId !== chapter.revisionId
-                ? " · Corrección"
-                : ""}
-            </span>
+            {(() => {
+              const revLabel =
+                stateLabel[chapter.revisionStatus] ?? chapter.revisionStatus;
+              const isCorrection =
+                Boolean(chapter.currentRevisionId) &&
+                chapter.currentRevisionId !== chapter.revisionId;
+              const isDuplicate =
+                chapterLiveStatus &&
+                !isCorrection &&
+                revLabel.toLowerCase() ===
+                  chapterLiveStatus.label.toLowerCase();
+              if (isDuplicate) return null;
+              return (
+                <span className="pub-status">
+                  {revLabel}
+                  {isCorrection ? " · Corrección" : ""}
+                </span>
+              );
+            })()}
             <span className="pub-muted-sm">
               {formatPagesCount(pages.length)}
             </span>

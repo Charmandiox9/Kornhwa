@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Image as ImageIcon,
+  Info,
   LoaderCircle,
   Search,
   X,
@@ -287,8 +288,8 @@ export function ImportWorkModal({
           {!preview ? (
             <>
               <form className="pub-import-search" onSubmit={submitSearch}>
-                <label className="pub-search-field">
-                  <Search size={16} aria-hidden="true" />
+                <div className="pub-search-field">
+                  <Search size={16} className="shrink-0" aria-hidden="true" />
                   <input
                     ref={searchInputRef}
                     type="search"
@@ -299,7 +300,21 @@ export function ImportWorkModal({
                     aria-label="Buscar obra en ManhwaWeb"
                     disabled={submitting}
                   />
-                </label>
+                  {query.length > 0 && (
+                    <button
+                      type="button"
+                      className="pub-search-clear"
+                      aria-label="Limpiar búsqueda"
+                      disabled={submitting}
+                      onClick={() => {
+                        setQuery("");
+                        searchInputRef.current?.focus();
+                      }}
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 <button
                   type="submit"
                   className="pub-primary"
@@ -336,9 +351,12 @@ export function ImportWorkModal({
 
               {!searching && !searchError && !searched && (
                 <p className="pub-import-hint">
-                  Busca por título en ManhwaWeb, elige una obra y selecciona los
-                  capítulos que quieres traer al Estudio. Se crearán como
-                  borradores para que los revises y publiques.
+                  <Info size={16} aria-hidden="true" />
+                  <span>
+                    Busca por título en ManhwaWeb, elige una obra y selecciona
+                    los capítulos que quieres traer al Estudio. Se crearán como
+                    borradores para que los revises y publiques.
+                  </span>
                 </p>
               )}
 
