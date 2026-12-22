@@ -1,3 +1,8 @@
+import type { IncomingMessage } from "node:http";
+import type { AuthService } from "../auth/auth.service";
+import { CatalogController } from "./catalog.controller";
+import { UnauthorizedException } from "@nestjs/common";
+jest.mock("../auth/auth.service", () => ({ AuthService: class {} }));
 import { BadRequestException } from "@nestjs/common";
 import { CatalogService } from "./catalog.service";
 import type { DatabaseService } from "../../infrastructure/database/database.service";
@@ -7,6 +12,98 @@ jest.mock("../../infrastructure/database/database.service", () => ({
 }));
 
 describe("CatalogService pagination", () => {
+  it("filters followed chapters before pagination using only the session identity", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = new CatalogService({
+      chapter: { findMany },
+    } as unknown as DatabaseService);
+    const getSession = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ user: { id: "reader" } });
+    const controller = new CatalogController(service, {
+      getSession,
+    } as unknown as AuthService);
+    const req = { headers: {} } as IncomingMessage;
+    await expect(controller.latest(req, "following")).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(findMany).not.toHaveBeenCalled();
+    await controller.latest(req, "following");
+    expect(findMany.mock.calls[0][0].where.work.collections).toEqual({
+      some: { userId: "reader", status: "FOLLOWING" },
+    });
+    await controller.latest(req);
+    expect(findMany.mock.calls[1][0].where.work.collections).toBeUndefined();
+    expect(getSession).toHaveBeenCalledTimes(2);
+  });
+  it("keeps hidden works out of page totals and restricts featured rows and counts", async () => {
+    const count = jest.fn().mockResolvedValue(0),
+      findMany = jest.fn().mockResolvedValue([]);
+    const service = new CatalogService({
+      work: { count, findMany },
+    } as unknown as DatabaseService);
+    await expect(
+      service.summary({ page: "1", status: "DRAFT" }),
+    ).resolves.toMatchObject({ items: [], total: 0, page: 1 });
+    expect(count).not.toHaveBeenCalled();
+    await service.summary({ page: "1", featured: "true" });
+    expect(count.mock.calls[0][0].where.featured).toBe(true);
+    expect(count.mock.calls[0][0].where).toEqual(
+      findMany.mock.calls[0][0].where,
+    );
+  });
+  it("returns a numbered page with filtered total, offset, stable ordering, and empty results", async () => {
+    const findMany = jest.fn(async () => []);
+    const count = jest.fn(async () => 7);
+    const service = new CatalogService({
+      work: { findMany, count },
+    } as unknown as DatabaseService);
+
+    const result = await service.summary({
+      page: "3",
+      limit: "2",
+      sort: "title",
+      type: "MANGA",
+      genre: "Acción",
+    });
+
+    expect(result).toEqual({
+      items: [],
+      total: 7,
+      page: 3,
+      hasMore: false,
+      nextCursor: null,
+    });
+    expect(count).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        type: "MANGA",
+        genres: { some: { genre: { name: "Acción" } } },
+      }),
+    });
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skip: 4,
+        take: 3,
+        orderBy: [{ title: "asc" }, { id: "asc" }],
+      }),
+    );
+  });
+
+  it("rejects combining cursor with page and invalid page values", async () => {
+    const service = new CatalogService({
+      work: { findMany: jest.fn(), count: jest.fn() },
+    } as unknown as DatabaseService);
+    for (const page of ["0", "-1", "1.5", "abc", "9007199254740992"]) {
+      await expect(service.summary({ page })).rejects.toThrow(
+        BadRequestException,
+      );
+    }
+    await expect(service.summary({ page: "1", cursor: "YQ" })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
   it("returns summary cards with chapterCount and latestChapter without full chapter lists", async () => {
     const captured: Array<Record<string, unknown>> = [];
     const fakeDb = {

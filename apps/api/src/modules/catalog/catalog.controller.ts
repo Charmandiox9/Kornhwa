@@ -1,9 +1,22 @@
-import { Controller, Get, Header, Param, Query } from "@nestjs/common";
+import type { IncomingMessage } from "node:http";
+import { AuthService } from "../auth/auth.service";
+import {
+  Controller,
+  Get,
+  Header,
+  Param,
+  Query,
+  Req,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { CatalogService } from "./catalog.service";
 
 @Controller("catalog")
 export class CatalogController {
-  constructor(private readonly service: CatalogService) {}
+  constructor(
+    private readonly service: CatalogService,
+    private readonly auth: AuthService,
+  ) {}
 
   @Get()
   @Header("Cache-Control", "no-store")
@@ -28,6 +41,8 @@ export class CatalogController {
     @Query("sort") sort?: string,
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
+    @Query("page") page?: string,
+    @Query("featured") featured?: string,
   ) {
     return this.service.summary({
       q,
@@ -38,16 +53,26 @@ export class CatalogController {
       sort,
       limit,
       cursor,
+      page,
+      featured,
     });
   }
 
   @Get("latest")
   @Header("Cache-Control", "no-store")
   async latest(
+    @Req() req: IncomingMessage,
+    @Query("scope") scope?: string,
     @Query("type") type?: string,
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
   ) {
+    if (scope === "following") {
+      const session = await this.auth.getSession(req.headers);
+      if (!session)
+        throw new UnauthorizedException("Inicia sesión para continuar.");
+      return this.service.latest({ type, limit, cursor }, session.user.id);
+    }
     return this.service.latest({ type, limit, cursor });
   }
 

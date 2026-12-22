@@ -108,7 +108,7 @@ export class LibraryService {
     const userId = await this.requireUser(req);
     const collections = await this.db.collection.findMany({
       where: { userId, work: visible },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ updatedAt: "desc" }, { workId: "asc" }],
       select: {
         workId: true,
         status: true,

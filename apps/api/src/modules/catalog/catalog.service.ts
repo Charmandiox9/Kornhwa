@@ -212,6 +212,9 @@ const toWorkCard = ({
     latestChapter: latest
       ? {
           id: latest.id,
+          coverUrl: latest.coverObjectKey
+            ? "/api/media/chapters/" + latest.id + "/cover"
+            : null,
           title: latest.title,
           number: latest.number.toString(),
           publishedAt: latest.publishedAt
@@ -316,7 +319,23 @@ export class CatalogService {
     sort?: string;
     limit?: string;
     cursor?: string;
+    page?: string;
+    featured?: string;
   }) {
+    const limit = parseLimit(params.limit, 24, 100);
+    const requestedPage =
+      params.page === undefined ? undefined : Number(params.page);
+    if (requestedPage !== undefined) {
+      if (params.cursor !== undefined)
+        throw new BadRequestException("No se puede combinar page y cursor.");
+      if (
+        typeof params.page !== "string" ||
+        !/^[1-9]\d*$/.test(params.page) ||
+        !Number.isSafeInteger(requestedPage) ||
+        requestedPage * limit > 2147483647
+      )
+        throw new BadRequestException("Página no válida.");
+    }
     const where = this.buildWorkFilter(
       params.q,
       params.type,
@@ -324,28 +343,34 @@ export class CatalogService {
       params.status,
       params.demography,
     );
-    if (!where) {
-      return { items: [], nextCursor: null, hasMore: false };
-    }
-
-    const limit = parseLimit(params.limit, 24, 100);
+    if (!where)
+      return {
+        items: [],
+        hasMore: false,
+        nextCursor: null,
+        ...(requestedPage ? { page: requestedPage, total: 0 } : {}),
+      };
+    if (params.featured === "true") where.featured = true;
+    const orderBy: Prisma.WorkOrderByWithRelationInput[] =
+      params.sort === "title"
+        ? [{ title: "asc" }, { id: "asc" }]
+        : [{ updatedAt: "desc" }, { id: "desc" }];
     const cursorId = decodeCursor(params.cursor);
     if (params.cursor && !cursorId) {
       throw new BadRequestException("Cursor de paginación no válido.");
     }
 
-    const orderBy: Prisma.WorkOrderByWithRelationInput[] =
-      params.sort === "title"
-        ? [{ title: "asc" }, { id: "asc" }]
-        : [{ updatedAt: "desc" }, { id: "desc" }];
-
-    const rows = await this.db.work.findMany({
-      where,
-      orderBy,
-      take: limit + 1,
-      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
-      select: workCardSelect,
-    });
+    const [rows, total] = await Promise.all([
+      this.db.work.findMany({
+        where,
+        orderBy,
+        ...(requestedPage ? { skip: (requestedPage - 1) * limit } : {}),
+        take: limit + 1,
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        select: workCardSelect,
+      }),
+      requestedPage ? this.db.work.count({ where }) : undefined,
+    ]);
 
     const hasMore = rows.length > limit;
     const page = hasMore ? rows.slice(0, limit) : rows;
@@ -356,12 +381,16 @@ export class CatalogService {
 
     return {
       items: page.map(toWorkCard),
+      ...(requestedPage ? { total, page: requestedPage } : {}),
       nextCursor,
       hasMore,
     };
   }
 
-  async latest(params: { type?: string; limit?: string; cursor?: string }) {
+  async latest(
+    params: { type?: string; limit?: string; cursor?: string },
+    followingUserId?: string,
+  ) {
     const limit = parseLimit(params.limit, 24, 100);
     const cursorId = decodeCursor(params.cursor);
     if (params.cursor && !cursorId) {
@@ -369,6 +398,10 @@ export class CatalogService {
     }
 
     const workWhere: Prisma.WorkWhereInput = { ...visible };
+    if (followingUserId)
+      workWhere.collections = {
+        some: { userId: followingUserId, status: "FOLLOWING" },
+      };
     const workType = normalizeQuery(params.type);
     if (workType) {
       if (!WORK_TYPES.has(workType as WorkType)) {
@@ -388,6 +421,8 @@ export class CatalogService {
           select: {
             id: true,
             slug: true,
+            synopsis: true,
+            _count: { select: { chapters: { where: published } } },
             title: true,
             type: true,
             status: true,
@@ -431,6 +466,8 @@ export class CatalogService {
           work: {
             id: work.id,
             slug: work.slug,
+            synopsis: work.synopsis,
+            chapterCount: work._count.chapters,
             title: work.title,
             type: String(work.type),
             status: String(work.status),
