@@ -40,6 +40,18 @@ for (const width of [360, 768, 1440]) {
     await page.goto("/biblioteca");
     await page.getByRole("button", { name: "Solo esenciales" }).click();
     await expect(page.getByText("Todavía no hay publicaciones.")).toBeVisible();
+    const account = page.getByRole("button", { name: "Cuenta", exact: true });
+    await account.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(
+      page.getByRole("link", { name: "Iniciar sesión", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(account).toBeFocused();
+    await page
+      .getByRole("link", { name: "Saltar al contenido" })
+      .press("Enter");
+    await expect(page.getByRole("main")).toBeFocused();
     await expect(page.locator(".grid article")).toHaveCount(0);
     if (width === 360)
       await page.getByRole("button", { name: "Filtros", exact: true }).click();
@@ -78,7 +90,17 @@ for (const width of [360, 768, 1440]) {
     await expect(
       page.getByRole("menu", { name: "Acciones de Luna de invierno" }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("menuitem", { name: "Ver ficha" }),
+    ).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("menuitem", { name: /Leer Cap/ }),
+    ).toBeFocused();
     await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Más acciones para Luna de invierno" }),
+    ).toBeFocused();
     await expect(
       page.getByRole("menu", { name: "Acciones de Luna de invierno" }),
     ).toHaveCount(0);
@@ -351,6 +373,12 @@ for (const width of [360, 768, 1440]) {
       similar.getByRole("link", { name: /Otra historia/ }),
     ).toHaveCount(0);
     const rows = page.locator(".lib-chapter-link");
+    await page
+      .getByRole("navigation", { name: "Secciones de la ficha" })
+      .getByRole("link", { name: "Capítulos" })
+      .press("Enter");
+    await expect(page).toHaveURL(/\/obra\/sol#ficha-capitulos$/);
+    await expect(page.locator("#ficha-capitulos")).toBeInViewport();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveAttribute("href", "/leer/two");
     await page.getByRole("button", { name: "Cargar más capítulos" }).click();

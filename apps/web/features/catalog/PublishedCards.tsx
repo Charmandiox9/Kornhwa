@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   BookmarkCheck,
@@ -52,6 +52,25 @@ function formatCompactCount(count: number): string {
   return String(count);
 }
 
+function navigateActions(event: React.KeyboardEvent<HTMLDivElement>) {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const items = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not(:disabled)',
+    ),
+  );
+  const current = items.indexOf(event.target as HTMLElement);
+  const next =
+    event.key === "Home"
+      ? 0
+      : event.key === "End"
+        ? items.length - 1
+        : (current + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
+          items.length;
+  event.preventDefault();
+  items[next]?.focus();
+}
+
 export function PublishedCards({
   rows,
   list = false,
@@ -70,22 +89,26 @@ export function PublishedCards({
   onChangeStatus?: (workId: string, status: string | null) => void;
 }) {
   const [openSynopsisId, setOpenSynopsisId] = useState<string | null>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  const panel = useRef<HTMLDivElement | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!openMenuId) return;
-    const onPointerDown = (event: MouseEvent) => {
+    panel.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const onPointerDown = (event: Event) => {
       const target = event.target as HTMLElement | null;
-      if (!target?.closest("[data-card-menu]")) setOpenMenuId(null);
+      if (
+        !panel.current?.contains(target) &&
+        !menuTrigger.current?.contains(target)
+      )
+        setOpenMenuId(null);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpenMenuId(null);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("focusin", onPointerDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("focusin", onPointerDown);
     };
   }, [openMenuId]);
 
@@ -124,8 +147,10 @@ export function PublishedCards({
       <article
         key={c.id}
         className="catalog-card group/card relative min-w-0"
+        data-expanded={menuOpen || showSynopsis || undefined}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
+            if (menuOpen) menuTrigger.current?.focus({ preventScroll: true });
             setOpenSynopsisId(null);
             setOpenMenuId(null);
           }
@@ -142,17 +167,20 @@ export function PublishedCards({
           </a>
           <span className="lib-card-type">{typeLabel}</span>
           {!list && showSynopsis && w.synopsis && (
-            <div className="catalog-card-synopsis absolute inset-x-0 bottom-0 z-10 pb-15 flex flex-col justify-end bg-[#0e0c16eb] p-3 text-[12px] leading-[1.45] text-[#ebe7f5]">
+            <div
+              className="catalog-card-synopsis absolute inset-x-0 bottom-0 z-10 pb-15 flex flex-col justify-end bg-[#0e0c16eb] p-3 text-[12px] leading-[1.45] text-[#ebe7f5]"
+              role="status"
+            >
               <p className="m-0 max-[641px]:line-clamp-4 line-clamp-6 text-[12px] leading-[1.45] text-[#ebe7f5]">
                 {w.synopsis}
               </p>
             </div>
           )}
-          <div className="absolute right-2 bottom-2 z-20 flex items-center gap-1.5 opacity-95">
+          <div className="card-actions">
             {!list && w.synopsis && (
               <button
                 type="button"
-                className="flex size-9 max-[641px]:size-11 pointer-coarse:size-11 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
+                className="size-11 rounded-full transition-colors"
                 aria-label={
                   showSynopsis
                     ? `Ocultar sinopsis de ${w.title}`
@@ -164,17 +192,13 @@ export function PublishedCards({
                   setOpenSynopsisId((prev) => (prev === c.id ? null : c.id));
                 }}
               >
-                <Info size={14} />
+                <Info size={17} />
               </button>
             )}
             {canSave && onToggleSave && (
               <button
                 type="button"
-                className={`flex size-9 max-[641px]:size-11 pointer-coarse:size-11 items-center justify-center rounded-full border bg-[#100e18e6] transition-colors ${
-                  isSaved
-                    ? "border-accent text-accent"
-                    : "border-white/20 text-[#ebe7f5] hover:border-accent hover:text-accent"
-                }`}
+                className="size-11 rounded-full transition-colors"
                 aria-label={
                   isSaved
                     ? `Quitar ${w.title} de Mis manhwas`
@@ -187,43 +211,46 @@ export function PublishedCards({
                   onToggleSave(w.id, isSaved);
                 }}
               >
-                {isSaved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
+                {isSaved ? <BookmarkCheck size={17} /> : <Bookmark size={17} />}
               </button>
             )}
             <button
               type="button"
               data-card-menu
-              className="flex size-9 max-[641px]:size-11 pointer-coarse:size-11 items-center justify-center rounded-full border border-white/20 bg-[#100e18e6] text-[#ebe7f5] hover:border-accent hover:text-accent"
+              className="size-11 rounded-full transition-colors"
               aria-label={`Más acciones para ${w.title}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               onClick={(e) => {
                 e.preventDefault();
+                menuTrigger.current = e.currentTarget;
                 setOpenMenuId((prev) => (prev === c.id ? null : c.id));
               }}
             >
-              <MoreVertical size={14} />
+              <MoreVertical size={17} />
             </button>
           </div>
         </div>
         {menuOpen && (
           <div
             role="menu"
+            ref={panel}
+            onKeyDown={navigateActions}
             data-card-menu
             aria-label={`Acciones de ${w.title}`}
-            className="absolute right-2 top-2 z-30 w-48 max-w-[calc(100%-1rem)] rounded-xl border border-white/15 bg-[#171522] p-1.5 text-xs text-[#f2eefc] shadow-2xl"
+            className="card-menu"
           >
             <a
               role="menuitem"
               href={"/obra/" + w.id}
-              className="flex min-h-9 items-center rounded-lg px-2.5 hover:bg-white/10"
+              className="flex min-h-11 items-center rounded-lg px-2.5 hover:bg-white/10"
             >
               Ver ficha
             </a>
             <a
               role="menuitem"
               href={"/leer/" + c.id}
-              className="flex min-h-9 items-center rounded-lg px-2.5 hover:bg-white/10"
+              className="flex min-h-11 items-center rounded-lg px-2.5 hover:bg-white/10"
             >
               Leer Cap. {c.number}
             </a>
@@ -234,7 +261,7 @@ export function PublishedCards({
                   type="button"
                   role="menuitem"
                   onClick={() => void addFavorite(w.id, w.title)}
-                  className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-white/10"
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2.5 text-left hover:bg-white/10"
                 >
                   <Heart size={13} aria-hidden="true" />
                   Añadir a favoritos
@@ -250,7 +277,7 @@ export function PublishedCards({
                         setOpenMenuId(null);
                         onChangeStatus(w.id, opt.value);
                       }}
-                      className={`flex min-h-9 w-full items-center justify-between rounded-lg px-2.5 text-left hover:bg-white/10 ${
+                      className={`flex min-h-11 w-full items-center justify-between rounded-lg px-2.5 text-left hover:bg-white/10 ${
                         state?.collection?.status === opt.value
                           ? "font-semibold text-violet-300"
                           : ""
@@ -271,7 +298,7 @@ export function PublishedCards({
                       setOpenMenuId(null);
                       onChangeStatus(w.id, null);
                     }}
-                    className="mt-1 flex min-h-9 w-full items-center rounded-lg border-t border-white/10 px-2.5 pt-1 text-left text-rose-300 hover:bg-rose-500/15"
+                    className="mt-1 flex min-h-11 w-full items-center rounded-lg border-t border-white/10 px-2.5 pt-1 text-left text-rose-300 hover:bg-rose-500/15"
                   >
                     Quitar de Mis manhwas
                   </button>
@@ -288,7 +315,7 @@ export function PublishedCards({
         </a>
         <div className="catalog-card-meta">
           {list && <span>{typeLabel}</span>}
-          {statusLabel && <span>{statusLabel}</span>}
+          {statusLabel && <span data-status={w.status}>{statusLabel}</span>}
           {relativeDate && <time dateTime={c.publishedAt}>{relativeDate}</time>}
         </div>
         {list && w.synopsis && (
@@ -310,7 +337,7 @@ export function PublishedCards({
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <a
-            className="chapter min-h-11 gap-[3px] text-[13px] text-[#b9afca] [&_svg]:w-[14px]"
+            className="chapter min-h-11 gap-[3px] text-[13px] font-semibold text-[#d1baff] [&_svg]:w-[14px]"
             href={"/leer/" + c.id}
           >
             Capítulo {c.number}
@@ -323,14 +350,14 @@ export function PublishedCards({
           )}
         </div>
         {(hasRating || hasFollowers) && (
-          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#a7a1b8]">
+          <div className="card-stats">
             {hasRating ? (
               <span
                 className="inline-flex items-center gap-1 font-semibold text-amber-200"
                 aria-label={`Valoración ${w.ratingAverage!.toFixed(1)} de 5`}
               >
                 <Star
-                  size={11}
+                  size={13}
                   className="fill-amber-300 text-amber-300"
                   aria-hidden="true"
                 />
@@ -344,7 +371,7 @@ export function PublishedCards({
                 className="inline-flex items-center gap-1"
                 aria-label={`${w.followers} seguidores`}
               >
-                <UsersRound size={11} aria-hidden="true" />
+                <UsersRound size={13} aria-hidden="true" />
                 {formatCompactCount(w.followers!)}
               </span>
             )}

@@ -234,3 +234,12 @@
     @apply min-h-9 text-[12px];
   }
 }
+.catalog-state {
+  @apply my-6 grid min-h-60 justify-items-center content-center gap-4 rounded-2xl border border-line bg-surface px-5 py-10 text-center;
+}
+.catalog-state > svg {
+  @apply size-12 rounded-2xl bg-accent/10 p-2.5 text-accent;
+}
+.catalog-state strong {
+  @apply text-balance font-display text-lg font-bold text-ink;
+}

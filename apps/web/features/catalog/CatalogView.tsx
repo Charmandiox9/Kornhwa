@@ -7,6 +7,10 @@ import { Pagination } from "@/components/ui/Pagination";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  BookOpen,
+  CloudOff,
+  RotateCcw,
+  SearchX,
   Sparkles,
   LayoutGrid,
   List,
@@ -303,21 +307,24 @@ export function CatalogView({
       {catalog.loading ? (
         <CardSkeleton count={6} />
       ) : catalog.failed ? (
-        <div role="alert">
-          No se pudieron cargar las publicaciones.{" "}
+        <div className="catalog-state" role="alert">
+          <CloudOff aria-hidden="true" />
+          <strong>No se pudieron cargar las publicaciones.</strong>
           <button className="secondary" onClick={catalog.reload}>
+            <RotateCcw size={16} aria-hidden="true" />
             Reintentar
           </button>
         </div>
       ) : visibleRows.length === 0 ? (
-        <div className="empty" role="status">
+        <div className="empty catalog-state" role="status">
           {filtered ? (
             <>
-              <p>
+              <SearchX aria-hidden="true" />
+              <strong>
                 {latestPage && latestScope === "following"
                   ? "No hay capítulos recientes de obras que sigas."
                   : "No encontramos obras con estos filtros."}
-              </p>
+              </strong>
               <button
                 className="secondary"
                 onClick={() => {
@@ -331,7 +338,17 @@ export function CatalogView({
               </button>
             </>
           ) : (
-            "Todavía no hay publicaciones."
+            <>
+              <BookOpen aria-hidden="true" />
+              <strong>Todavía no hay publicaciones.</strong>
+              {user?.roles?.some(
+                (role) => role === "ADMIN" || role === "PUBLISHER",
+              ) && (
+                <a href="/estudio" className="secondary">
+                  Ir al Estudio <ArrowRight size={16} />
+                </a>
+              )}
+            </>
           )}
         </div>
       ) : (

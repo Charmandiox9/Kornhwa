@@ -45,10 +45,22 @@
   @apply mb-4 gap-x-6 text-[#d9c8ff];
 }
 .work-intro .lib-genre-chip {
-  @apply min-h-9 border-white/15 bg-white/5 px-3 text-sm hover:border-accent hover:text-white;
+  @apply min-h-11 border-white/15 bg-white/5 px-3 text-sm hover:border-accent hover:text-white;
+}
+.work-section-links {
+  @apply mb-6 flex flex-wrap gap-1 rounded-2xl border border-line bg-surface p-1 text-sm font-semibold;
+}
+.work-section-links a {
+  @apply min-h-11 flex-1 justify-center focus-visible:bg-surface-raised;
+}
+[id^="ficha-"] {
+  scroll-margin-top: 16px;
+}
+.work-intro .lib-aliases summary {
+  @apply min-h-11 py-3;
 }
 .work-summary p {
-  max-width: 76ch;
+  max-width: 66ch;
   white-space: pre-line;
 }
 .work-summary {
@@ -60,7 +72,7 @@
   margin: 0;
 }
 .work-intro .actions {
-  margin-top: 20px;
+  margin: 20px 0;
 }
 .work-intro .lib-meta-grid {
   @apply mt-6 border-0 border-t border-solid border-line bg-transparent p-0 pt-5;
@@ -114,8 +126,28 @@
     text-align: center;
     font-size: 28px;
   }
-  .work-intro .actions > * {
-    width: 100%;
+  .work-section-links {
+    @apply grid grid-cols-2;
+  }
+  .work-intro .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .work-intro .actions .primary,
+  .work-intro .actions a[href^="/estudio"] {
+    grid-column: 1 / -1;
+  }
+  .work-intro .actions button[aria-label="Compartir obra"] {
+    @apply size-12 justify-center gap-0 p-0 text-[0px];
+  }
+  .work-intro .actions .secondary {
+    justify-content: center;
+  }
+  .work-intro .lib-genres {
+    justify-content: center;
+  }
+  .work-intro .lib-collection-control {
+    min-width: 0;
   }
   .work-intro select {
     width: 100%;

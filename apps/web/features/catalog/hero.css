@@ -123,7 +123,7 @@
   color: #d6c2ff;
 }
 .release-hero__dot {
-  width: clamp(24px, 5vw, 44px);
+  width: 44px;
   height: 44px;
 }
 .release-hero__dot::after {
@@ -198,6 +198,18 @@
     justify-content: center;
     bottom: 12px;
     gap: 8px;
+  }
+  .release-hero__steps {
+    max-width: calc(100% - 116px);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .release-hero__dot {
+    flex: none;
+  }
+  .release-hero__steps :focus-visible {
+    outline-offset: -4px;
+    border-radius: 10px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

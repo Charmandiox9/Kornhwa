@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Flame } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, ChevronLeft, ChevronRight, Flame, Star } from "lucide-react";
 import { workCover } from "./covers";
 import { WORK_TYPE_LABELS } from "./labels";
 import type { usePublications } from "./usePublications";
@@ -16,9 +16,18 @@ export function LatestRelease({
 }) {
   const slides = items && items.length > 0 ? items : featured ? [featured] : [];
   const [index, setIndex] = useState(0);
+  const steps = useRef<HTMLDivElement>(null);
+  const safeIndex = index >= slides.length ? 0 : index;
+  useEffect(() => {
+    const strip = steps.current;
+    if (!strip) return;
+    const dot = strip.children[safeIndex] as HTMLElement | undefined;
+    if (dot)
+      strip.scrollLeft =
+        dot.offsetLeft - (strip.clientWidth - dot.offsetWidth) / 2;
+  }, [safeIndex, slides.length]);
   if (slides.length === 0) return null;
 
-  const safeIndex = index >= slides.length ? 0 : index;
   const active = slides[safeIndex];
   const hasMultiple = slides.length > 1;
 
@@ -46,6 +55,15 @@ export function LatestRelease({
         <div className="meta">
           <b>{WORK_TYPE_LABELS[active.w.type] ?? active.w.type}</b>
           <span>Cap. {active.c.number}</span>
+          {active.w.ratingAverage != null && !!active.w.ratingCount && (
+            <span
+              className="inline-flex items-center gap-1 font-bold tabular-nums text-amber-200"
+              aria-label={`Valoración ${active.w.ratingAverage.toFixed(1)} de 5`}
+            >
+              <Star className="fill-current" size={14} aria-hidden="true" />
+              {active.w.ratingAverage.toFixed(1)}
+            </span>
+          )}
         </div>
         <p className="release-hero__synopsis">{active.w.synopsis}</p>
         <div className="actions release-hero__actions">
@@ -94,7 +112,8 @@ export function LatestRelease({
             <ChevronLeft size={16} />
           </button>
           <div
-            className="flex items-center"
+            ref={steps}
+            className="release-hero__steps relative flex items-center"
             role="group"
             aria-label="Seleccionar destacado"
           >

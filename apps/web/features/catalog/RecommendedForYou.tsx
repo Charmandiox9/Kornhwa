@@ -42,7 +42,7 @@ export function RecommendedForYou({
             <Sparkles />
             Recomendado para ti
           </h2>
-          {result && result.basedOnGenres.length > 0 && (
+          {!!result?.basedOnGenres?.length && (
             <p className="m-0 mt-1 text-xs text-muted">
               Basado en tus géneros: {result.basedOnGenres.join(" · ")}
             </p>

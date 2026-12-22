@@ -1,4 +1,5 @@
 "use client";
+import { WorkDetailSkeleton } from "./WorkDetailSkeleton";
 import { useWorkLibrary } from "./useWorkLibrary";
 import {
   ArrowLeft,
@@ -97,9 +98,9 @@ export function WorkDetail({
         Biblioteca
       </a>
       {loading ? (
-        <p>Cargando…</p>
+        <WorkDetailSkeleton />
       ) : failed ? (
-        <div className="lib-state-box">
+        <div role="alert" className="lib-state-box">
           <p>
             {errorStatus === 404
               ? errorMessage || "Esta obra no está disponible."
@@ -180,34 +181,6 @@ export function WorkDetail({
                       </span>
                     )}
                 </div>
-                {work.aliases && work.aliases.length > 0 && (
-                  <details className="lib-aliases group mt-1">
-                    <summary className="cursor-pointer select-none text-xs font-medium text-[#b8b2cc] hover:text-white">
-                      Títulos alternativos ({work.aliases.length})
-                    </summary>
-                    <p className="mt-1.5 text-xs text-[#cfc9e0]">
-                      {work.aliases.join(" · ")}
-                    </p>
-                  </details>
-                )}
-                {work.genres.length > 0 && (
-                  <div className="lib-genres" aria-label="Géneros">
-                    {work.genres.map((genre) => (
-                      <a
-                        href={"/biblioteca?genre=" + encodeURIComponent(genre)}
-                        className="lib-genre-chip"
-                        key={genre}
-                      >
-                        {genre}
-                      </a>
-                    ))}
-                  </div>
-                )}
-                {work.synopsis && (
-                  <div id="ficha-sinopsis" className="work-summary">
-                    <p>{work.synopsis}</p>
-                  </div>
-                )}
                 <div className="actions">
                   {progressChapter ? (
                     <a className="primary" href={"/leer/" + progressChapter.id}>
@@ -279,6 +252,34 @@ export function WorkDetail({
                     </>
                   )}
                 </div>
+                {work.aliases && work.aliases.length > 0 && (
+                  <details className="lib-aliases group mt-1">
+                    <summary className="cursor-pointer select-none text-xs font-medium text-[#b8b2cc] hover:text-white">
+                      Títulos alternativos ({work.aliases.length})
+                    </summary>
+                    <p className="mt-1.5 text-xs text-[#cfc9e0]">
+                      {work.aliases.join(" · ")}
+                    </p>
+                  </details>
+                )}
+                {work.genres.length > 0 && (
+                  <div className="lib-genres" aria-label="Géneros">
+                    {work.genres.map((genre) => (
+                      <a
+                        href={"/biblioteca?genre=" + encodeURIComponent(genre)}
+                        className="lib-genre-chip"
+                        key={genre}
+                      >
+                        {genre}
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {work.synopsis && (
+                  <div id="ficha-sinopsis" className="work-summary">
+                    <p>{work.synopsis}</p>
+                  </div>
+                )}
                 {(work.author ||
                   work.artist ||
                   work.demography ||
@@ -352,7 +353,7 @@ export function WorkDetail({
 
           <nav
             aria-label="Secciones de la ficha"
-            className="mb-5 flex flex-wrap gap-2 border-b border-white/10 pb-3 text-sm"
+            className="work-section-links"
           >
             {work.synopsis && (
               <a
