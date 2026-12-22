@@ -47,6 +47,27 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   brightness: 100,
 };
 
+export function defaultPrefsForWorkType(workType?: string): ReaderPrefs {
+  switch (workType?.toUpperCase()) {
+    case "MANGA":
+      return {
+        ...DEFAULT_READER_PREFS,
+        paged: true,
+        doublePage: true,
+        direction: "rtl",
+      };
+    case "COMIC":
+      return {
+        ...DEFAULT_READER_PREFS,
+        paged: true,
+        doublePage: false,
+        direction: "ltr",
+      };
+    default:
+      return { ...DEFAULT_READER_PREFS };
+  }
+}
+
 export const READER_WIDTH_CSS: Record<ReaderWidth, string> = {
   "600": "min(100%, 600px)",
   "720": "min(100%, 720px)",
@@ -118,43 +139,68 @@ function store(key: string, value: ReaderPrefs | null) {
   }
 }
 
-export function useReaderPrefs(workId?: string) {
+export function useReaderPrefs(workId?: string, workType?: string) {
   const key = workId ? STORAGE_KEY + ":" + workId : STORAGE_KEY;
+  const normalizedType = workType ?? "";
   const [state, setState] = useState<{
     key: string;
+    workType: string;
     global: ReaderPrefs;
     local: ReaderPrefs | null;
-  }>({ key: "", global: DEFAULT_READER_PREFS, local: null });
+  }>(() => ({
+    key: "",
+    workType: "",
+    global: defaultPrefsForWorkType(workType),
+    local: null,
+  }));
   useEffect(() => {
+    const typeDefaults = defaultPrefsForWorkType(workType);
     setState({
       key,
-      global: load(STORAGE_KEY) ?? DEFAULT_READER_PREFS,
+      workType: normalizedType,
+      global: load(STORAGE_KEY) ?? typeDefaults,
       local: key !== STORAGE_KEY ? load(key) : null,
     });
-  }, [key]);
+  }, [key, workType, normalizedType]);
   const prefs = state.local ?? state.global;
   const updatePrefs = useCallback(
     (patch: Partial<ReaderPrefs>) => {
       const next = { ...prefs, ...patch };
       store(state.local ? key : STORAGE_KEY, next);
-      setState({ ...state, [state.local ? "local" : "global"]: next });
+      setState((prev) => ({
+        ...prev,
+        [prev.local ? "local" : "global"]: next,
+      }));
     },
-    [prefs, key, state],
+    [prefs, key, state.local],
+  );
+  const updateWorkPrefs = useCallback(
+    (patch: Partial<ReaderPrefs>) => {
+      if (!workId) {
+        updatePrefs(patch);
+        return;
+      }
+      const next = { ...prefs, ...patch };
+      store(key, next);
+      setState((prev) => ({ ...prev, local: next }));
+    },
+    [workId, updatePrefs, prefs, key],
   );
   const setPerWork = useCallback(
     (enabled: boolean) => {
       if (!workId) return;
       const local = enabled ? prefs : null;
       store(key, local);
-      setState({ ...state, local });
+      setState((prev) => ({ ...prev, local }));
     },
-    [state, prefs, key, workId],
+    [prefs, key, workId],
   );
   return {
     prefs,
     updatePrefs,
+    updateWorkPrefs,
     perWork: !!state.local,
     setPerWork,
-    ready: state.key === key,
+    ready: state.key === key && state.workType === normalizedType,
   };
 }

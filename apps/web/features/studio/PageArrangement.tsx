@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -51,14 +51,44 @@ export function PageArrangement({
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
-  const [previewMode, setPreviewMode] = useState<PreviewMode>("continuous");
+  const { prefs: readerPrefs, ready: readerPrefsReady } = useReaderPrefs(
+    work?.id,
+    work?.type,
+  );
+  const [previewMode, setPreviewMode] = useState<PreviewMode>(() =>
+    readerPrefs.paged
+      ? readerPrefs.doublePage
+        ? "spread"
+        : "paged"
+      : "continuous",
+  );
   const [previewIndex, setPreviewIndex] = useState(0);
   const [previewDirOverride, setPreviewDirOverride] =
     useState<ReadingDirection | null>(null);
   const [isWide, setIsWide] = useState(false);
-  const { prefs: readerPrefs } = useReaderPrefs();
   const previewDir: ReadingDirection =
     previewDirOverride ?? readerPrefs.direction;
+  const syncedWorkRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!readerPrefsReady) return;
+    const token = `${work?.id ?? ""}:${work?.type ?? ""}`;
+    if (syncedWorkRef.current === token) return;
+    syncedWorkRef.current = token;
+    setPreviewMode(
+      readerPrefs.paged
+        ? readerPrefs.doublePage
+          ? "spread"
+          : "paged"
+        : "continuous",
+    );
+  }, [
+    readerPrefsReady,
+    readerPrefs.paged,
+    readerPrefs.doublePage,
+    work?.id,
+    work?.type,
+  ]);
 
   const isPaginated = previewMode !== "continuous";
   const totalPages = pages.length;

@@ -48,7 +48,7 @@ export function PublishedReader({
     useResource<ChapterDetail>(chapterPath);
 
   const workId = result?.work.id;
-  const preferences = useReaderPrefs(workId);
+  const preferences = useReaderPrefs(workId, result?.work.type);
   const library = useResource<LibraryWorkState>(
     user?.id && workId
       ? "/api/library/works/" + encodeURIComponent(workId)
@@ -112,7 +112,7 @@ function Reader({
   unavailable: boolean;
   retry: () => void;
 }) {
-  const { prefs, updatePrefs } = preferences;
+  const { prefs, updateWorkPrefs } = preferences;
   const single = prefs.paged;
   const [dialog, setDialog] = useState<"settings" | "chapters" | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -344,7 +344,7 @@ function Reader({
               onClick={() => {
                 flush();
                 setSlideDir("none");
-                updatePrefs({ paged: false, doublePage: false });
+                updateWorkPrefs({ paged: false, doublePage: false });
               }}
             >
               <Rows3 size={15} />
@@ -356,7 +356,7 @@ function Reader({
               onClick={() => {
                 flush();
                 setSlideDir("none");
-                updatePrefs({ paged: true, doublePage: false });
+                updateWorkPrefs({ paged: true, doublePage: false });
               }}
             >
               <GalleryHorizontal size={15} />
@@ -369,7 +369,7 @@ function Reader({
               onClick={() => {
                 flush();
                 setSlideDir("none");
-                updatePrefs({ paged: true, doublePage: true });
+                updateWorkPrefs({ paged: true, doublePage: true });
               }}
             >
               <BookOpen size={15} />

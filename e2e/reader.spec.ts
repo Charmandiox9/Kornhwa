@@ -426,3 +426,71 @@ for (const width of [1440, 360]) {
     },
   );
 }
+
+test("Cada tipo de obra usa su modo por defecto y guarda la preferencia por obra", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 820 });
+  await mock(page);
+  await page.route("**/api/catalog/chapters/**", (route) => {
+    const id = route.request().url().split("/").pop()!;
+    const meta: Record<string, { workId: string; type: string }> = {
+      "manga-1": { workId: "wm1", type: "MANGA" },
+      "manga-2": { workId: "wm2", type: "MANGA" },
+      "comic-1": { workId: "wc1", type: "COMIC" },
+      "manhwa-1": { workId: "wh1", type: "MANHWA" },
+    };
+    const entry = meta[id] ?? { workId: "w1", type: "MANHWA" };
+    return route.fulfill({
+      json: {
+        id,
+        work: { id: entry.workId, title: "Obra " + id, type: entry.type },
+        number: "1",
+        prevChapterId: null,
+        nextChapterId: null,
+        pages,
+      },
+    });
+  });
+
+  await page.goto("/leer/manga-1");
+  await expect(
+    page.getByRole("button", { name: "Manga (2 págs.)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".reader-image")).toHaveCount(2);
+  await page.getByRole("button", { name: "Ajustes de lectura" }).click();
+  await expect(page.getByLabel("Dirección")).toHaveValue("rtl");
+  await page.keyboard.press("Escape");
+
+  await page.goto("/leer/comic-1");
+  await expect(
+    page.getByRole("button", { name: "Por páginas" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".reader-image")).toHaveCount(1);
+
+  await page.goto("/leer/manhwa-1");
+  await expect(page.getByRole("button", { name: "Continuo" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator(".reader-image")).toHaveCount(6);
+
+  await page.goto("/leer/manga-1");
+  await page.getByRole("button", { name: "Continuo" }).click();
+  await expect(page.getByRole("button", { name: "Continuo" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Continuo" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator(".reader-image")).toHaveCount(6);
+
+  await page.goto("/leer/manga-2");
+  await expect(
+    page.getByRole("button", { name: "Manga (2 págs.)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".reader-image")).toHaveCount(2);
+});
