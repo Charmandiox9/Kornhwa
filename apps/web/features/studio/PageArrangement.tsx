@@ -1,19 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  BookOpen,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  GalleryHorizontal,
   LayoutGrid,
   List,
+  Rows3,
   Square,
   Trash2,
 } from "lucide-react";
+import { useReaderGestures } from "@/features/reader/useReaderGestures";
 import {
   READER_BG_CSS,
   READER_WIDTH_CSS,
+  type ReadingDirection,
   useReaderPrefs,
 } from "@/features/reader/useReaderPrefs";
 import { type PublisherModel } from "./useStudio";
+
+type PreviewMode = "continuous" | "paged" | "spread";
 
 export function PageArrangement({
   model,
@@ -42,13 +51,112 @@ export function PageArrangement({
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>("continuous");
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [previewDirOverride, setPreviewDirOverride] =
+    useState<ReadingDirection | null>(null);
+  const [isWide, setIsWide] = useState(false);
   const { prefs: readerPrefs } = useReaderPrefs();
+  const previewDir: ReadingDirection =
+    previewDirOverride ?? readerPrefs.direction;
+
+  const isPaginated = previewMode !== "continuous";
+  const totalPages = pages.length;
+  const spreadStep = previewMode === "spread" && isWide ? 2 : 1;
+
+  const goPrev = useCallback(() => {
+    setPreviewIndex((prev) => {
+      if (totalPages === 0) return 0;
+      const clamped = Math.min(prev, totalPages - 1);
+      const currentStart =
+        spreadStep === 2 ? Math.floor(clamped / 2) * 2 : clamped;
+      return Math.max(0, currentStart - spreadStep);
+    });
+  }, [spreadStep, totalPages]);
+
+  const goNext = useCallback(() => {
+    setPreviewIndex((prev) => {
+      if (totalPages === 0) return 0;
+      const clamped = Math.min(prev, totalPages - 1);
+      const currentStart =
+        spreadStep === 2 ? Math.floor(clamped / 2) * 2 : clamped;
+      const nextStart = currentStart + spreadStep;
+      return nextStart < totalPages ? nextStart : currentStart;
+    });
+  }, [spreadStep, totalPages]);
+
+  const gestureHandlers = useReaderGestures({
+    enabled: preview && isPaginated && totalPages > 0,
+    direction: previewDir,
+    onPrevious: goPrev,
+    onNext: goNext,
+    onCenter: () => {},
+  });
 
   useEffect(() => {
     setSelectedIds([]);
   }, [model.chapter?.id, model.chapter?.revisionId]);
 
+  useEffect(() => {
+    setPreviewIndex(0);
+  }, [model.chapter?.id, model.chapter?.revisionId, preview]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 800px)");
+    const sync = () => setIsWide(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+
+  useEffect(() => {
+    if (!preview || !isPaginated || totalPages === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        if (previewDir === "ltr") goPrev();
+        else goNext();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        if (previewDir === "ltr") goNext();
+        else goPrev();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preview, isPaginated, totalPages, previewDir, goPrev, goNext]);
+
   if (!work || !chapter) return null;
+
+  const safeIndex =
+    totalPages === 0 ? 0 : Math.min(previewIndex, totalPages - 1);
+  const spreadStart =
+    spreadStep === 2 ? Math.floor(safeIndex / 2) * 2 : safeIndex;
+  const visiblePages = isPaginated
+    ? pages.slice(spreadStart, spreadStart + spreadStep)
+    : pages;
+  const canPrev = spreadStart > 0;
+  const canNext = spreadStart + spreadStep < totalPages;
+  const pageLabel =
+    totalPages === 0
+      ? "Sin páginas"
+      : visiblePages.length === 2
+        ? `Páginas ${spreadStart + 1}–${spreadStart + 2} de ${totalPages}`
+        : `Página ${spreadStart + 1} de ${totalPages}`;
 
   const selectedSet = new Set(selectedIds);
   const validSelectedCount = pages.filter((p) => selectedSet.has(p.id)).length;
@@ -166,24 +274,152 @@ export function PageArrangement({
           className="pub-preview rounded-[14px] p-3"
           style={{
             background: READER_BG_CSS[readerPrefs.background],
-            gap: `${readerPrefs.gap}px`,
+            gap: isPaginated ? "12px" : `${readerPrefs.gap}px`,
             display: "grid",
             justifyItems: "center",
           }}
           aria-label="Vista previa privada del borrador"
         >
-          <span className="rounded-full border border-white/20 bg-[#171620] px-3 py-1 text-[12px] text-[#c5a6ff]">
-            Vista previa privada (no afecta historial ni métricas)
-          </span>
-          {pages.map((p, i) => (
-            <img
-              key={p.id + ":" + chapter.version}
-              src={"/api/studio/pages/" + p.id}
-              alt={"Página " + (i + 1)}
-              loading="lazy"
-              style={{ width: READER_WIDTH_CSS[readerPrefs.width] }}
-            />
-          ))}
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-[12px] border border-white/10 bg-[#171620]/95 px-3 py-2">
+            <span className="rounded-full border border-white/20 bg-[#171620] px-3 py-1 text-[12px] text-[#c5a6ff]">
+              Vista previa privada (no afecta historial ni métricas)
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Modo de vista previa"
+                className="flex flex-wrap items-center gap-1"
+              >
+                {(
+                  [
+                    { id: "continuous", label: "Continuo", Icon: Rows3 },
+                    {
+                      id: "paged",
+                      label: "Por páginas",
+                      Icon: GalleryHorizontal,
+                    },
+                    { id: "spread", label: "Manga (2 págs.)", Icon: BookOpen },
+                  ] as const
+                ).map(({ id, label, Icon }) => {
+                  const active = previewMode === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPreviewMode(id)}
+                      className={`inline-flex min-h-11 items-center gap-1.5 rounded-[10px] border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c5a6ff] ${
+                        active
+                          ? "border-[#c5a6ff]/70 bg-[#c5a6ff]/20 text-[#f5f0ff]"
+                          : "border-white/15 bg-white/5 text-white/80 hover:bg-white/10 hover:text-white"
+                      }`}
+                    >
+                      <Icon size={16} aria-hidden="true" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {isPaginated && (
+                <button
+                  type="button"
+                  aria-pressed={previewDir === "rtl"}
+                  aria-label={`Dirección de lectura: ${
+                    previewDir === "ltr"
+                      ? "izquierda a derecha. Cambiar a derecha a izquierda"
+                      : "derecha a izquierda. Cambiar a izquierda a derecha"
+                  }`}
+                  onClick={() =>
+                    setPreviewDirOverride(previewDir === "ltr" ? "rtl" : "ltr")
+                  }
+                  className="inline-flex min-h-11 items-center rounded-[10px] border border-white/15 bg-white/5 px-3 text-[13px] font-medium text-white/90 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c5a6ff]"
+                >
+                  {previewDir === "ltr" ? "Izq. → Der." : "Der. → Izq."}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!isPaginated ? (
+            pages.map((p, i) => (
+              <img
+                key={p.id + ":" + chapter.version}
+                src={"/api/studio/pages/" + p.id}
+                alt={"Página " + (i + 1)}
+                loading="lazy"
+                style={{ width: READER_WIDTH_CSS[readerPrefs.width] }}
+              />
+            ))
+          ) : totalPages === 0 ? (
+            <p className="py-12 text-[14px] text-white/70">
+              No hay páginas para previsualizar.
+            </p>
+          ) : (
+            <>
+              <div
+                {...gestureHandlers}
+                className="flex min-h-[40dvh] w-full select-none items-center justify-center touch-pan-y"
+              >
+                {previewMode === "spread" &&
+                isWide &&
+                visiblePages.length === 2 ? (
+                  <div
+                    className="grid max-w-full grid-cols-2 items-center gap-1"
+                    dir={previewDir}
+                  >
+                    <img
+                      key={visiblePages[0].id + ":" + chapter.version}
+                      src={"/api/studio/pages/" + visiblePages[0].id}
+                      alt={"Página " + (spreadStart + 1)}
+                      draggable={false}
+                      className="max-h-[75dvh] w-auto max-w-full justify-self-end object-contain"
+                    />
+                    <img
+                      key={visiblePages[1].id + ":" + chapter.version}
+                      src={"/api/studio/pages/" + visiblePages[1].id}
+                      alt={"Página " + (spreadStart + 2)}
+                      draggable={false}
+                      className="max-h-[75dvh] w-auto max-w-full justify-self-start object-contain"
+                    />
+                  </div>
+                ) : (
+                  <img
+                    key={visiblePages[0].id + ":" + chapter.version}
+                    src={"/api/studio/pages/" + visiblePages[0].id}
+                    alt={"Página " + (spreadStart + 1)}
+                    draggable={false}
+                    className="max-h-[75dvh] w-auto max-w-full rounded-[8px] object-contain"
+                  />
+                )}
+              </div>
+              <div className="flex w-full flex-wrap items-center justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  disabled={!canPrev}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-[10px] border border-white/15 bg-[#171620] px-4 text-[13px] font-medium text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c5a6ff]"
+                >
+                  <ChevronLeft size={18} aria-hidden="true" />
+                  <span>Anterior</span>
+                </button>
+                <span
+                  aria-live="polite"
+                  className="min-w-[140px] text-center text-[13px] font-medium text-[#e4e1ea]"
+                >
+                  {pageLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={goNext}
+                  disabled={!canNext}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-[10px] border border-white/15 bg-[#171620] px-4 text-[13px] font-medium text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#c5a6ff]"
+                >
+                  <span>Siguiente</span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <div className={`pub-grid${compactView ? " !grid-cols-1" : ""}`}>
