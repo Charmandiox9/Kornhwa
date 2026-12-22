@@ -3,11 +3,36 @@ import {
   ForbiddenException,
   NotFoundException,
 } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AuthService } from "../auth/auth.service";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 import { openPage } from "../../infrastructure/storage/object-storage";
 import { openCover } from "../../infrastructure/storage/covers";
+
+const PUBLIC_COVER_CACHE_CONTROL =
+  "public, max-age=3600, stale-while-revalidate=86400";
+
+export function computeMediaEtag(key: string): string {
+  const hash = createHash("sha256").update(key).digest("hex");
+  return `"${hash.slice(0, 16)}"`;
+}
+
+export function ifNoneMatchMatches(
+  req: IncomingMessage,
+  etag: string,
+): boolean {
+  const raw = req.headers?.["if-none-match"];
+  if (!raw) return false;
+  const headerValue = Array.isArray(raw) ? raw.join(",") : raw;
+  const target = etag.replace(/^W\//, "").trim();
+  return headerValue.split(",").some((part) => {
+    const candidate = part.trim();
+    if (!candidate) return false;
+    if (candidate === "*") return true;
+    return candidate.replace(/^W\//, "") === target;
+  });
+}
 
 @Injectable()
 export class MediaService {
@@ -89,7 +114,14 @@ export class MediaService {
       }
       res.setHeader("Cache-Control", "private, no-store");
     } else {
-      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Cache-Control", PUBLIC_COVER_CACHE_CONTROL);
+      const etag = computeMediaEtag(work.coverObjectKey);
+      res.setHeader("ETag", etag);
+      if (ifNoneMatchMatches(req, etag)) {
+        res.statusCode = 304;
+        res.end();
+        return;
+      }
     }
     return openCover(work.coverObjectKey);
   }
@@ -123,14 +155,49 @@ export class MediaService {
       }
       res.setHeader("Cache-Control", "private, no-store");
     } else {
-      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.setHeader("Cache-Control", PUBLIC_COVER_CACHE_CONTROL);
+      const etag = computeMediaEtag(chapter.coverObjectKey);
+      res.setHeader("ETag", etag);
+      if (ifNoneMatchMatches(req, etag)) {
+        res.statusCode = 304;
+        res.end();
+        return;
+      }
     }
     return openCover(chapter.coverObjectKey);
   }
 
-  async get(id: string) {
+  async thumbnail(id: string, req?: IncomingMessage, res?: ServerResponse) {
     const page = await this.published(id);
     if (!page) throw new NotFoundException();
+    const thumbKey = `${page.objectKey}.thumb.webp`;
+    const etag = computeMediaEtag(thumbKey);
+    res?.setHeader("ETag", etag);
+    if (req && res && ifNoneMatchMatches(req, etag)) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
+    try {
+      return await openPage(thumbKey);
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        return openPage(page.objectKey);
+      }
+      throw error;
+    }
+  }
+
+  async get(id: string, req?: IncomingMessage, res?: ServerResponse) {
+    const page = await this.published(id);
+    if (!page) throw new NotFoundException();
+    const etag = computeMediaEtag(page.objectKey);
+    res?.setHeader("ETag", etag);
+    if (req && res && ifNoneMatchMatches(req, etag)) {
+      res.statusCode = 304;
+      res.end();
+      return;
+    }
     return openPage(page.objectKey);
   }
 }

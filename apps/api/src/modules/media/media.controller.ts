@@ -32,10 +32,25 @@ export class MediaController {
     return this.service.chapterCover(chapterId, req, res);
   }
 
+  @Get("pages/:id/thumbnail")
+  @Header("X-Content-Type-Options", "nosniff")
+  @Header("Cache-Control", "private, no-cache")
+  async thumbnail(
+    @Param("id") id: string,
+    @Req() req: IncomingMessage,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
+    return this.service.thumbnail(id, req, res);
+  }
+
   @Get("pages/:id")
   @Header("X-Content-Type-Options", "nosniff")
   @Header("Cache-Control", "private, no-cache")
-  async get(@Param("id") id: string) {
-    return this.service.get(id);
+  async get(
+    @Param("id") id: string,
+    @Req() req: IncomingMessage,
+    @Res({ passthrough: true }) res: ServerResponse,
+  ) {
+    return this.service.get(id, req, res);
   }
 }
