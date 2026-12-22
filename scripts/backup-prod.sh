@@ -15,6 +15,8 @@
 #   COMPOSE_PROJECT_NAME          (opcional; necesario si Coolify usa prefijo)
 #   BACKUP_DIR                    (por defecto: /var/backups/kornhwa)
 #   BACKUP_RETENTION_DAYS         (por defecto: 14; 0 desactiva poda)
+#   BACKUP_MIN_FREE_MB            (por defecto: 512; 0 desactiva verificación)
+#   BACKUP_OFFSITE_CMD            (opcional; recibe BACKUP_ARCHIVE_PATH y BACKUP_SHA256_PATH)
 #   POSTGRES_DB / POSTGRES_USER   (por defecto: kornhwa / kornhwa o desde ENV_FILE)
 # ==============================================================================
 
@@ -31,12 +33,13 @@ fi
 COMPOSE_FILE="${COMPOSE_FILE:-compose.prod.yaml}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/kornhwa}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+BACKUP_MIN_FREE_MB="${BACKUP_MIN_FREE_MB:-512}"
 POSTGRES_DB="${POSTGRES_DB:-kornhwa}"
 POSTGRES_USER="${POSTGRES_USER:-kornhwa}"
 
 : "${BACKUP_ENCRYPTION_PASSPHRASE:?Debes definir BACKUP_ENCRYPTION_PASSPHRASE en el entorno.}"
 
-for cmd in docker openssl sha256sum tar gzip mktemp; do
+for cmd in docker openssl sha256sum tar gzip mktemp df awk; do
   command -v "${cmd}" >/dev/null 2>&1 || {
     echo "Error: falta el comando requerido '${cmd}'." >&2
     exit 1
@@ -51,6 +54,18 @@ fi
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kornhwa-backup-${TIMESTAMP}.XXXXXX")"
 mkdir -p "${BACKUP_DIR}"
+
+if [[ "${BACKUP_MIN_FREE_MB}" =~ ^[0-9]+$ ]] && (( BACKUP_MIN_FREE_MB > 0 )); then
+  FREE_MB="$(df -Pm "${BACKUP_DIR}" | awk 'NR==2 {print $4}')"
+  if [[ ! "${FREE_MB}" =~ ^[0-9]+$ ]]; then
+    echo "Error: no se pudo determinar el espacio libre en ${BACKUP_DIR}." >&2
+    exit 1
+  fi
+  if (( FREE_MB < BACKUP_MIN_FREE_MB )); then
+    echo "Error: espacio libre insuficiente en ${BACKUP_DIR} (${FREE_MB} MB disponibles; mínimo requerido: ${BACKUP_MIN_FREE_MB} MB)." >&2
+    exit 1
+  fi
+fi
 
 cleanup() {
   rm -rf "${STAGE_DIR}"
@@ -70,10 +85,19 @@ docker compose "${COMPOSE_ARGS[@]}" exec -T postgres \
   pg_dump -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" --format=custom --no-owner --no-privileges \
   > "${STAGE_DIR}/postgres.dump"
 
+LATEST_MIGRATION="$(docker compose "${COMPOSE_ARGS[@]}" exec -T postgres \
+  psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -At -c \
+  'SELECT migration_name FROM "_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1;' \
+  2>/dev/null | tr -d '\r\n' || true)"
+if [[ -z "${LATEST_MIGRATION}" ]]; then
+  LATEST_MIGRATION="unknown"
+fi
+
 cat > "${STAGE_DIR}/manifest.txt" <<EOF
 timestamp_utc=${TIMESTAMP}
 postgres_db=${POSTGRES_DB}
 s3_bucket=${S3_BUCKET:-unknown}
+latest_migration=${LATEST_MIGRATION}
 git_commit=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 EOF
 
@@ -95,6 +119,13 @@ echo "[4/4] Generando y verificando checksum SHA-256..."
   sha256sum "${ARCHIVE_NAME}" > "${ARCHIVE_NAME}.sha256"
   sha256sum -c "${ARCHIVE_NAME}.sha256"
 )
+
+if [[ -n "${BACKUP_OFFSITE_CMD:-}" ]]; then
+  echo "Replicando copia cifrada fuera de la VM (BACKUP_OFFSITE_CMD)..."
+  export BACKUP_ARCHIVE_PATH="${FINAL_ARCHIVE}"
+  export BACKUP_SHA256_PATH="${FINAL_SHA256}"
+  sh -c "${BACKUP_OFFSITE_CMD}"
+fi
 
 if [[ "${BACKUP_RETENTION_DAYS}" =~ ^[0-9]+$ ]] && (( BACKUP_RETENTION_DAYS > 0 )); then
   find "${BACKUP_DIR}" -maxdepth 1 -type f \

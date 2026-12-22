@@ -142,13 +142,19 @@ docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" exec -T postgres \
 docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" exec -T seaweedfs \
   /bin/sh -c "wget -S -O /dev/null http://127.0.0.1:8333/${S3_BUCKET}/ 2>&1 | grep -q 'HTTP/1.1 403'"
 
-# Verificar muestreo de Page.objectKey contra SeaweedFS S3 autenticado usando la imagen de API.
-SAMPLE_KEYS="$(docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" exec -T postgres \
+# Verificar muestreo de Page.objectKey y Chapter.coverObjectKey contra SeaweedFS S3 autenticado usando la imagen de API.
+SAMPLE_PAGE_KEYS="$(docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" exec -T postgres \
   psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -At -c \
   'SELECT "objectKey" FROM "Page" ORDER BY id LIMIT 10;')"
 
+SAMPLE_COVER_KEYS="$(docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" exec -T postgres \
+  psql -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -At -c \
+  'SELECT "coverObjectKey" FROM "Chapter" WHERE "coverObjectKey" IS NOT NULL ORDER BY id LIMIT 5;')"
+
+SAMPLE_KEYS="$(printf '%s\n%s\n' "${SAMPLE_PAGE_KEYS}" "${SAMPLE_COVER_KEYS}" | sed '/^$/d' | sort -u)"
+
 if [[ -n "${SAMPLE_KEYS}" ]]; then
-  echo "Comprobando objetos en S3 para muestra de páginas restauradas..."
+  echo "Comprobando objetos en S3 para muestra de páginas y portadas de capítulos restauradas..."
   printf '%s\n' "${SAMPLE_KEYS}" | docker compose -p "${DRILL_PROJECT}" -f "${COMPOSE_FILE}" run --rm -T --no-deps \
     -w /app/apps/api seaweedfs-init \
     node -e '
@@ -177,7 +183,7 @@ if [[ -n "${SAMPLE_KEYS}" ]]; then
       });
     '
 else
-  echo "Aviso: la tabla Page estaba vacía en el respaldo; se omite muestreo de objetos."
+  echo "Aviso: no se encontraron Page.objectKey ni Chapter.coverObjectKey en el respaldo; se omite muestreo de objetos."
 fi
 
 echo "Ensayo de restauración completado correctamente."

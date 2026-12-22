@@ -1,7 +1,14 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:17.10-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB es obligatorio}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER es obligatorio}
@@ -20,6 +27,7 @@ services:
   redis:
     image: redis:7.0-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
     command:
@@ -46,6 +54,7 @@ services:
   seaweedfs:
     image: chrislusf/seaweedfs:4.00
     restart: unless-stopped
+    logging: *default-logging
     environment:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatorio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatorio}
@@ -157,6 +166,8 @@ services:
   api:
     image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
     restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,9 +181,12 @@ services:
         condition: service_completed_successfully
     environment:
       PORT: 4000
+      REDIS_URL: ${REDIS_URL:-}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
+      DOWNLOAD_MAX_CONCURRENT_GLOBAL: ${DOWNLOAD_MAX_CONCURRENT_GLOBAL:-10}
+      DOWNLOAD_MAX_CONCURRENT_PER_USER: ${DOWNLOAD_MAX_CONCURRENT_PER_USER:-2}
       TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
       BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL es obligatorio}
@@ -205,6 +219,8 @@ services:
   worker:
     image: ${WORKER_IMAGE:-ghcr.io/charmandiox9/kornhwa-worker:latest}
     restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
     depends_on:
       postgres:
         condition: service_healthy
@@ -218,9 +234,17 @@ services:
         condition: service_completed_successfully
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
+      REDIS_URL: ${REDIS_URL:-}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD es obligatorio}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-1}
+      WORKER_PDF_CONCURRENCY: ${WORKER_PDF_CONCURRENCY:-1}
+      WORKER_IMAGE_CONCURRENCY: ${WORKER_IMAGE_CONCURRENCY:-4}
+      WORKER_MAX_IMAGE_WIDTH: ${WORKER_MAX_IMAGE_WIDTH:-2000}
+      WORKER_WEBP_QUALITY: ${WORKER_WEBP_QUALITY:-82}
+      JOB_LEASE_MS: ${JOB_LEASE_MS:-60000}
+      JOB_MAX_ATTEMPTS: ${JOB_MAX_ATTEMPTS:-3}
       S3_ENDPOINT: ${S3_ENDPOINT:-http://seaweedfs:8333}
       S3_REGION: ${S3_REGION:-us-east-1}
       S3_BUCKET: ${S3_BUCKET:?S3_BUCKET es obligatorio}
@@ -244,6 +268,7 @@ services:
   web:
     image: ${WEB_IMAGE:-ghcr.io/charmandiox9/kornhwa-web:latest}
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       api:
         condition: service_healthy
@@ -267,6 +292,7 @@ services:
     profiles: ["media"]
     image: nginx:1.28-alpine
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       api:
         condition: service_healthy
