@@ -1,0 +1,197 @@
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Prisma } from "@kornhwa/database";
+import type { IncomingMessage } from "node:http";
+import type { AuthService } from "../auth/auth.service";
+import type { DatabaseService } from "../../infrastructure/database/database.service";
+import { LibraryService } from "./library.service";
+
+jest.mock("../auth/auth.service", () => ({ AuthService: class {} }));
+jest.mock("../../infrastructure/database/database.service", () => ({
+  DatabaseService: class {},
+}));
+jest.mock("@kornhwa/database", () => {
+  class PrismaClientKnownRequestError extends Error {
+    code: string;
+    constructor(code: string) {
+      super(code);
+      this.code = code;
+    }
+  }
+  return { Prisma: { PrismaClientKnownRequestError } };
+});
+
+const req = (url = "/api/library/notifications") =>
+  ({
+    url,
+    headers: { "x-kornhwa": "library" },
+  }) as unknown as IncomingMessage;
+
+function setup(userId: string | null = "reader-1") {
+  const db = {
+    work: { findFirst: jest.fn().mockResolvedValue({ id: "work-1" }) },
+    favorite: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+      upsert: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    personalList: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: "list-1", name: "Favoritas" }),
+      update: jest.fn().mockResolvedValue({ id: "list-1", name: "Top" }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    personalListItem: {
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+      upsert: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    collection: { findMany: jest.fn().mockResolvedValue([]) },
+    chapter: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue({ id: "ch-1" }),
+      count: jest.fn().mockResolvedValue(0),
+    },
+    readNotification: {
+      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      upsert: jest.fn().mockResolvedValue({}),
+    },
+  };
+  const auth = {
+    getSession: async () => (userId ? { user: { id: userId } } : null),
+  };
+  return {
+    db,
+    service: new LibraryService(
+      db as unknown as DatabaseService,
+      auth as unknown as AuthService,
+    ),
+  };
+}
+
+describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
+  it("requires authentication", async () => {
+    const { service } = setup(null);
+    await expect(service.listFavorites(req())).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    await expect(service.listNotifications(req())).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
+  it("validates list name and handles duplicate conflict", async () => {
+    const { service, db } = setup();
+    await expect(
+      service.createPersonalList(req(), { name: "   " }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.createPersonalList(req(), { name: "a".repeat(81) }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    db.personalList.create.mockRejectedValueOnce(
+      new (
+        Prisma.PrismaClientKnownRequestError as unknown as new (
+          code: string,
+        ) => Error
+      )("P2002"),
+    );
+    await expect(
+      service.createPersonalList(req(), { name: "Pendientes" }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("enforces list ownership when reading or updating", async () => {
+    const { service, db } = setup("reader-2");
+    db.personalList.findFirst.mockResolvedValue(null);
+    await expect(
+      service.listPersonalListWorks(
+        req("/api/library/lists/other/works"),
+        "other",
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.addWorkToPersonalList(req(), "other", "work-1"),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.renamePersonalList(req(), "other", { name: "Nueva" }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("returns empty notifications when user follows nothing", async () => {
+    const { service, db } = setup();
+    await expect(
+      service.listNotifications(req("/api/library/notifications")),
+    ).resolves.toEqual({ unread: 0, total: 0, items: [] });
+    expect(db.chapter.findMany).not.toHaveBeenCalled();
+  });
+
+  it("filters notifications by followed works and marks all read", async () => {
+    const { service, db } = setup("reader-1");
+    const followedAt = new Date("2026-12-01T00:00:00Z");
+    const publishedAt = new Date("2026-12-10T00:00:00Z");
+    db.collection.findMany.mockResolvedValue([
+      { workId: "work-1", createdAt: followedAt },
+    ]);
+    db.chapter.findMany
+      .mockResolvedValueOnce([
+        {
+          id: "ch-2",
+          number: { toString: () => "2" },
+          title: "Nuevo",
+          publishedAt,
+          work: { title: "Luna" },
+          readNotifications: [],
+        },
+      ])
+      .mockResolvedValueOnce([{ id: "ch-2" }]);
+    db.chapter.count.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
+
+    const res = await service.listNotifications(
+      req("/api/library/notifications?limit=20&offset=0"),
+    );
+    expect(res).toEqual({
+      unread: 1,
+      total: 1,
+      items: [
+        {
+          id: "ch-2",
+          workTitle: "Luna",
+          number: "2",
+          title: "Nuevo",
+          publishedAt: publishedAt.toISOString(),
+          read: false,
+        },
+      ],
+    });
+    expect(db.chapter.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [{ workId: "work-1", publishedAt: { gte: followedAt } }],
+        }),
+      }),
+    );
+
+    const markAll = await service.markAllNotificationsRead(req());
+    expect(markAll).toEqual({ readAll: true, marked: 1 });
+    expect(db.readNotification.createMany).toHaveBeenCalledWith({
+      data: [{ userId: "reader-1", chapterId: "ch-2" }],
+      skipDuplicates: true,
+    });
+  });
+
+  it("rejects marking an unavailable chapter notification as read", async () => {
+    const { service, db } = setup();
+    db.chapter.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.markNotificationRead(req(), "missing"),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

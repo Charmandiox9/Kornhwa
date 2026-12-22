@@ -1,4 +1,8 @@
-import { UpsertCollectionDto, UpdateProgressDto } from "./library.dto";
+import {
+  PersonalListNameDto,
+  UpsertCollectionDto,
+  UpdateProgressDto,
+} from "./library.dto";
 import {
   Injectable,
   BadRequestException,
@@ -665,5 +669,433 @@ export class LibraryService {
       });
     }
     return { chapterId, read: false };
+  }
+
+  private parsePagination(req: IncomingMessage, defaultLimit = 24) {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const limitRaw = Number.parseInt(
+      url.searchParams.get("limit") ?? String(defaultLimit),
+      10,
+    );
+    const limit = Number.isFinite(limitRaw)
+      ? Math.max(1, Math.min(100, limitRaw))
+      : defaultLimit;
+    const offsetRaw = Number.parseInt(
+      url.searchParams.get("offset") ?? "0",
+      10,
+    );
+    const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+    return { limit, offset, url };
+  }
+
+  private parseListName(body: PersonalListNameDto): string {
+    if (typeof body?.name !== "string") {
+      throw new BadRequestException("Indica un nombre válido para la lista.");
+    }
+    const clean = body.name.trim();
+    if (!clean || clean.length > 80) {
+      throw new BadRequestException(
+        "El nombre de la lista debe tener entre 1 y 80 caracteres.",
+      );
+    }
+    return clean;
+  }
+
+  private formatWorkSummary(work: {
+    id: string;
+    title: string;
+    type: string;
+    coverObjectKey: string | null;
+  }) {
+    return {
+      id: work.id,
+      title: work.title,
+      coverUrl: work.coverObjectKey ? `/api/media/covers/${work.id}` : null,
+      type: String(work.type),
+    };
+  }
+
+  async organizer(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const workId = (url.searchParams.get("workId") ?? "").trim();
+    if (!idPattern.test(workId)) {
+      return { favorite: false, lists: [] };
+    }
+    const [favorite, lists] = await Promise.all([
+      this.db.favorite.findUnique({
+        where: { userId_workId: { userId, workId } },
+        select: { workId: true },
+      }),
+      this.db.personalList.findMany({
+        where: { userId },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          items: { where: { workId }, select: { workId: true }, take: 1 },
+        },
+      }),
+    ]);
+    return {
+      favorite: Boolean(favorite),
+      lists: lists.map((list) => ({
+        id: list.id,
+        name: list.name,
+        included: list.items.length > 0,
+      })),
+    };
+  }
+
+  async listFavorites(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const { limit, offset } = this.parsePagination(req, 24);
+    const where: Prisma.FavoriteWhereInput = { userId, work: visible };
+    const [rows, total] = await Promise.all([
+      this.db.favorite.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { workId: "asc" }],
+        skip: offset,
+        take: limit,
+        select: {
+          work: {
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              coverObjectKey: true,
+            },
+          },
+        },
+      }),
+      this.db.favorite.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => this.formatWorkSummary(row.work)),
+      total,
+    };
+  }
+
+  async addFavorite(req: IncomingMessage, workId: string) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(workId)) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    const work = await this.db.work.findFirst({
+      where: { id: workId, ...visible },
+      select: { id: true },
+    });
+    if (!work) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    await this.db.favorite.upsert({
+      where: { userId_workId: { userId, workId } },
+      create: { userId, workId },
+      update: {},
+    });
+    return { favorite: true };
+  }
+
+  async removeFavorite(req: IncomingMessage, workId: string) {
+    const userId = await this.requireUser(req, true);
+    if (idPattern.test(workId)) {
+      await this.db.favorite.deleteMany({ where: { userId, workId } });
+    }
+    return { favorite: false };
+  }
+
+  async listPersonalLists(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const lists = await this.db.personalList.findMany({
+      where: { userId },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        _count: {
+          select: { items: { where: { work: visible } } },
+        },
+      },
+    });
+    return lists.map((list) => ({
+      id: list.id,
+      name: list.name,
+      count: list._count.items,
+    }));
+  }
+
+  async createPersonalList(req: IncomingMessage, body: PersonalListNameDto) {
+    const userId = await this.requireUser(req, true);
+    const name = this.parseListName(body);
+    try {
+      const created = await this.db.personalList.create({
+        data: { userId, name },
+        select: { id: true, name: true },
+      });
+      return { id: created.id, name: created.name, count: 0 };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictException("Ya tienes una lista con ese nombre.");
+      }
+      throw error;
+    }
+  }
+
+  async renamePersonalList(
+    req: IncomingMessage,
+    listId: string,
+    body: PersonalListNameDto,
+  ) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(listId)) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    const name = this.parseListName(body);
+    const existing = await this.db.personalList.findFirst({
+      where: { id: listId, userId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    try {
+      const updated = await this.db.personalList.update({
+        where: { id: listId },
+        data: { name },
+        select: { id: true, name: true },
+      });
+      return updated;
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2002"
+      ) {
+        throw new ConflictException("Ya tienes una lista con ese nombre.");
+      }
+      throw error;
+    }
+  }
+
+  async deletePersonalList(req: IncomingMessage, listId: string) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(listId)) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    const deleted = await this.db.personalList.deleteMany({
+      where: { id: listId, userId },
+    });
+    if (deleted.count === 0) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    return { removed: true };
+  }
+
+  async listPersonalListWorks(req: IncomingMessage, listId: string) {
+    const userId = await this.requireUser(req);
+    if (!idPattern.test(listId)) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    const list = await this.db.personalList.findFirst({
+      where: { id: listId, userId },
+      select: { id: true },
+    });
+    if (!list) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    const { limit, offset } = this.parsePagination(req, 24);
+    const where: Prisma.PersonalListItemWhereInput = { listId, work: visible };
+    const [rows, total] = await Promise.all([
+      this.db.personalListItem.findMany({
+        where,
+        orderBy: [{ addedAt: "desc" }, { workId: "asc" }],
+        skip: offset,
+        take: limit,
+        select: {
+          work: {
+            select: {
+              id: true,
+              title: true,
+              type: true,
+              coverObjectKey: true,
+            },
+          },
+        },
+      }),
+      this.db.personalListItem.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => this.formatWorkSummary(row.work)),
+      total,
+    };
+  }
+
+  async addWorkToPersonalList(
+    req: IncomingMessage,
+    listId: string,
+    workId: string,
+  ) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(listId) || !idPattern.test(workId)) {
+      throw new NotFoundException("Lista u obra no disponible.");
+    }
+    const [list, work] = await Promise.all([
+      this.db.personalList.findFirst({
+        where: { id: listId, userId },
+        select: { id: true },
+      }),
+      this.db.work.findFirst({
+        where: { id: workId, ...visible },
+        select: { id: true },
+      }),
+    ]);
+    if (!list || !work) {
+      throw new NotFoundException("Lista u obra no disponible.");
+    }
+    await this.db.personalListItem.upsert({
+      where: { listId_workId: { listId, workId } },
+      create: { listId, workId },
+      update: {},
+    });
+    return { included: true };
+  }
+
+  async removeWorkFromPersonalList(
+    req: IncomingMessage,
+    listId: string,
+    workId: string,
+  ) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(listId)) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    const list = await this.db.personalList.findFirst({
+      where: { id: listId, userId },
+      select: { id: true },
+    });
+    if (!list) {
+      throw new NotFoundException("Esta lista no está disponible.");
+    }
+    if (idPattern.test(workId)) {
+      await this.db.personalListItem.deleteMany({
+        where: { listId, workId },
+      });
+    }
+    return { included: false };
+  }
+
+  private async notificationWhere(
+    userId: string,
+  ): Promise<Prisma.ChapterWhereInput | null> {
+    const followed = await this.db.collection.findMany({
+      where: { userId, status: "FOLLOWING", work: visible },
+      select: { workId: true, createdAt: true },
+    });
+    if (!followed.length) return null;
+    return {
+      ...published,
+      publishedAt: { not: null },
+      work: visible,
+      OR: followed.map((entry) => ({
+        workId: entry.workId,
+        publishedAt: { gte: entry.createdAt },
+      })),
+    };
+  }
+
+  async listNotifications(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const { limit, offset } = this.parsePagination(req, 20);
+    const where = await this.notificationWhere(userId);
+    if (!where) {
+      return { unread: 0, total: 0, items: [] };
+    }
+    const [chapters, total, unread] = await Promise.all([
+      this.db.chapter.findMany({
+        where,
+        orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+        skip: offset,
+        take: limit,
+        select: {
+          id: true,
+          number: true,
+          title: true,
+          publishedAt: true,
+          work: { select: { title: true } },
+          readNotifications: {
+            where: { userId },
+            select: { chapterId: true },
+            take: 1,
+          },
+        },
+      }),
+      this.db.chapter.count({ where }),
+      this.db.chapter.count({
+        where: {
+          ...where,
+          NOT: { readNotifications: { some: { userId } } },
+        },
+      }),
+    ]);
+    return {
+      unread,
+      total,
+      items: chapters.map((chapter) => ({
+        id: chapter.id,
+        workTitle: chapter.work.title,
+        number: chapter.number.toString(),
+        title: chapter.title,
+        publishedAt: (chapter.publishedAt ?? new Date()).toISOString(),
+        read: chapter.readNotifications.length > 0,
+      })),
+    };
+  }
+
+  async markAllNotificationsRead(req: IncomingMessage) {
+    const userId = await this.requireUser(req, true);
+    const where = await this.notificationWhere(userId);
+    if (!where) {
+      return { readAll: true, marked: 0 };
+    }
+    const unreadChapters = await this.db.chapter.findMany({
+      where: {
+        ...where,
+        NOT: { readNotifications: { some: { userId } } },
+      },
+      select: { id: true },
+      take: 500,
+    });
+    if (unreadChapters.length > 0) {
+      await this.db.readNotification.createMany({
+        data: unreadChapters.map((chapter) => ({
+          userId,
+          chapterId: chapter.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    return { readAll: true, marked: unreadChapters.length };
+  }
+
+  async markNotificationRead(req: IncomingMessage, chapterId: string) {
+    const userId = await this.requireUser(req, true);
+    if (!idPattern.test(chapterId)) {
+      throw new NotFoundException("Esta notificación no está disponible.");
+    }
+    const chapter = await this.db.chapter.findFirst({
+      where: { id: chapterId, ...published, work: visible },
+      select: { id: true },
+    });
+    if (!chapter) {
+      throw new NotFoundException("Esta notificación no está disponible.");
+    }
+    await this.db.readNotification.upsert({
+      where: { userId_chapterId: { userId, chapterId } },
+      create: { userId, chapterId },
+      update: {},
+    });
+    return { read: true };
   }
 }

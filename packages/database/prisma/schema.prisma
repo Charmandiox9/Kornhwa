@@ -67,8 +67,11 @@ model User {
   assignments    WorkAssignment[]
   collections    Collection[]
   progress       ReadingProgress[]
-  readChapters   ReadChapter[]
-  jobs           Job[]
+  readChapters      ReadChapter[]
+  favorites         Favorite[]
+  personalLists     PersonalList[]
+  readNotifications ReadNotification[]
+  jobs              Job[]
   auditEvents    AuditEvent[] @relation("AuditActor")
   @@map("user")
 }
@@ -154,6 +157,8 @@ model Work {
   genres           WorkGenre[]
   chapters         Chapter[]
   collections      Collection[]
+  favorites        Favorite[]
+  listItems        PersonalListItem[]
   progress         ReadingProgress[]
   @@unique([source, sourceId])
   @@index([featured, status, updatedAt(sort: Desc)])
@@ -212,7 +217,8 @@ model Chapter {
   work           Work @relation(fields: [workId], references: [id], onDelete: Cascade)
   revisions      ChapterRevision[] @relation("ChapterRevisions")
   currentRevision ChapterRevision? @relation("CurrentRevision", fields: [currentRevisionId], references: [id], onDelete: SetNull)
-  readBy         ReadChapter[]
+  readBy            ReadChapter[]
+  readNotifications ReadNotification[]
   @@unique([workId, number])
   @@unique([workId, editorialOrder])
   @@index([status, publishedAt(sort: Desc), id])
@@ -292,6 +298,48 @@ model ReadChapter {
   chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   @@id([userId, chapterId])
   @@index([chapterId])
+}
+
+model Favorite {
+  userId    String
+  workId    String
+  createdAt DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  work      Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  @@id([userId, workId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model PersonalList {
+  id        String @id @default(cuid())
+  userId    String
+  name      String @db.VarChar(80)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     PersonalListItem[]
+  @@unique([userId, name])
+  @@index([userId, updatedAt(sort: Desc)])
+}
+
+model PersonalListItem {
+  listId  String
+  workId  String
+  addedAt DateTime @default(now())
+  list    PersonalList @relation(fields: [listId], references: [id], onDelete: Cascade)
+  work    Work @relation(fields: [workId], references: [id], onDelete: Cascade)
+  @@id([listId, workId])
+  @@index([listId, addedAt(sort: Desc)])
+}
+
+model ReadNotification {
+  userId    String
+  chapterId String
+  readAt    DateTime @default(now())
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter   Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  @@id([userId, chapterId])
+  @@index([userId, readAt(sort: Desc)])
 }
 
 model Job {
