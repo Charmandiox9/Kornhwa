@@ -2,6 +2,8 @@ import { ChapterCoverEditor } from "./ChapterCoverEditor";
 import { PageArrangement } from "./PageArrangement";
 import { useState } from "react";
 import {
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eye,
   FileUp,
@@ -19,6 +21,80 @@ import { RevisionHistory } from "./RevisionHistory";
 import { SchedulePublishPanel } from "./SchedulePublishPanel";
 import { PageLightbox } from "./PageLightbox";
 import { type PublisherModel } from "./useStudio";
+import { type Chapter } from "./types";
+
+function ChapterPager({
+  prevChapter,
+  nextChapter,
+  currentIndex,
+  totalChapters,
+  hasUnsavedOrder,
+  onNavigate,
+  position,
+}: {
+  prevChapter: Chapter | null;
+  nextChapter: Chapter | null;
+  currentIndex: number;
+  totalChapters: number;
+  hasUnsavedOrder: boolean;
+  onNavigate: (target: Chapter, scrollToTop: boolean) => void;
+  position: "top" | "bottom";
+}) {
+  if (totalChapters <= 1 || currentIndex < 0) return null;
+  const isBottom = position === "bottom";
+  const unsavedHint = hasUnsavedOrder
+    ? " (descarta cambios sin guardar en el orden)"
+    : "";
+
+  return (
+    <nav
+      aria-label={
+        isBottom
+          ? "Navegación inferior entre capítulos"
+          : "Navegación entre capítulos"
+      }
+      className={
+        isBottom
+          ? "mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4"
+          : "mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3"
+      }
+    >
+      <button
+        type="button"
+        className="pub-secondary min-h-11"
+        disabled={!prevChapter}
+        title={
+          prevChapter
+            ? `Ir al capítulo ${prevChapter.number}${prevChapter.title ? ` · ${prevChapter.title}` : ""}${unsavedHint}`
+            : "Este es el primer capítulo"
+        }
+        onClick={() => prevChapter && onNavigate(prevChapter, isBottom)}
+      >
+        <ChevronLeft size={16} aria-hidden="true" />
+        {prevChapter ? `Cap. ${prevChapter.number}` : "Cap. anterior"}
+      </button>
+
+      <span className="text-xs font-medium text-[#9e99b0] tabular-nums">
+        Capítulo {currentIndex + 1} de {totalChapters}
+      </span>
+
+      <button
+        type="button"
+        className="pub-secondary min-h-11"
+        disabled={!nextChapter}
+        title={
+          nextChapter
+            ? `Ir al capítulo ${nextChapter.number}${nextChapter.title ? ` · ${nextChapter.title}` : ""}${unsavedHint}`
+            : "Este es el último capítulo"
+        }
+        onClick={() => nextChapter && onNavigate(nextChapter, isBottom)}
+      >
+        {nextChapter ? `Cap. ${nextChapter.number}` : "Cap. siguiente"}
+        <ChevronRight size={16} aria-hidden="true" />
+      </button>
+    </nav>
+  );
+}
 
 export function PageEditor({ model }: { model: PublisherModel }) {
   const {
@@ -31,6 +107,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     setWithdrawTarget,
     draftPages,
     setDraftPages,
+    setChapterId,
     chapterUploadDrag,
     setChapterUploadDrag,
     input,
@@ -51,6 +128,28 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     null,
   );
   if (!work || !chapter) return null;
+  const orderedChapters = work.chapters;
+  const currentIndex = orderedChapters.findIndex(
+    (item) => item.id === chapter.id,
+  );
+  const prevChapter =
+    currentIndex > 0 ? orderedChapters[currentIndex - 1] : null;
+  const nextChapter =
+    currentIndex >= 0 && currentIndex < orderedChapters.length - 1
+      ? orderedChapters[currentIndex + 1]
+      : null;
+
+  function navigateToChapter(target: Chapter, scrollToTop: boolean) {
+    setChapterId(target.id);
+    setPreview(false);
+    setDraftPages(null);
+    setUndoPages(null);
+    if (scrollToTop) {
+      document
+        .querySelector(".pub-editor")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
   const isCorrectionDraft = Boolean(
     chapter.currentRevisionId &&
     chapter.revisionId &&
@@ -111,6 +210,15 @@ export function PageEditor({ model }: { model: PublisherModel }) {
 
   return (
     <>
+      <ChapterPager
+        prevChapter={prevChapter}
+        nextChapter={nextChapter}
+        currentIndex={currentIndex}
+        totalChapters={orderedChapters.length}
+        hasUnsavedOrder={Boolean(draftPages)}
+        onNavigate={navigateToChapter}
+        position="top"
+      />
       <div className="pub-title">
         <div>
           <span className="pub-kicker">
@@ -388,6 +496,15 @@ export function PageEditor({ model }: { model: PublisherModel }) {
         onRestored={async () => {
           await model.refresh();
         }}
+      />
+      <ChapterPager
+        prevChapter={prevChapter}
+        nextChapter={nextChapter}
+        currentIndex={currentIndex}
+        totalChapters={orderedChapters.length}
+        hasUnsavedOrder={Boolean(draftPages)}
+        onNavigate={navigateToChapter}
+        position="bottom"
       />
       {lightboxIndex !== null && (
         <PageLightbox
