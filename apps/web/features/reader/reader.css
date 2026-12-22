@@ -2,15 +2,19 @@
   @apply min-h-screen;
   background: var(--reader-bg, #09090b);
 }
+.reader-image {
+  @apply relative mx-auto;
+  width: var(--reader-width, min(100%, 720px));
+}
 .reader img {
   @apply block mx-auto;
-  width: var(--reader-width, min(100%, 720px));
+  width: 100%;
 }
 .lib-reader-pages.is-double {
   @apply mx-auto grid grid-cols-2 items-start justify-center;
-  max-width: min(100%, 1440px);
+  max-width: min(100%, var(--reader-spread, 1440px));
 }
-.lib-reader-pages.is-double img {
+.lib-reader-pages.is-double .reader-image {
   @apply w-full;
 }
 .lib-reader-pages.is-double.is-rtl {
@@ -19,13 +23,13 @@
 .lib-reader-tools {
   @apply sticky top-0 z-6 flex items-center justify-between gap-y-2.5 gap-x-3.5 text-[14px] transition-opacity duration-200 motion-reduce:transition-none;
   background: #141419f5;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--color-line);
   padding: 10px 4%;
 }
 .lib-reader-tools.is-hidden {
   @apply pointer-events-none opacity-0;
 }
-.lib-reader-tools.is-hidden:focus-within {
+.lib-reader-tools.is-hidden:has(:focus-visible) {
   @apply pointer-events-auto opacity-100;
 }
 
@@ -56,11 +60,15 @@
 
 .lib-reader-banner-wrap {
   width: min(92%, 720px);
-  margin: 12px auto 0;
+  position: fixed;
+  z-index: 8;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .lib-reader-pages {
-  @apply grid gap-1 py-2 px-0;
+  @apply grid grid-cols-1 gap-1 py-2 px-0;
 }
 
 .lib-reader-page {
@@ -68,12 +76,12 @@
 }
 
 .lib-reader-page-retry {
-  @apply my-6 mx-auto flex;
+  @apply sticky top-1/2 mx-auto flex;
 }
 
 .lib-reader-nav {
   @apply flex items-center justify-center flex-wrap gap-3;
-  padding: 20px 16px 36px;
+  padding: 20px 16px 104px;
 }
 
 @media (max-width: 640px) {
@@ -90,6 +98,130 @@
   }
 
   .lib-reader-tools button {
-    @apply min-h-9.5 text-[12px];
+    @apply text-[12px];
   }
+}
+
+.reader-image img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.lib-reader-pages[data-gestures="true"] {
+  touch-action: pan-y pinch-zoom;
+}
+.lib-reader-tools :is(a, button),
+.lib-reader-banner-wrap button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.lib-reader-tools-right {
+  gap: 6px;
+}
+.lib-reader-tools-left > a {
+  justify-content: center;
+}
+.lib-reader-tools :is(a, button):hover {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.lib-reader-tools .lib-reader-title {
+  font-family: var(--font-display);
+  font-weight: 750;
+}
+.reader-dialog {
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: 1px solid #ffffff21;
+  border-radius: 20px;
+  width: min(560px, 94vw);
+  max-height: 88dvh;
+  padding: 0;
+  margin: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 22px 85px #0008;
+}
+.reader-dialog::backdrop {
+  background: #09081095;
+  backdrop-filter: blur(6px);
+}
+.reader-dialog h2 {
+  font-size: 21px;
+}
+.reader-dialog select {
+  width: 100%;
+  min-height: 44px;
+  min-width: 0;
+}
+.reader-dialog input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-primary);
+}
+.reader-chapters {
+  max-height: 48dvh;
+}
+body:has(.reader-dialog[open]) {
+  overflow: hidden;
+}
+.reader-seek {
+  @apply fixed left-1/2 z-7 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-white/15 px-4 text-xs font-semibold shadow-xl backdrop-blur-lg transition-opacity motion-reduce:transition-none;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(540px, 92%);
+  background: #191720ec;
+  color: #f2eefb;
+}
+.reader-seek.is-hidden:not(:has(:focus-visible)) {
+  opacity: 0;
+  pointer-events: none;
+}
+.reader-seek input {
+  height: 46px;
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+.reader-seek span {
+  font-variant-numeric: tabular-nums;
+}
+.lib-reader-pager span {
+  background: #191720;
+  padding: 8px;
+  border-radius: 10px;
+}
+@media (max-width: 910px) {
+  .lib-reader-tools {
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 6px 10px;
+  }
+  .lib-reader-tools-left {
+    flex-basis: 100%;
+  }
+  .lib-reader-tools-right {
+    width: 100%;
+    justify-content: center;
+    gap: 4px;
+  }
+  .lib-reader-tools-right :is(button, a) {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .reader-dialog .ui-button {
+    padding-inline: 10px;
+  }
+}
+
+.reader-dialog label {
+  min-width: 0;
+  align-content: start;
+}
+.reader-dialog select {
+  min-height: 44px;
+}
+.reader-dialog input[type="checkbox"] {
+  flex-shrink: 0;
+}
+.reader-dialog .grid label {
+  align-self: start;
 }

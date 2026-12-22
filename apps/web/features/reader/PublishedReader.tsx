@@ -9,23 +9,25 @@ import {
   Minimize,
   RotateCcw,
   SlidersHorizontal,
+  List,
 } from "lucide-react";
 import {
   LibraryUser,
   ChapterDetail,
-  ReadingProgress,
   LibraryWorkState,
 } from "@/features/catalog/types";
-import { ApiError, fetchJson } from "@/lib/http";
+import { ReaderSettings, ReaderDialog, ChapterPicker } from "./ReaderDialog";
+import { useReaderGestures } from "./useReaderGestures";
+import { useReaderPreload } from "./useReaderPreload";
+import { locate, useReadingProgress } from "./useReadingProgress";
+import { useReaderPosition } from "./useReaderPosition";
 import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
+import { ReaderSeek } from "./ReaderSeek";
 import { Panel } from "@/features/reader/Panel";
 import {
   READER_BG_CSS,
   READER_WIDTH_CSS,
-  type ReaderBackground,
-  type ReaderGap,
-  type ReaderWidth,
   useReaderPrefs,
 } from "@/features/reader/useReaderPrefs";
 
@@ -42,572 +44,18 @@ export function PublishedReader({
   const { result, loading, failed, errorMessage, reload } =
     useResource<ChapterDetail>(chapterPath);
 
-  const [index, setIndex] = useState(0);
-  const [single, setSingle] = useState(false);
-  const [library, setLibrary] = useState<LibraryWorkState | null>(null);
-  const [libraryReady, setLibraryReady] = useState(false);
-  const [resumeNotice, setResumeNotice] = useState("");
-  const [conflictState, setConflictState] = useState<{
-    message: string;
-    pageIndex: number | null;
-  } | null>(null);
-  const [progressError, setProgressError] = useState("");
-  const [markingRead, setMarkingRead] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [controlsVisible, setControlsVisible] = useState(true);
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [canFullscreen, setCanFullscreen] = useState(false);
-  const { prefs, updatePrefs } = useReaderPrefs();
-  const hideTimerRef = useRef<number | null>(null);
-  const readerRootRef = useRef<HTMLDivElement | null>(null);
-
-  const pageRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const singleRef = useRef(single);
-  const activeContinuousIndexRef = useRef(0);
-  const versionRef = useRef(0);
-  const lastSavedStableIdRef = useRef<string | null>(null);
-  const savingProgressRef = useRef(false);
-  const queuedPageIndexRef = useRef<number | null>(null);
-  const scrollDebounceRef = useRef<number | null>(null);
-  const resumedChapterRef = useRef<string | null>(null);
-  const autoMarkedReadRef = useRef<string | null>(null);
-  const isReadRef = useRef(false);
-
-  singleRef.current = single;
-
-  const isRead = Boolean(result && library?.readChapterIds.includes(result.id));
-  isReadRef.current = isRead;
-
-  useEffect(() => {
-    setIndex(0);
-    setResumeNotice("");
-    setConflictState(null);
-    setProgressError("");
-    activeContinuousIndexRef.current = 0;
-    lastSavedStableIdRef.current = null;
-    queuedPageIndexRef.current = null;
-    resumedChapterRef.current = null;
-    autoMarkedReadRef.current = null;
-    if (scrollDebounceRef.current !== null) {
-      window.clearTimeout(scrollDebounceRef.current);
-      scrollDebounceRef.current = null;
-    }
-  }, [id]);
-
-  const workId = result?.work.id ?? "";
-
-  useEffect(() => {
-    if (!user?.id || !workId) {
-      setLibrary(null);
-      setLibraryReady(false);
-      versionRef.current = 0;
-      return;
-    }
-    const controller = new AbortController();
-    setLibraryReady(false);
-    fetchJson<LibraryWorkState>(
-      `/api/library/works/${encodeURIComponent(workId)}`,
-      {},
-      controller.signal,
-    )
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setLibrary(data);
-        versionRef.current = data.progress?.version ?? 0;
-        setLibraryReady(true);
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return;
-        setLibraryReady(true);
-      });
-    return () => controller.abort();
-  }, [user?.id, workId]);
-
-  const scrollToContinuousPage = useCallback((targetIndex: number) => {
-    window.requestAnimationFrame(() => {
-      const target = pageRefs.current[targetIndex];
-      if (!target) return;
-      const reducedMotion = window.matchMedia(
-        "(prefers-reduced-motion: reduce)",
-      ).matches;
-      target.scrollIntoView({
-        behavior: reducedMotion ? "auto" : "smooth",
-        block: "start",
-      });
-    });
-  }, []);
-
-  // Apply resume once chapter and library state are both loaded
-  useEffect(() => {
-    if (!result || !user?.id || !libraryReady) return;
-    if (resumedChapterRef.current === result.id) return;
-    resumedChapterRef.current = result.id;
-
-    const saved = library?.progress;
-    if (!saved || saved.chapterId !== result.id) return;
-    const matchIndex = result.pages.findIndex(
-      (page) => page.stableId && page.stableId === saved.pageId,
-    );
-    if (matchIndex < 0) return;
-
-    lastSavedStableIdRef.current = result.pages[matchIndex]?.stableId ?? null;
-    if (matchIndex > 0) {
-      setIndex(matchIndex);
-      activeContinuousIndexRef.current = matchIndex;
-      setResumeNotice(`Retomaste en página ${matchIndex + 1}`);
-      if (!singleRef.current) {
-        scrollToContinuousPage(matchIndex);
-      }
-    }
-  }, [
-    result,
-    user?.id,
-    libraryReady,
-    library?.progress,
-    scrollToContinuousPage,
-  ]);
-
-  const markChapterRead = useCallback(
-    async (forceToggle = false) => {
-      if (!result || !user?.id) return;
-      const currentlyRead = isReadRef.current;
-      if (!forceToggle && currentlyRead) return;
-      const method = forceToggle && currentlyRead ? "DELETE" : "POST";
-      setMarkingRead(true);
-      try {
-        const response = await fetchJson<{ chapterId: string; read: boolean }>(
-          `/api/library/read/${encodeURIComponent(result.id)}`,
-          { method },
-        );
-        setLibrary((prev) => {
-          const existing = prev?.readChapterIds ?? [];
-          const nextRead = response.read
-            ? Array.from(new Set([...existing, result.id]))
-            : existing.filter((entry) => entry !== result.id);
-          return {
-            collection: prev?.collection ?? null,
-            progress: prev?.progress ?? null,
-            readChapterIds: nextRead,
-          };
-        });
-        if (forceToggle) {
-          sileo.success({
-            title: response.read
-              ? "Capítulo marcado como leído"
-              : "Capítulo desmarcado",
-          });
-        }
-      } catch (error: unknown) {
-        const msg =
-          error instanceof Error
-            ? error.message
-            : "No se pudo marcar el capítulo como leído.";
-        setProgressError(msg);
-        sileo.error({ title: msg });
-      } finally {
-        setMarkingRead(false);
-      }
-    },
-    [result, user?.id],
+  const workId = result?.work.id;
+  const preferences = useReaderPrefs(workId);
+  const library = useResource<LibraryWorkState>(
+    user?.id && workId
+      ? "/api/library/works/" + encodeURIComponent(workId)
+      : null,
   );
-
-  const enqueueProgressSave = useCallback(
-    async (targetPageIndex: number) => {
-      if (!result || !user?.id || !libraryReady) return;
-      if (savingProgressRef.current) {
-        queuedPageIndexRef.current = targetPageIndex;
-        return;
-      }
-
-      savingProgressRef.current = true;
-      let nextIndex: number | null = targetPageIndex;
-
-      try {
-        while (nextIndex !== null) {
-          const page = result.pages[nextIndex];
-          queuedPageIndexRef.current = null;
-          if (
-            !page?.stableId ||
-            page.stableId === lastSavedStableIdRef.current
-          ) {
-            nextIndex = queuedPageIndexRef.current;
-            continue;
-          }
-
-          const total = result.pages.length;
-          const position =
-            total <= 1 ? 1 : Number((nextIndex / (total - 1)).toFixed(4));
-
-          try {
-            const saved = await fetchJson<ReadingProgress & { workId: string }>(
-              `/api/library/progress/${encodeURIComponent(result.work.id)}`,
-              {
-                method: "PUT",
-                body: JSON.stringify({
-                  chapterId: result.id,
-                  pageId: page.stableId,
-                  position,
-                  version: versionRef.current,
-                }),
-              },
-            );
-            versionRef.current = saved.version;
-            lastSavedStableIdRef.current = saved.pageId;
-            setProgressError("");
-            setLibrary((prev) => ({
-              collection: prev?.collection ?? null,
-              progress: {
-                chapterId: saved.chapterId,
-                pageId: saved.pageId,
-                position: saved.position,
-                version: saved.version,
-                updatedAt: saved.updatedAt,
-              },
-              readChapterIds: prev?.readChapterIds ?? [],
-            }));
-          } catch (error: unknown) {
-            if (error instanceof ApiError && error.status === 409) {
-              queuedPageIndexRef.current = null;
-              const currentBody = error.body.current as
-                ReadingProgress | undefined;
-              let freshState: LibraryWorkState | null = null;
-              try {
-                freshState = await fetchJson<LibraryWorkState>(
-                  `/api/library/works/${encodeURIComponent(result.work.id)}`,
-                );
-              } catch {
-                // Fall back to `current` included in 409 payload if refetch fails.
-              }
-              const resolvedProgress =
-                freshState?.progress ?? currentBody ?? null;
-              if (resolvedProgress) {
-                versionRef.current = resolvedProgress.version;
-                lastSavedStableIdRef.current = resolvedProgress.pageId;
-              }
-              if (freshState) {
-                setLibrary(freshState);
-              } else if (currentBody) {
-                setLibrary((prev) => ({
-                  collection: prev?.collection ?? null,
-                  progress: currentBody,
-                  readChapterIds: prev?.readChapterIds ?? [],
-                }));
-              }
-              const matchedIndex =
-                resolvedProgress?.chapterId === result.id
-                  ? result.pages.findIndex(
-                      (item) =>
-                        item.stableId &&
-                        item.stableId === resolvedProgress.pageId,
-                    )
-                  : -1;
-              setConflictState({
-                message: "Tu progreso cambió en otro dispositivo.",
-                pageIndex: matchedIndex >= 0 ? matchedIndex : null,
-              });
-              sileo.warning({
-                title: "Tu progreso cambió en otro dispositivo",
-              });
-              break;
-            } else {
-              setProgressError(
-                error instanceof Error
-                  ? error.message
-                  : "No se pudo guardar tu progreso.",
-              );
-            }
-          }
-
-          nextIndex = queuedPageIndexRef.current;
-        }
-      } finally {
-        savingProgressRef.current = false;
-      }
-    },
-    [result, user?.id, libraryReady],
-  );
-
-  // Auto-mark chapter as read when reaching last page in single-page mode
-  useEffect(() => {
-    if (!result || !user?.id || !libraryReady || !single) return;
-    if (result.pages.length === 0) return;
-    if (index === result.pages.length - 1 && !isRead) {
-      if (autoMarkedReadRef.current === result.id) return;
-      autoMarkedReadRef.current = result.id;
-      void markChapterRead(false);
-    }
-  }, [result, user?.id, libraryReady, single, index, isRead, markChapterRead]);
-
-  // Observe visible pages in continuous mode for debounced progress saving & auto-read
-  useEffect(() => {
-    if (!result || single) return;
-    const total = result.pages.length;
-    if (total === 0) return;
-
-    function detectVisiblePage(): number {
-      const anchorY = window.innerHeight * 0.35;
-      let bestIndex = activeContinuousIndexRef.current;
-      let bestDistance = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < total; i += 1) {
-        const el = pageRefs.current[i];
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= anchorY && rect.bottom >= anchorY) {
-          return i;
-        }
-        const distance = Math.min(
-          Math.abs(rect.top - anchorY),
-          Math.abs(rect.bottom - anchorY),
-        );
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          bestIndex = i;
-        }
-      }
-      return bestIndex;
-    }
-
-    function scheduleVisibleSave() {
-      const currentVisible = detectVisiblePage();
-      activeContinuousIndexRef.current = currentVisible;
-
-      if (
-        user?.id &&
-        libraryReady &&
-        currentVisible === total - 1 &&
-        !isReadRef.current &&
-        autoMarkedReadRef.current !== result?.id
-      ) {
-        autoMarkedReadRef.current = result?.id ?? null;
-        void markChapterRead(false);
-      }
-
-      if (!user?.id || !libraryReady) return;
-      if (scrollDebounceRef.current !== null) {
-        window.clearTimeout(scrollDebounceRef.current);
-      }
-      scrollDebounceRef.current = window.setTimeout(() => {
-        scrollDebounceRef.current = null;
-        void enqueueProgressSave(activeContinuousIndexRef.current);
-      }, 800);
-    }
-
-    const observer =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              let changed = false;
-              for (const entry of entries) {
-                if (entry.isIntersecting) {
-                  changed = true;
-                  const idx = Number(
-                    (entry.target as HTMLElement).dataset.pageIndex,
-                  );
-                  if (
-                    user?.id &&
-                    libraryReady &&
-                    idx === total - 1 &&
-                    !isReadRef.current &&
-                    autoMarkedReadRef.current !== result.id
-                  ) {
-                    autoMarkedReadRef.current = result.id;
-                    void markChapterRead(false);
-                  }
-                }
-              }
-              if (changed) {
-                const visible = detectVisiblePage();
-                if (visible !== activeContinuousIndexRef.current) {
-                  scheduleVisibleSave();
-                }
-              }
-            },
-            { threshold: [0.15, 0.5] },
-          )
-        : null;
-
-    if (observer) {
-      pageRefs.current.forEach((el) => {
-        if (el) observer.observe(el);
-      });
-    }
-
-    window.addEventListener("scroll", scheduleVisibleSave, { passive: true });
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("scroll", scheduleVisibleSave);
-      if (scrollDebounceRef.current !== null) {
-        window.clearTimeout(scrollDebounceRef.current);
-        scrollDebounceRef.current = null;
-      }
-    };
-  }, [
-    result,
-    single,
-    user?.id,
-    libraryReady,
-    enqueueProgressSave,
-    markChapterRead,
-  ]);
-
-  const goToSinglePage = useCallback(
-    (nextIndex: number) => {
-      if (!result) return;
-      const bounded = Math.max(0, Math.min(result.pages.length - 1, nextIndex));
-      setIndex(bounded);
-      window.scrollTo(0, 0);
-      if (user?.id && libraryReady) {
-        void enqueueProgressSave(bounded);
-      }
-    },
-    [result, user?.id, libraryReady, enqueueProgressSave],
-  );
-
-  // Fullscreen capability and state tracking
-  useEffect(() => {
-    setCanFullscreen(
-      typeof document !== "undefined" && Boolean(document.fullscreenEnabled),
-    );
-    function onFsChange() {
-      setIsFullscreen(Boolean(document.fullscreenElement));
-    }
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
-  const toggleFullscreen = useCallback(async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (readerRootRef.current?.requestFullscreen) {
-        await readerRootRef.current.requestFullscreen();
-      }
-    } catch {
-      // Ignorar si el navegador bloquea pantalla completa.
-    }
-  }, []);
-
-  // Auto-hide top toolbar after inactivity (stays visible while settings open or focused)
-  const revealControls = useCallback(() => {
-    setControlsVisible(true);
-    if (hideTimerRef.current !== null) {
-      window.clearTimeout(hideTimerRef.current);
-      hideTimerRef.current = null;
-    }
-    if (settingsOpen) return;
-    hideTimerRef.current = window.setTimeout(() => {
-      setControlsVisible(false);
-    }, 3200);
-  }, [settingsOpen]);
-
-  useEffect(() => {
-    if (settingsOpen) {
-      setControlsVisible(true);
-      if (hideTimerRef.current !== null) {
-        window.clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = null;
-      }
-      return;
-    }
-    revealControls();
-    const onActivity = () => revealControls();
-    window.addEventListener("pointermove", onActivity, { passive: true });
-    window.addEventListener("touchstart", onActivity, { passive: true });
-    window.addEventListener("scroll", onActivity, { passive: true });
-    window.addEventListener("keydown", onActivity);
-    return () => {
-      window.removeEventListener("pointermove", onActivity);
-      window.removeEventListener("touchstart", onActivity);
-      window.removeEventListener("scroll", onActivity);
-      window.removeEventListener("keydown", onActivity);
-      if (hideTimerRef.current !== null) {
-        window.clearTimeout(hideTimerRef.current);
-        hideTimerRef.current = null;
-      }
-    };
-  }, [settingsOpen, revealControls]);
-
-  // Preload up to 2 neighbor pages in paginated mode
-  useEffect(() => {
-    if (!result || !single) return;
-    const step = prefs.doublePage ? 2 : 1;
-    const preloadIndices = [index + step, index + step + 1].filter(
-      (i) => i >= 0 && i < result.pages.length,
-    );
-    const images: HTMLImageElement[] = [];
-    for (const i of preloadIndices) {
-      const page = result.pages[i];
-      if (!page) continue;
-      const img = new Image();
-      img.src = "/media/pages/" + encodeURIComponent(page.id);
-      images.push(img);
-    }
-    return () => {
-      for (const img of images) {
-        img.src = "";
-      }
-    };
-  }, [result, single, index, prefs.doublePage]);
-
-  // Keyboard navigation: Escape -> close settings or work detail, ArrowLeft / ArrowRight respect reading direction
-  useEffect(() => {
-    if (!result) return;
-    const step = prefs.doublePage ? 2 : 1;
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (
-        tag === "INPUT" ||
-        tag === "TEXTAREA" ||
-        tag === "SELECT" ||
-        target?.isContentEditable
-      ) {
-        return;
-      }
-
-      if (event.key === "Escape") {
-        event.preventDefault();
-        if (settingsOpen) {
-          setSettingsOpen(false);
-        } else {
-          window.location.href = "/obra/" + result!.work.id;
-        }
-        return;
-      }
-
-      if (!single) return;
-      const forward = prefs.direction === "rtl" ? "ArrowLeft" : "ArrowRight";
-      const backward = prefs.direction === "rtl" ? "ArrowRight" : "ArrowLeft";
-      if (event.key === forward) {
-        if (index + step < result!.pages.length) {
-          event.preventDefault();
-          goToSinglePage(index + step);
-        } else if (index + 1 < result!.pages.length) {
-          event.preventDefault();
-          goToSinglePage(result!.pages.length - 1);
-        }
-      } else if (event.key === backward) {
-        if (index > 0) {
-          event.preventDefault();
-          goToSinglePage(Math.max(0, index - step));
-        }
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [
-    result,
-    single,
-    index,
-    goToSinglePage,
-    prefs.direction,
-    prefs.doublePage,
-    settingsOpen,
-  ]);
-
-  if (loading) {
+  if (
+    loading ||
+    !preferences.ready ||
+    (user?.id && workId && !library.result && !library.failed)
+  ) {
     return (
       <main className="wrap">
         <a className="back" href="/biblioteca">
@@ -637,46 +85,192 @@ export function PublishedReader({
     );
   }
 
-  const link = "/obra/" + result.work.id;
-  const step = prefs.doublePage ? 2 : 1;
-  const currentSinglePage = result.pages[index] ?? result.pages[0];
-  const pairedPage =
-    single && prefs.doublePage && index + 1 < result.pages.length
-      ? result.pages[index + 1]
-      : null;
+  return (
+    <Reader
+      result={result}
+      preferences={preferences}
+      library={library.result}
+      unavailable={library.failed}
+      retry={library.reload}
+    />
+  );
+}
 
-  function toggleMode() {
-    if (single) {
-      const targetIndex = index;
-      setSingle(false);
-      activeContinuousIndexRef.current = targetIndex;
-      scrollToContinuousPage(targetIndex);
-    } else {
-      const targetIndex = activeContinuousIndexRef.current;
-      setSingle(true);
-      setIndex(targetIndex);
-      window.scrollTo(0, 0);
+function Reader({
+  result,
+  preferences,
+  library,
+  unavailable,
+  retry,
+}: {
+  result: ChapterDetail;
+  preferences: ReturnType<typeof useReaderPrefs>;
+  library?: LibraryWorkState;
+  unavailable: boolean;
+  retry: () => void;
+}) {
+  const { prefs, updatePrefs } = preferences;
+  const single = prefs.paged;
+  const [dialog, setDialog] = useState<"settings" | "chapters" | null>(null);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [canFullscreen, setCanFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [wide, setWide] = useState(
+    () => window.matchMedia("(min-width: 800px)").matches,
+  );
+  const hideTimerRef = useRef<number | undefined>(undefined);
+  const step = single && wide && prefs.doublePage ? 2 : 1;
+  const total = result.pages.length;
+  const [resume] = useState(() => locate(result, library?.progress));
+  const [resumeNotice, setResumeNotice] = useState(
+    resume ? "Retomaste en página " + (resume.index + 1) : "",
+  );
+  const {
+    isRead,
+    markingRead,
+    markChapterRead,
+    save,
+    conflict,
+    resolve,
+    progressError,
+    setProgressError,
+  } = useReadingProgress(result, library);
+  const remote = locate(result, conflict?.remote);
+  const {
+    index,
+    goTo,
+    pages: pageRefs,
+    current,
+    flush,
+  } = useReaderPosition(
+    total,
+    single,
+    step,
+    prefs.width + ":" + prefs.gap,
+    resume,
+    save,
+    markChapterRead,
+  );
+  const link = "/obra/" + result.work.id;
+  const currentSinglePage = result.pages[index];
+  const pairedPage = step === 2 ? result.pages[index + 1] : null;
+  const previous = () => {
+    if (index > 0) goTo(index - step);
+  };
+  const next = () => {
+    if (index + step < total) goTo(index + step);
+  };
+  const toggleMode = () => {
+    flush();
+    updatePrefs({ paged: !single });
+  };
+
+  useReaderPreload(result.pages, index, step, single);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 800px)");
+    const resize = () => setWide(media.matches);
+    const change = () => setIsFullscreen(!!document.fullscreenElement);
+    setCanFullscreen(!!document.fullscreenEnabled);
+    media.addEventListener("change", resize);
+    document.addEventListener("fullscreenchange", change);
+    return () => {
+      media.removeEventListener("change", resize);
+      document.removeEventListener("fullscreenchange", change);
+    };
+  }, []);
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      sileo.error({ title: "No se pudo activar la pantalla completa." });
     }
   }
-
+  const revealControls = useCallback(() => {
+    window.clearTimeout(hideTimerRef.current);
+    setControlsVisible(true);
+    if (!dialog)
+      hideTimerRef.current = window.setTimeout(
+        () => setControlsVisible(false),
+        3200,
+      );
+  }, [dialog]);
+  function toggleControls() {
+    if (controlsVisible) {
+      window.clearTimeout(hideTimerRef.current);
+      setControlsVisible(false);
+    } else revealControls();
+  }
+  const gestures = useReaderGestures({
+    enabled: single && prefs.gestures && !dialog,
+    direction: prefs.direction,
+    onPrevious: previous,
+    onNext: next,
+    onCenter: toggleControls,
+  });
+  useEffect(() => {
+    revealControls();
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === "mouse") revealControls();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("keydown", revealControls);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("keydown", revealControls);
+      window.clearTimeout(hideTimerRef.current);
+    };
+  }, [revealControls]);
+  useEffect(() => {
+    function navigate(e: KeyboardEvent) {
+      if (
+        dialog ||
+        e.defaultPrevented ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,select,textarea,[contenteditable=true]"))
+      )
+        return;
+      if (e.key === "Escape" && !document.fullscreenElement) {
+        location.assign(link);
+        return;
+      }
+      if (!single) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        if ((e.key === "ArrowRight") === (prefs.direction === "ltr")) next();
+        else previous();
+      }
+    }
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  });
+  const hidden = !controlsVisible && !dialog;
   return (
     <div
-      ref={readerRootRef}
       className="reader"
       style={
         {
           "--reader-bg": READER_BG_CSS[prefs.background],
+          "--reader-spread":
+            prefs.width === "full" ? "100%" : Number(prefs.width) * 2 + "px",
           "--reader-width": READER_WIDTH_CSS[prefs.width],
         } as React.CSSProperties
       }
     >
-      <div
-        className={`lib-reader-tools${!controlsVisible && !settingsOpen ? " is-hidden" : ""}`}
-      >
+      <div className={`lib-reader-tools${hidden ? " is-hidden" : ""}`}>
         <div className="lib-reader-tools-left">
           <a href={link} aria-label="Volver a la obra">
             <ArrowLeft />
           </a>
+          <button
+            aria-label="Elegir capítulo"
+            onClick={() => setDialog("chapters")}
+          >
+            <List size={18} />
+          </button>
           <strong className="lib-reader-title min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
             {result.work.title} · Cap. {result.number}
           </strong>
@@ -702,7 +296,7 @@ export function PublishedReader({
               <ChevronRight size={16} />
             </a>
           )}
-          {user && (
+          {library && (
             <button
               type="button"
               className="lib-reader-read-btn"
@@ -713,10 +307,13 @@ export function PublishedReader({
               {isRead ? (
                 <>
                   <Check size={15} />
-                  Leído
+                  <span className="max-[641px]:sr-only">Leído</span>
                 </>
               ) : (
-                "Marcar como leído"
+                <>
+                  <Check size={15} />
+                  <span className="max-[641px]:sr-only">Marcar como leído</span>
+                </>
               )}
             </button>
           )}
@@ -726,11 +323,11 @@ export function PublishedReader({
           <button
             type="button"
             aria-label="Ajustes de lectura"
-            aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen((prev) => !prev)}
+            aria-expanded={dialog === "settings"}
+            onClick={() => setDialog("settings")}
           >
             <SlidersHorizontal size={15} />
-            Ajustes
+            <span className="max-[641px]:hidden">Ajustes</span>
           </button>
           {canFullscreen && (
             <button
@@ -748,96 +345,32 @@ export function PublishedReader({
         </div>
       </div>
 
-      {settingsOpen && (
-        <div
-          className="mx-auto mt-3 w-[min(92%,720px)] rounded-[14px] border border-white/15 bg-[#171620] p-4 shadow-xl"
-          role="dialog"
-          aria-label="Ajustes de lectura"
+      {dialog && (
+        <ReaderDialog
+          title={dialog === "settings" ? "Ajustes de lectura" : "Capítulos"}
+          onClose={() => setDialog(null)}
         >
-          <div className="grid grid-cols-2 gap-4 max-[641px]:grid-cols-1">
-            <label className="grid gap-1.5 text-[13px]">
-              <span className="text-[#b8b3c7]">Ancho</span>
-              <select
-                value={prefs.width}
-                onChange={(e) =>
-                  updatePrefs({ width: e.target.value as ReaderWidth })
-                }
-              >
-                <option value="600">Compacto (600 px)</option>
-                <option value="720">Estándar (720 px)</option>
-                <option value="900">Amplio (900 px)</option>
-                <option value="1100">Extra amplio (1100 px)</option>
-                <option value="full">Ancho completo</option>
-              </select>
-            </label>
-            <label className="grid gap-1.5 text-[13px]">
-              <span className="text-[#b8b3c7]">Fondo</span>
-              <select
-                value={prefs.background}
-                onChange={(e) =>
-                  updatePrefs({
-                    background: e.target.value as ReaderBackground,
-                  })
-                }
-              >
-                <option value="dark">Negro</option>
-                <option value="gray">Gris oscuro</option>
-                <option value="light">Blanco suave</option>
-              </select>
-            </label>
-            <label className="grid gap-1.5 text-[13px]">
-              <span className="text-[#b8b3c7]">Dirección (paginado)</span>
-              <select
-                value={prefs.direction}
-                onChange={(e) =>
-                  updatePrefs({
-                    direction: e.target.value === "rtl" ? "rtl" : "ltr",
-                  })
-                }
-              >
-                <option value="ltr">Occidental (izq. → der.)</option>
-                <option value="rtl">Japonesa (der. → izq.)</option>
-              </select>
-              <span className="text-[11px] leading-[1.35] text-[#9e99b0]">
-                Solo aplica en modo «Por páginas» y doble página. Invierte el
-                orden visual y las flechas ← / →.
-              </span>
-            </label>
-            <label className="grid gap-1.5 text-[13px]">
-              <span className="text-[#b8b3c7]">Separación (continuo)</span>
-              <select
-                value={String(prefs.gap)}
-                onChange={(e) =>
-                  updatePrefs({ gap: Number(e.target.value) as ReaderGap })
-                }
-              >
-                <option value="0">Sin espacio (0 px)</option>
-                <option value="4">Ajustada (4 px)</option>
-                <option value="12">Media (12 px)</option>
-                <option value="24">Amplia (24 px)</option>
-              </select>
-            </label>
-          </div>
-          {single && (
-            <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
-              <input
-                type="checkbox"
-                checked={prefs.doublePage}
-                onChange={(e) => updatePrefs({ doublePage: e.target.checked })}
-              />
-              Mostrar doble página en pantallas anchas
-            </label>
+          {dialog === "settings" ? (
+            <ReaderSettings {...preferences} />
+          ) : (
+            <ChapterPicker workId={result.work.id} id={result.id} />
           )}
-        </div>
+        </ReaderDialog>
       )}
-
-      {(resumeNotice || conflictState || progressError) && (
+      {(unavailable || conflict || resumeNotice || progressError) && (
         <div className="lib-reader-banner-wrap">
-          {resumeNotice && (
+          {unavailable && (
+            <div className="lib-alert" role="alert">
+              No se pudo recuperar el progreso. Guardado en pausa.
+              <button className="lib-inline-btn" onClick={retry}>
+                Reintentar
+              </button>
+            </div>
+          )}
+          {resumeNotice && !conflict && (
             <div className="lib-notice" role="status">
-              <span>{resumeNotice}</span>
+              {resumeNotice}
               <button
-                type="button"
                 className="lib-inline-btn"
                 onClick={() => setResumeNotice("")}
               >
@@ -845,54 +378,59 @@ export function PublishedReader({
               </button>
             </div>
           )}
-          {conflictState && (
-            <div className="lib-notice" role="status">
-              <span>{conflictState.message}</span>
-              <div className="lib-notice-actions flex items-center gap-2 flex-wrap">
-                {conflictState.pageIndex !== null && (
-                  <button
-                    type="button"
-                    className="lib-inline-btn"
-                    onClick={() => {
-                      const target = conflictState.pageIndex!;
-                      if (single) {
-                        setIndex(target);
-                        window.scrollTo(0, 0);
-                      } else {
-                        activeContinuousIndexRef.current = target;
-                        scrollToContinuousPage(target);
-                      }
-                      setConflictState(null);
-                    }}
-                  >
-                    Ir a página {conflictState.pageIndex + 1}
-                  </button>
-                )}
+          {conflict && (
+            <div className="lib-notice" role="alert">
+              <span>
+                Tu progreso cambió en otro dispositivo. Guardado en pausa.
+              </span>
+              {remote ? (
                 <button
-                  type="button"
                   className="lib-inline-btn"
-                  onClick={() => setConflictState(null)}
+                  onClick={() => {
+                    goTo(remote.index, remote.offset, false);
+                    resolve();
+                    setResumeNotice("");
+                  }}
                 >
-                  Entendido
+                  Ir a página {remote.index + 1}
                 </button>
-              </div>
+              ) : conflict.remote?.chapterId &&
+                conflict.remote.chapterId !== result.id ? (
+                <a
+                  className="lib-inline-btn"
+                  href={"/leer/" + conflict.remote.chapterId}
+                >
+                  Abrir lectura guardada
+                </a>
+              ) : null}
+              <button
+                className="lib-inline-btn"
+                onClick={() => {
+                  resolve();
+                  setResumeNotice("");
+                  void save(current.current);
+                }}
+              >
+                Guardar aquí
+              </button>
             </div>
           )}
-          {progressError && (
+          {progressError && !conflict && (
             <div className="lib-alert" role="alert">
-              <span>{progressError}</span>
+              {progressError}
               <button
-                type="button"
                 className="lib-inline-btn"
-                onClick={() => setProgressError("")}
+                onClick={() => {
+                  setProgressError("");
+                  void save(current.current);
+                }}
               >
-                Cerrar
+                Reintentar
               </button>
             </div>
           )}
         </div>
       )}
-
       {single ? (
         currentSinglePage && (
           <div
@@ -901,23 +439,40 @@ export function PublishedReader({
                 ? ` is-double${prefs.direction === "rtl" ? " is-rtl" : ""}`
                 : ""
             }`}
-            onClick={revealControls}
+            {...gestures}
+            onClick={
+              prefs.gestures
+                ? undefined
+                : (e) => {
+                    if (!(e.target as HTMLElement).closest("button"))
+                      toggleControls();
+                  }
+            }
+            data-gestures={prefs.gestures}
           >
-            <Panel
-              page={currentSinglePage}
-              index={index}
-              key={currentSinglePage.id}
-            />
-            {pairedPage && (
-              <Panel page={pairedPage} index={index + 1} key={pairedPage.id} />
-            )}
+            {[currentSinglePage, pairedPage].map(
+              (page, delta) =>
+                page && (
+                  <div
+                    className="lib-reader-page"
+                    key={page.id}
+                    ref={(el) => {
+                      pageRefs.current[index + delta] = el;
+                    }}
+                  >
+                    <Panel eager page={page} index={index + delta} />
+                  </div>
+                ),
+            )}{" "}
           </div>
         )
       ) : (
         <div
           className="lib-reader-pages"
           style={{ gap: `${prefs.gap}px` }}
-          onClick={revealControls}
+          onClick={(e) => {
+            if (!(e.target as HTMLElement).closest("button")) toggleControls();
+          }}
         >
           {result.pages.map((page, i) => (
             <div
@@ -934,13 +489,23 @@ export function PublishedReader({
         </div>
       )}
 
+      {total > 0 && (
+        <ReaderSeek
+          index={index}
+          total={total}
+          hidden={hidden}
+          direction={single ? prefs.direction : "ltr"}
+          jump={goTo}
+          reveal={revealControls}
+        />
+      )}
       {single && result.pages.length > 0 && (
         <div className="lib-reader-pager flex items-center justify-center gap-3.5 flex-wrap p-4">
           <button
             type="button"
             className="secondary min-h-11"
             disabled={!index}
-            onClick={() => goToSinglePage(Math.max(0, index - step))}
+            onClick={previous}
           >
             <ChevronLeft size={16} />
             Anterior
@@ -952,14 +517,8 @@ export function PublishedReader({
           <button
             type="button"
             className="secondary min-h-11"
-            disabled={
-              index + step >= result.pages.length &&
-              !pairedPage &&
-              index + 1 >= result.pages.length
-            }
-            onClick={() =>
-              goToSinglePage(Math.min(result.pages.length - 1, index + step))
-            }
+            disabled={index + step >= total}
+            onClick={next}
           >
             Siguiente
             <ChevronRight size={16} />

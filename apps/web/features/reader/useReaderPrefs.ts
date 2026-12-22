@@ -12,6 +12,8 @@ export type ReaderPrefs = {
   gap: ReaderGap;
   background: ReaderBackground;
   doublePage: boolean;
+  paged: boolean;
+  gestures: boolean;
 };
 
 const STORAGE_KEY = "kornhwa:reader-prefs:v1";
@@ -21,11 +23,11 @@ function canPersistPreferences(): boolean {
   if (typeof window === "undefined") return false;
   try {
     const raw = window.localStorage.getItem(CONSENT_KEY);
-    if (!raw) return true;
+    if (!raw) return false;
     const parsed = JSON.parse(raw) as { preferences?: boolean };
-    return parsed.preferences !== false;
+    return parsed.preferences === true;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -35,6 +37,8 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   gap: 4,
   background: "dark",
   doublePage: false,
+  paged: false,
+  gestures: true,
 };
 
 export const READER_WIDTH_CSS: Record<ReaderWidth, string> = {
@@ -51,54 +55,93 @@ export const READER_BG_CSS: Record<ReaderBackground, string> = {
   light: "#f4f3f0",
 };
 
-function readStoredPrefs(): ReaderPrefs {
-  if (typeof window === "undefined") return DEFAULT_READER_PREFS;
+function parsePrefs(raw: string): ReaderPrefs {
+  const parsed = JSON.parse(raw) as Partial<ReaderPrefs>;
+  const direction: ReadingDirection =
+    parsed.direction === "rtl" ? "rtl" : "ltr";
+  const width: ReaderWidth =
+    parsed.width && Object.hasOwn(READER_WIDTH_CSS, parsed.width)
+      ? parsed.width
+      : "720";
+  const gap: ReaderGap =
+    parsed.gap === 0 ||
+    parsed.gap === 4 ||
+    parsed.gap === 12 ||
+    parsed.gap === 24
+      ? parsed.gap
+      : 4;
+  const background: ReaderBackground =
+    parsed.background && Object.hasOwn(READER_BG_CSS, parsed.background)
+      ? parsed.background
+      : "dark";
+  const doublePage = parsed.doublePage === true;
+  return {
+    direction,
+    width,
+    gap,
+    background,
+    doublePage,
+    paged: typeof parsed.paged === "boolean" ? parsed.paged : false,
+    gestures: typeof parsed.gestures === "boolean" ? parsed.gestures : true,
+  };
+}
+
+function load(key: string) {
+  if (!canPersistPreferences()) return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_READER_PREFS;
-    const parsed = JSON.parse(raw) as Partial<ReaderPrefs>;
-    const direction: ReadingDirection =
-      parsed.direction === "rtl" ? "rtl" : "ltr";
-    const width: ReaderWidth =
-      parsed.width && parsed.width in READER_WIDTH_CSS ? parsed.width : "720";
-    const gap: ReaderGap =
-      parsed.gap === 0 ||
-      parsed.gap === 4 ||
-      parsed.gap === 12 ||
-      parsed.gap === 24
-        ? parsed.gap
-        : 4;
-    const background: ReaderBackground =
-      parsed.background && parsed.background in READER_BG_CSS
-        ? parsed.background
-        : "dark";
-    const doublePage = Boolean(parsed.doublePage);
-    return { direction, width, gap, background, doublePage };
+    const raw = localStorage.getItem(key);
+    return raw ? parsePrefs(raw) : null;
   } catch {
-    return DEFAULT_READER_PREFS;
+    return null;
+  }
+}
+function store(key: string, value: ReaderPrefs | null) {
+  if (!canPersistPreferences()) return;
+  try {
+    if (value) localStorage.setItem(key, JSON.stringify(value));
+    else localStorage.removeItem(key);
+  } catch {
+    /* Las preferencias siguen activas en memoria. */
   }
 }
 
-export function useReaderPrefs() {
-  const [prefs, setPrefs] = useState<ReaderPrefs>(DEFAULT_READER_PREFS);
-
+export function useReaderPrefs(workId?: string) {
+  const key = workId ? STORAGE_KEY + ":" + workId : STORAGE_KEY;
+  const [state, setState] = useState<{
+    key: string;
+    global: ReaderPrefs;
+    local: ReaderPrefs | null;
+  }>({ key: "", global: DEFAULT_READER_PREFS, local: null });
   useEffect(() => {
-    setPrefs(readStoredPrefs());
-  }, []);
-
-  const updatePrefs = useCallback((patch: Partial<ReaderPrefs>) => {
-    setPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      if (canPersistPreferences()) {
-        try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignorar errores de cuota o modo privado.
-        }
-      }
-      return next;
+    setState({
+      key,
+      global: load(STORAGE_KEY) ?? DEFAULT_READER_PREFS,
+      local: key !== STORAGE_KEY ? load(key) : null,
     });
-  }, []);
-
-  return { prefs, updatePrefs };
+  }, [key]);
+  const prefs = state.local ?? state.global;
+  const updatePrefs = useCallback(
+    (patch: Partial<ReaderPrefs>) => {
+      const next = { ...prefs, ...patch };
+      store(state.local ? key : STORAGE_KEY, next);
+      setState({ ...state, [state.local ? "local" : "global"]: next });
+    },
+    [prefs, key, state],
+  );
+  const setPerWork = useCallback(
+    (enabled: boolean) => {
+      if (!workId) return;
+      const local = enabled ? prefs : null;
+      store(key, local);
+      setState({ ...state, local });
+    },
+    [state, prefs, key, workId],
+  );
+  return {
+    prefs,
+    updatePrefs,
+    perWork: !!state.local,
+    setPerWork,
+    ready: state.key === key,
+  };
 }

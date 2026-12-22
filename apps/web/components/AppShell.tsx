@@ -135,7 +135,13 @@ export default function AppShell({
   ));
 
   if (section === "publicado")
-    return <PublishedReader key={arg} id={arg} user={user} />;
+    return ready ? (
+      <PublishedReader key={arg} id={arg} user={user} />
+    ) : (
+      <p role="status" className="wrap">
+        Cargando lector…
+      </p>
+    );
   return (
     <>
       <header className="site-header">

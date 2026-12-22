@@ -63,6 +63,7 @@ export type ReadingProgress = {
   chapterId: string;
   pageId: string;
   position: string;
+  pageOffset?: string | null;
   version: number;
   updatedAt: string;
 };

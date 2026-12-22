@@ -1,5 +1,13 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 17 · Lectura y recuperación de posición (22 de diciembre de 2026)
+
+- **Lectura.** En modo paginado se puede tocar un lateral o deslizar horizontalmente. La dirección japonesa invierte ambos gestos y las flechas. El centro alterna los controles. La doble página se activa a partir de 800 px. La barra permite saltar de página con teclado o arrastrando. El selector de capítulos admite búsqueda y paginación de 25 en 25.
+- **Preferencias.** Se conserva el formato global anterior con valores predeterminados para las opciones nuevas. Los ajustes propios de una obra se almacenan en el dispositivo con consentimiento. Desactivar esa opción elimina su configuración específica y recupera la general. El modo paginado evita la precarga con ahorro de datos o red 2G, anticipa una página en 3G y hasta dos en el resto de conexiones.
+- **Datos.** Aplicar la migración `20261222090000_reader_page_offset` antes de actualizar la API. La columna opcional `ReadingProgress.pageOffset` almacena la fracción de altura de la página que cruza el 35 % de la pantalla. El identificador estable de página y la posición relativa del capítulo conservan su significado. Los registros anteriores vuelven al inicio de la página guardada.
+- **Conflictos.** Si falla la carga inicial de la biblioteca, el lector permite leer y suspende las escrituras. Ante un 409, el usuario puede retomar la lectura remota o guardar la posición actual con la nueva versión. El marcado automático requiere que el extremo inferior de la última imagen cargada haya entrado en pantalla.
+- **Auditoría.** Se corrigieron la detección de gestos verticales, el aislamiento de las preferencias por obra, el espacio reservado para cada página y las escrituras intermedias al arrastrar la barra. Se verificaron los tipos, las compilaciones, el esquema Prisma y pruebas con datos simulados a 360, 768 y 1440 px. Pendiente aplicar la migración en un entorno de integración, ejecutar `pnpm test:library` y comprobar el progreso compartido en dos dispositivos físicos.
+
 ## Fase 16 · Descubrimiento y ficha de obra (22 de diciembre de 2026)
 
 - **Inicio.** El carrusel manual muestra hasta seis destacados y permite navegar con las flechas del teclado. El fondo usa la portada del capítulo o de la obra. No se requiere subir un banner adicional. El inicio presenta seis capítulos recientes y enlaza el listado de Últimos. Continuar leyendo ordena por la fecha del progreso y solo muestra el número si corresponde al capítulo de destino.
