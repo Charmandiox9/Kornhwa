@@ -5,7 +5,7 @@ export type LibraryUser = {
 };
 
 export type CollectionStatus =
-  "FOLLOWING" | "PENDING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
+  "FOLLOWING" | "PENDING" | "READING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
 
 export type WorkType = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
 export type WorkStatus = "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED";
@@ -77,6 +77,7 @@ export type LibraryWorkState = {
 export type CollectionEntry = {
   workId: string;
   status: CollectionStatus;
+  note?: string | null;
   updatedAt: string;
   work: {
     id: string;

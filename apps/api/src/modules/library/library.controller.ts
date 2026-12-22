@@ -1,5 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import {
+  BatchCollectionDto,
+  ImportLibraryDto,
   PersonalListNameDto,
   UpsertCollectionDto,
   UpsertRatingDto,
@@ -27,6 +29,30 @@ export class LibraryController {
   @Header("Cache-Control", "no-store")
   async listCollection(@Req() req: IncomingMessage) {
     return this.service.listCollection(req);
+  }
+
+  @Post("collection/batch")
+  @Header("Cache-Control", "no-store")
+  async batchCollection(
+    @Req() req: IncomingMessage,
+    @Body() body: BatchCollectionDto,
+  ) {
+    return this.service.batchCollection(req, body);
+  }
+
+  @Get("export")
+  @Header("Cache-Control", "no-store")
+  async exportLibrary(@Req() req: IncomingMessage) {
+    return this.service.exportLibrary(req);
+  }
+
+  @Post("import")
+  @Header("Cache-Control", "no-store")
+  async importLibrary(
+    @Req() req: IncomingMessage,
+    @Body() body: ImportLibraryDto,
+  ) {
+    return this.service.importLibrary(req, body);
   }
 
   @Get("history")

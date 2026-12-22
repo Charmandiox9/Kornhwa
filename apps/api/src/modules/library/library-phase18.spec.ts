@@ -33,7 +33,10 @@ const req = (url = "/api/library/notifications") =>
 
 function setup(userId: string | null = "reader-1") {
   const db = {
-    work: { findFirst: jest.fn().mockResolvedValue({ id: "work-1" }) },
+    work: {
+      findFirst: jest.fn().mockResolvedValue({ id: "work-1" }),
+      findMany: jest.fn().mockResolvedValue([{ id: "work-1" }]),
+    },
     favorite: {
       findUnique: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
@@ -59,7 +62,17 @@ function setup(userId: string | null = "reader-1") {
       upsert: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    collection: { findMany: jest.fn().mockResolvedValue([]) },
+    collection: {
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn().mockResolvedValue({
+        workId: "work-1",
+        status: "READING",
+        note: "Muy buena",
+        updatedAt: new Date("2026-12-20T00:00:00Z"),
+      }),
+      updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     chapter: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue({ id: "ch-1" }),
@@ -260,5 +273,51 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       ],
       skipDuplicates: true,
     });
+  });
+
+  it("supports READING status, private notes, batch updates, export and import", async () => {
+    const { service, db } = setup();
+    await expect(
+      service.upsertCollection(req(), "work-1", {
+        status: "READING",
+        note: "  Muy buena  ",
+      }),
+    ).resolves.toMatchObject({
+      workId: "work-1",
+      status: "READING",
+      note: "Muy buena",
+    });
+
+    await expect(
+      service.batchCollection(req(), {
+        workIds: ["work-1", "work-2"],
+        action: "status",
+        status: "COMPLETED",
+      }),
+    ).resolves.toEqual({ updatedCount: 2 });
+
+    db.collection.findMany.mockResolvedValueOnce([
+      {
+        workId: "work-1",
+        status: "READING",
+        note: "Nota",
+        updatedAt: new Date("2026-12-20T00:00:00Z"),
+      },
+    ]);
+    db.favorite.findMany.mockResolvedValueOnce([{ workId: "work-1" }]);
+    const exported = await service.exportLibrary(req());
+    expect(exported.collection).toEqual([
+      { workId: "work-1", status: "READING", note: "Nota" },
+    ]);
+    expect(exported.favorites).toEqual(["work-1"]);
+
+    await expect(
+      service.importLibrary(req(), {
+        collection: [
+          { workId: "work-1", status: "READING", note: "Importada" },
+        ],
+        favorites: ["work-1"],
+      }),
+    ).resolves.toEqual({ importedCollection: 1, importedFavorites: 1 });
   });
 });

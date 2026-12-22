@@ -323,3 +323,157 @@ for (const width of [360, 768, 1440]) {
     ).toBeLessThanOrEqual(width);
   });
 }
+
+test("Mi biblioteca ordena por capítulos faltantes, muestra progreso dual, notas y edición múltiple", async ({
+  page,
+}) => {
+  const entries = [
+    {
+      workId: "w-done",
+      status: "FOLLOWING",
+      note: null as string | null,
+      updatedAt: "2026-12-22T00:00:00Z",
+      chapterCount: 10,
+      readCount: 10,
+      nextUnreadChapter: null,
+      work: {
+        id: "w-done",
+        title: "Al día",
+        type: "MANHWA",
+        status: "ONGOING",
+        cover: null,
+        coverUrl: "/art/0.webp",
+        latestChapter: {
+          id: "c10",
+          number: "10",
+          title: null,
+          publishedAt: "2026-12-20T00:00:00Z",
+        },
+      },
+      progress: null,
+    },
+    {
+      workId: "w-mid",
+      status: "READING",
+      note: null as string | null,
+      updatedAt: "2026-12-21T00:00:00Z",
+      chapterCount: 10,
+      readCount: 5,
+      nextUnreadChapter: { id: "c6", number: "6", title: null },
+      work: {
+        id: "w-mid",
+        title: "A medias",
+        type: "MANHWA",
+        status: "ONGOING",
+        cover: null,
+        coverUrl: "/art/0.webp",
+        latestChapter: {
+          id: "c10",
+          number: "10",
+          title: null,
+          publishedAt: "2026-12-20T00:00:00Z",
+        },
+      },
+      progress: {
+        chapterId: "c6",
+        pageId: "p1",
+        position: "0.45",
+        version: 1,
+        updatedAt: "2026-12-21T00:00:00Z",
+      },
+    },
+    {
+      workId: "w-new",
+      status: "PENDING",
+      note: null as string | null,
+      updatedAt: "2026-12-19T00:00:00Z",
+      chapterCount: 10,
+      readCount: 1,
+      nextUnreadChapter: { id: "c2", number: "2", title: null },
+      work: {
+        id: "w-new",
+        title: "Recién empezada",
+        type: "MANGA",
+        status: "ONGOING",
+        cover: null,
+        coverUrl: "/art/0.webp",
+        latestChapter: {
+          id: "c10",
+          number: "10",
+          title: null,
+          publishedAt: "2026-12-20T00:00:00Z",
+        },
+      },
+      progress: null,
+    },
+  ];
+
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const { pathname } = new URL(req.url());
+    if (pathname === "/api/me") return route.fulfill({ json: user });
+    if (pathname === "/api/library/notifications")
+      return route.fulfill({ json: { unread: 0, total: 0, items: [] } });
+    if (pathname === "/api/library/collection")
+      return route.fulfill({ json: entries });
+    if (pathname === "/api/library/collection/batch") {
+      const body = req.postDataJSON() as { workIds: string[]; status: string };
+      for (const e of entries) {
+        if (body.workIds.includes(e.workId)) e.status = body.status;
+      }
+      return route.fulfill({ json: { updatedCount: body.workIds.length } });
+    }
+    if (pathname.startsWith("/api/library/collection/")) {
+      const id = pathname.split("/").pop()!;
+      const body = req.postDataJSON() as { status: string; note?: string };
+      const found = entries.find((e) => e.workId === id);
+      if (found) {
+        found.status = body.status;
+        if (body.note !== undefined) found.note = body.note;
+      }
+      return route.fulfill({
+        json: {
+          workId: id,
+          status: body.status,
+          note: body.note ?? null,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    }
+    if (pathname === "/api/library/favorites")
+      return route.fulfill({ json: { items: [], total: 0 } });
+    if (pathname === "/api/library/lists") return route.fulfill({ json: [] });
+    if (pathname === "/api/library/history")
+      return route.fulfill({
+        json: { items: [], hasMore: false, nextOffset: null },
+      });
+    return route.fulfill({ status: 404, json: {} });
+  });
+
+  await page.goto("/mi-biblioteca");
+  await page.getByRole("button", { name: "Solo esenciales" }).click();
+  await expect(
+    page.getByRole("region", { name: "Estadísticas personales" }),
+  ).toBeVisible();
+  await expect(page.locator(".lib-collection-title")).toHaveText([
+    "Recién empezada",
+    "A medias",
+    "Al día",
+  ]);
+  await expect(page.getByText("Posición en capítulo actual")).toBeVisible();
+  await expect(page.getByText("45%")).toBeVisible();
+
+  await page.getByLabel("Seleccionar Recién empezada").check();
+  await page.getByLabel("Estado para edición múltiple").selectOption("READING");
+  await page.getByRole("button", { name: "Aplicar (1)" }).click();
+  await expect(page.getByLabel("Estado de Recién empezada")).toHaveValue(
+    "READING",
+  );
+
+  await page.getByText("Añadir nota privada").first().click();
+  await page
+    .getByLabel("Nota privada de Recién empezada")
+    .fill("Leer el fin de semana");
+  await page.getByRole("button", { name: "Guardar nota" }).first().click();
+  await expect(page.getByText("Ver nota privada")).toBeVisible();
+});

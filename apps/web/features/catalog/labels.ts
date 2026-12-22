@@ -20,6 +20,7 @@ export const WORK_STATUS_LABELS: Record<string, string> = {
 
 export const COLLECTION_STATUS_LABELS: Record<CollectionStatus, string> = {
   FOLLOWING: "Siguiendo",
+  READING: "Leyendo",
   PENDING: "Pendiente",
   COMPLETED: "Terminado",
   ON_HOLD: "En pausa",
@@ -31,6 +32,7 @@ export const COLLECTION_STATUS_OPTIONS: {
   label: string;
 }[] = [
   { value: "FOLLOWING", label: "Siguiendo" },
+  { value: "READING", label: "Leyendo" },
   { value: "PENDING", label: "Pendiente" },
   { value: "COMPLETED", label: "Terminado" },
   { value: "ON_HOLD", label: "En pausa" },
@@ -62,6 +64,8 @@ export const WORK_STATUS_PARAM_BY_FILTER: Record<string, WorkStatus> = {
 export const COLLECTION_STATUS_BY_FILTER: Record<string, CollectionStatus> = {
   FOLLOWING: "FOLLOWING",
   Siguiendo: "FOLLOWING",
+  READING: "READING",
+  Leyendo: "READING",
   PENDING: "PENDING",
   Pendiente: "PENDING",
   COMPLETED: "COMPLETED",

@@ -1,4 +1,6 @@
 import {
+  BatchCollectionDto,
+  ImportLibraryDto,
   PersonalListNameDto,
   UpsertCollectionDto,
   UpsertRatingDto,
@@ -18,7 +20,7 @@ import { AuthService } from "../auth/auth.service";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 
 type CollectionStatus =
-  "FOLLOWING" | "PENDING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
+  "FOLLOWING" | "PENDING" | "READING" | "COMPLETED" | "ON_HOLD" | "DROPPED";
 type WorkStatus =
   "ONGOING" | "COMPLETED" | "HIATUS" | "CANCELLED" | "DRAFT" | "WITHDRAWN";
 
@@ -26,6 +28,7 @@ const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const COLLECTION_STATUSES = new Set<CollectionStatus>([
   "FOLLOWING",
   "PENDING",
+  "READING",
   "COMPLETED",
   "ON_HOLD",
   "DROPPED",
@@ -119,6 +122,7 @@ export class LibraryService {
       select: {
         workId: true,
         status: true,
+        note: true,
         updatedAt: true,
         work: {
           select: {
@@ -195,6 +199,7 @@ export class LibraryService {
       return {
         workId: entry.workId,
         status: String(entry.status),
+        note: entry.note ?? null,
         updatedAt: entry.updatedAt.toISOString(),
         chapterCount: liveChapters.length,
         readCount,
@@ -452,18 +457,191 @@ export class LibraryService {
     }
 
     const status = body.status as CollectionStatus;
+    let noteUpdate: string | null | undefined = undefined;
+    if (body.note !== undefined) {
+      if (body.note === null || body.note === "") {
+        noteUpdate = null;
+      } else if (typeof body.note === "string") {
+        const clean = body.note.trim();
+        if (clean.length > 1000) {
+          throw new BadRequestException(
+            "La nota privada no puede superar los 1000 caracteres.",
+          );
+        }
+        noteUpdate = clean || null;
+      } else {
+        throw new BadRequestException("Nota privada no válida.");
+      }
+    }
     const saved = await this.db.collection.upsert({
       where: { userId_workId: { userId, workId } },
-      create: { userId, workId, status },
-      update: { status },
-      select: { workId: true, status: true, updatedAt: true },
+      create: {
+        userId,
+        workId,
+        status,
+        ...(noteUpdate !== undefined ? { note: noteUpdate } : {}),
+      },
+      update: {
+        status,
+        ...(noteUpdate !== undefined ? { note: noteUpdate } : {}),
+      },
+      select: { workId: true, status: true, note: true, updatedAt: true },
     });
 
     return {
       workId: saved.workId,
       status: String(saved.status),
+      note: saved.note ?? null,
       updatedAt: saved.updatedAt.toISOString(),
     };
+  }
+
+  async batchCollection(req: IncomingMessage, body: BatchCollectionDto) {
+    const userId = await this.requireUser(req, true);
+    if (!Array.isArray(body?.workIds)) {
+      throw new BadRequestException("Selecciona al menos una obra.");
+    }
+    const workIds = Array.from(
+      new Set(
+        body.workIds.filter(
+          (id): id is string => typeof id === "string" && idPattern.test(id),
+        ),
+      ),
+    ).slice(0, 100);
+    if (workIds.length === 0) {
+      throw new BadRequestException("Selecciona al menos una obra.");
+    }
+    if (body.action === "remove") {
+      const deleted = await this.db.collection.deleteMany({
+        where: { userId, workId: { in: workIds } },
+      });
+      return { updatedCount: deleted.count };
+    }
+    if (body.action === "status") {
+      if (
+        typeof body.status !== "string" ||
+        !COLLECTION_STATUSES.has(body.status as CollectionStatus)
+      ) {
+        throw new BadRequestException("Estado de colección no válido.");
+      }
+      const updated = await this.db.collection.updateMany({
+        where: { userId, workId: { in: workIds } },
+        data: { status: body.status as CollectionStatus },
+      });
+      return { updatedCount: updated.count };
+    }
+    throw new BadRequestException("Acción de edición múltiple no válida.");
+  }
+
+  async exportLibrary(req: IncomingMessage) {
+    const userId = await this.requireUser(req);
+    const [collection, favorites] = await Promise.all([
+      this.db.collection.findMany({
+        where: { userId, work: visible },
+        orderBy: [{ updatedAt: "desc" }, { workId: "asc" }],
+        select: { workId: true, status: true, note: true, updatedAt: true },
+      }),
+      this.db.favorite.findMany({
+        where: { userId, work: visible },
+        orderBy: [{ createdAt: "desc" }, { workId: "asc" }],
+        select: { workId: true },
+      }),
+    ]);
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      collection: collection.map((c) => ({
+        workId: c.workId,
+        status: String(c.status),
+        note: c.note ?? null,
+      })),
+      favorites: favorites.map((f) => f.workId),
+    };
+  }
+
+  async importLibrary(req: IncomingMessage, body: ImportLibraryDto) {
+    const userId = await this.requireUser(req, true);
+    const rawCollection = Array.isArray(body?.collection)
+      ? body.collection.slice(0, 500)
+      : [];
+    const rawFavorites = Array.isArray(body?.favorites)
+      ? body.favorites.slice(0, 500)
+      : [];
+
+    const validEntries: {
+      workId: string;
+      status: CollectionStatus;
+      note: string | null;
+    }[] = [];
+    for (const item of rawCollection) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as Record<string, unknown>;
+      if (
+        typeof rec.workId !== "string" ||
+        !idPattern.test(rec.workId) ||
+        typeof rec.status !== "string" ||
+        !COLLECTION_STATUSES.has(rec.status as CollectionStatus)
+      ) {
+        continue;
+      }
+      const note =
+        typeof rec.note === "string"
+          ? rec.note.trim().slice(0, 1000) || null
+          : null;
+      validEntries.push({
+        workId: rec.workId,
+        status: rec.status as CollectionStatus,
+        note,
+      });
+    }
+    const favoriteIds = Array.from(
+      new Set(
+        rawFavorites.filter(
+          (id): id is string => typeof id === "string" && idPattern.test(id),
+        ),
+      ),
+    );
+
+    const allWorkIds = Array.from(
+      new Set([...validEntries.map((e) => e.workId), ...favoriteIds]),
+    );
+    if (allWorkIds.length === 0) {
+      return { importedCollection: 0, importedFavorites: 0 };
+    }
+    const visibleWorks = await this.db.work.findMany({
+      where: { id: { in: allWorkIds }, ...visible },
+      select: { id: true },
+    });
+    const visibleSet = new Set(visibleWorks.map((w) => w.id));
+
+    let importedCollection = 0;
+    for (const entry of validEntries) {
+      if (!visibleSet.has(entry.workId)) continue;
+      await this.db.collection.upsert({
+        where: { userId_workId: { userId, workId: entry.workId } },
+        create: {
+          userId,
+          workId: entry.workId,
+          status: entry.status,
+          note: entry.note,
+        },
+        update: { status: entry.status, note: entry.note },
+      });
+      importedCollection += 1;
+    }
+
+    let importedFavorites = 0;
+    for (const workId of favoriteIds) {
+      if (!visibleSet.has(workId)) continue;
+      await this.db.favorite.upsert({
+        where: { userId_workId: { userId, workId } },
+        create: { userId, workId },
+        update: {},
+      });
+      importedFavorites += 1;
+    }
+
+    return { importedCollection, importedFavorites };
   }
 
   async removeCollection(req: IncomingMessage, workId: string) {
