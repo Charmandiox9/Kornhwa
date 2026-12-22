@@ -41,6 +41,7 @@ const progressSelect = {
   chapterId: true,
   pageId: true,
   position: true,
+  pageOffset: true,
   version: true,
   updatedAt: true,
 } as const;
@@ -53,6 +54,7 @@ const formatProgress = (row: Omit<ProgressRow, "workId">) => ({
   chapterId: row.chapterId,
   pageId: row.pageId,
   position: row.position.toString(),
+  pageOffset: row.pageOffset?.toString() ?? null,
   version: row.version,
   updatedAt: row.updatedAt.toISOString(),
 });
@@ -485,6 +487,11 @@ export class LibraryService {
       !Number.isFinite(body.position) ||
       body.position < 0 ||
       body.position > 1 ||
+      (body.pageOffset !== undefined &&
+        (typeof body.pageOffset !== "number" ||
+          !Number.isFinite(body.pageOffset) ||
+          body.pageOffset < 0 ||
+          body.pageOffset > 1)) ||
       typeof body.version !== "number" ||
       !Number.isInteger(body.version) ||
       body.version < 0
@@ -501,6 +508,7 @@ export class LibraryService {
     const chapterId = body.chapterId;
     const pageId = body.pageId;
     const version = body.version;
+    const pageOffset = body.pageOffset?.toFixed(5) ?? null;
     const normalizedPosition = body.position.toFixed(5);
 
     const chapter = await this.db.chapter.findFirst({
@@ -555,6 +563,7 @@ export class LibraryService {
               chapterId,
               pageId,
               position: normalizedPosition,
+              pageOffset,
               version: 1,
             },
             select: progressSelect,
@@ -575,6 +584,7 @@ export class LibraryService {
             chapterId,
             pageId,
             position: normalizedPosition,
+            pageOffset,
             version: { increment: 1 },
           },
         });

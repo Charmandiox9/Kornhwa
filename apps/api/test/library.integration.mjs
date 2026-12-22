@@ -287,9 +287,11 @@ try {
       chapterId: cap1Id,
       pageId: page2.stableId,
       position: 0.5,
+      pageOffset: 0.375,
       version: 0,
     },
   );
+  assert.equal(Number(savedProgress.pageOffset), 0.375);
   assert.equal(savedProgress.version, 1);
   assert.equal(savedProgress.chapterId, cap1Id);
   assert.equal(savedProgress.pageId, page2.stableId);
@@ -342,6 +344,7 @@ try {
   const workStateA = await readerA.req("library/works/" + workId);
   assert.equal(workStateA.collection, null);
   assert.ok(workStateA.progress);
+  assert.equal(Number(workStateA.progress.pageOffset), 0.375);
   assert.equal(workStateA.progress.version, 1);
   assert.equal(workStateA.progress.chapterId, cap1Id);
   assert.equal(workStateA.progress.pageId, page2.stableId);
