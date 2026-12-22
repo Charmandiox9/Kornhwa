@@ -1,30 +1,22 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  BookOpen,
-  Download,
-  RotateCcw,
-  StickyNote,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { BookOpen, Download, RotateCcw, Upload } from "lucide-react";
 import {
   LibraryUser,
   CollectionStatus,
   CollectionEntry,
 } from "@/features/catalog/types";
 import {
-  WORK_TYPE_LABELS,
-  WORK_STATUS_LABELS,
   COLLECTION_STATUS_OPTIONS,
   COLLECTION_STATUS_BY_FILTER,
 } from "@/features/catalog/labels";
-import { workCover } from "@/features/catalog/covers";
+import { useResource } from "@/hooks/useResource";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
-import { useResource } from "@/hooks/useResource";
 import { HistoryPanel } from "./HistoryPanel";
 import { PersonalLists } from "./PersonalLists";
+import { CollectionWorkCard } from "./CollectionWorkCard";
+import { useLibraryTransfer } from "./useLibraryTransfer";
 
 export function MyLibrary({
   user,
@@ -63,7 +55,6 @@ export function MyLibrary({
   const importInputRef = useRef<HTMLInputElement>(null);
   const [busyWorkIds, setBusyWorkIds] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
-  const [importing, setImporting] = useState(false);
   const [actionError, setActionError] = useState("");
 
   useEffect(() => {
@@ -270,106 +261,11 @@ export function MyLibrary({
     }
   }
 
-  async function handleExport() {
-    setActionError("");
-    try {
-      const data = await fetchJson<Record<string, unknown>>(
-        "/api/library/export",
-      );
-      const blob = new Blob([JSON.stringify(data, null, 2)], {
-        type: "application/json",
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "kornhwa-biblioteca.json";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
-      sileo.success({ title: "Biblioteca exportada" });
-    } catch (error: unknown) {
-      const msg =
-        error instanceof Error
-          ? error.message
-          : "No se pudo exportar tu biblioteca.";
-      setActionError(msg);
-      sileo.error({ title: msg });
-    }
-  }
-
-  async function handleImport(file: File) {
-    if (importing) return;
-    setImporting(true);
-    setActionError("");
-    setNotice("");
-    let completed = 0;
-    try {
-      const parsed = JSON.parse(await file.text()) as {
-        collection?: unknown;
-        favorites?: unknown;
-      };
-      const collection = parsed?.collection ?? [];
-      const favorites = parsed?.favorites ?? [];
-      if (
-        !Array.isArray(collection) ||
-        !Array.isArray(favorites) ||
-        (parsed?.collection == null && parsed?.favorites == null)
-      ) {
-        throw new Error("El archivo no contiene una biblioteca válida.");
-      }
-      const res = {
-        importedCollection: 0,
-        importedFavorites: 0,
-        omittedCollection: 0,
-        omittedFavorites: 0,
-      };
-      const total = Math.max(collection.length, favorites.length);
-      for (let start = 0; start < total;) {
-        let size = Math.min(100, total - start);
-        let body: string;
-        // Keep each request below the JSON parser limit, including UTF-8 notes.
-        for (;;) {
-          body = JSON.stringify({
-            collection: collection.slice(start, start + size),
-            favorites: favorites.slice(start, start + size),
-          });
-          if (new Blob([body]).size <= 90 * 1024) break;
-          if (size === 1)
-            throw new Error("Una entrada supera el tamaño permitido.");
-          size = Math.ceil(size / 2);
-        }
-        const batch = await fetchJson<typeof res>("/api/library/import", {
-          method: "POST",
-          body,
-        });
-        res.importedCollection += batch.importedCollection;
-        res.importedFavorites += batch.importedFavorites;
-        res.omittedCollection += batch.omittedCollection;
-        res.omittedFavorites += batch.omittedFavorites;
-        start += size;
-        completed++;
-      }
-      setNotice(
-        `Importadas ${res.importedCollection} obras y ${res.importedFavorites} favoritos. Omitidas: ${res.omittedCollection} obras y ${res.omittedFavorites} favoritos.`,
-      );
-      sileo.success({ title: "Biblioteca importada" });
-    } catch (error: unknown) {
-      const msg =
-        error instanceof Error
-          ? error.message
-          : "El archivo JSON no es válido.";
-      setActionError(
-        completed
-          ? `Importación parcial. Se confirmaron ${completed} lotes. Puedes volver a importar el archivo. ${msg}`
-          : msg,
-      );
-      sileo.error({ title: msg });
-    } finally {
-      setImporting(false);
-      reload();
-    }
-  }
+  const { importing, handleExport, handleImport } = useLibraryTransfer({
+    onNotice: setNotice,
+    onError: setActionError,
+    reload,
+  });
 
   if (!user) {
     return (
@@ -675,215 +571,30 @@ export function MyLibrary({
         </div>
       ) : (
         <div className="lib-collection-grid">
-          {filteredItems.map((entry) => {
-            const isBusy = busyWorkIds.includes(entry.workId);
-            const typeLabel =
-              WORK_TYPE_LABELS[entry.work.type] ?? entry.work.type;
-            const workStatusLabel =
-              WORK_STATUS_LABELS[entry.work.status] ?? entry.work.status;
-            const totalChapters = entry.chapterCount ?? 0;
-            const readChaptersCount = entry.readCount ?? 0;
-            const progressPct =
-              totalChapters > 0
-                ? Math.min(
-                    100,
-                    Math.round((readChaptersCount / totalChapters) * 100),
-                  )
-                : 0;
-            const targetChapter = entry.nextUnreadChapter
-              ? entry.nextUnreadChapter
-              : entry.progress?.chapterId
-                ? { id: entry.progress.chapterId, number: "" }
-                : entry.work.latestChapter
-                  ? {
-                      id: entry.work.latestChapter.id,
-                      number: entry.work.latestChapter.number,
-                    }
-                  : null;
-            const readHref = targetChapter
-              ? "/leer/" + targetChapter.id
-              : "/obra/" + entry.workId;
-            const readLabel = entry.nextUnreadChapter
-              ? readChaptersCount > 0 || entry.progress?.chapterId
-                ? `Continuar Cap. ${entry.nextUnreadChapter.number}`
-                : `Leer Cap. ${entry.nextUnreadChapter.number}`
-              : entry.progress?.chapterId
-                ? "Continuar"
-                : entry.work.latestChapter?.id
-                  ? "Leer"
-                  : "Ver obra";
-
-            const chapterPositionPct =
-              entry.progress?.chapterId &&
-              Number.isFinite(Number(entry.progress.position))
-                ? Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      Math.round(Number(entry.progress.position) * 100),
-                    ),
-                  )
-                : null;
-            const isSelected = selectedIds.includes(entry.workId);
-            const noteValue = noteDrafts[entry.workId] ?? entry.note ?? "";
-
-            return (
-              <article className="lib-collection-card" key={entry.workId}>
-                <div className="flex flex-col items-center gap-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`Seleccionar ${entry.work.title}`}
-                    checked={isSelected}
-                    onChange={() =>
-                      setSelectedIds((prev) =>
-                        prev.includes(entry.workId)
-                          ? prev.filter((id) => id !== entry.workId)
-                          : [...prev, entry.workId],
-                      )
-                    }
-                    className="size-4 accent-violet-400"
-                  />
-                  <a
-                    className="lib-collection-cover"
-                    href={"/obra/" + entry.workId}
-                  >
-                    {(entry.work.coverUrl || entry.work.cover) && (
-                      <img
-                        loading="lazy"
-                        src={workCover(entry.work)}
-                        alt={entry.work.title}
-                      />
-                    )}
-                  </a>
-                </div>
-                <div className="lib-collection-body flex-1 min-w-0 flex flex-col gap-2">
-                  <a
-                    className="lib-collection-title"
-                    href={"/obra/" + entry.workId}
-                  >
-                    {entry.work.title}
-                  </a>
-                  <div className="lib-collection-meta text-[12px] text-[#b8b3c6] flex flex-wrap gap-1.5">
-                    <span>{typeLabel}</span>
-                    {workStatusLabel && <span>· {workStatusLabel}</span>}
-                    {entry.work.latestChapter && (
-                      <span>· Cap. {entry.work.latestChapter.number}</span>
-                    )}
-                  </div>
-                  {totalChapters > 0 && (
-                    <div className="lib-progress-wrap">
-                      <div className="lib-progress-text flex justify-between text-[12px] text-[#a9a3bc]">
-                        <span>
-                          Capítulos: {readChaptersCount} / {totalChapters}
-                        </span>
-                        <span>{progressPct}%</span>
-                      </div>
-                      <div
-                        className="lib-progress-bar"
-                        role="progressbar"
-                        aria-valuenow={progressPct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={`Capítulos completados de ${entry.work.title}`}
-                      >
-                        <div
-                          className="lib-progress-fill"
-                          style={{ width: `${progressPct}%` }}
-                        />
-                      </div>
-                      {chapterPositionPct !== null && (
-                        <>
-                          <div className="mt-1 flex justify-between text-[11px] text-emerald-300/90">
-                            <span>Posición en capítulo actual</span>
-                            <span>{chapterPositionPct}%</span>
-                          </div>
-                          <div
-                            className="h-1 w-full overflow-hidden rounded-full bg-[#1e2624]"
-                            role="progressbar"
-                            aria-valuenow={chapterPositionPct}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-label={`Posición actual en capítulo de ${entry.work.title}`}
-                          >
-                            <div
-                              className="h-full rounded-full bg-emerald-400"
-                              style={{ width: `${chapterPositionPct}%` }}
-                            />
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-                  <details className="text-xs text-[#b8b3c6]">
-                    <summary className="flex cursor-pointer items-center gap-1.5 py-1 hover:text-white">
-                      <StickyNote size={13} aria-hidden="true" />
-                      {entry.note ? "Ver nota privada" : "Añadir nota privada"}
-                    </summary>
-                    <div className="mt-1.5 grid gap-1.5">
-                      <textarea
-                        rows={2}
-                        maxLength={1000}
-                        aria-label={`Nota privada de ${entry.work.title}`}
-                        placeholder="Escribe una nota privada…"
-                        value={noteValue}
-                        onChange={(e) =>
-                          setNoteDrafts((prev) => ({
-                            ...prev,
-                            [entry.workId]: e.target.value,
-                          }))
-                        }
-                        className="w-full rounded-lg border border-white/15 bg-[#111018] p-2 text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        className="secondary min-h-9 justify-center text-xs"
-                        disabled={isBusy}
-                        onClick={() => void handleSaveNote(entry)}
-                      >
-                        Guardar nota
-                      </button>
-                    </div>
-                  </details>
-                  <div className="lib-collection-controls">
-                    <select
-                      aria-label={`Estado de ${entry.work.title}`}
-                      value={entry.status}
-                      disabled={isBusy}
-                      onChange={(e) =>
-                        void handleStatusChange(
-                          entry.workId,
-                          e.target.value as CollectionStatus,
-                        )
-                      }
-                    >
-                      {COLLECTION_STATUS_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="lib-collection-actions">
-                      <a className="primary" href={readHref}>
-                        <BookOpen size={15} />
-                        {readLabel}
-                      </a>
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={isBusy}
-                        aria-label={`Quitar ${entry.work.title} de mi lista`}
-                        title="Quitar de la lista (tu progreso se conserva)"
-                        onClick={() => void handleRemove(entry)}
-                      >
-                        <Trash2 size={15} />
-                        Quitar
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
+          {filteredItems.map((entry) => (
+            <CollectionWorkCard
+              key={entry.workId}
+              entry={entry}
+              busy={busyWorkIds.includes(entry.workId)}
+              selected={selectedIds.includes(entry.workId)}
+              note={noteDrafts[entry.workId] ?? entry.note ?? ""}
+              onSelect={() =>
+                setSelectedIds((prev) =>
+                  prev.includes(entry.workId)
+                    ? prev.filter((id) => id !== entry.workId)
+                    : [...prev, entry.workId],
+                )
+              }
+              onNoteChange={(value) =>
+                setNoteDrafts((prev) => ({ ...prev, [entry.workId]: value }))
+              }
+              onSaveNote={() => void handleSaveNote(entry)}
+              onStatusChange={(status) =>
+                void handleStatusChange(entry.workId, status)
+              }
+              onRemove={() => void handleRemove(entry)}
+            />
+          ))}
         </div>
       )}
       <PersonalLists mode="favorites" />
