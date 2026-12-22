@@ -354,7 +354,9 @@ export class CatalogService {
     const orderBy: Prisma.WorkOrderByWithRelationInput[] =
       params.sort === "title"
         ? [{ title: "asc" }, { id: "asc" }]
-        : [{ updatedAt: "desc" }, { id: "desc" }];
+        : params.sort === "new"
+          ? [{ createdAt: "desc" }, { id: "desc" }]
+          : [{ updatedAt: "desc" }, { id: "desc" }];
     const cursorId = decodeCursor(params.cursor);
     if (params.cursor && !cursorId) {
       throw new BadRequestException("Cursor de paginación no válido.");

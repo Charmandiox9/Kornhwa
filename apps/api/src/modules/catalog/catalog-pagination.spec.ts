@@ -12,6 +12,17 @@ jest.mock("../../infrastructure/database/database.service", () => ({
 }));
 
 describe("CatalogService pagination", () => {
+  it("orders newly added works by creation date with a stable tie-breaker", async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const service = new CatalogService({
+      work: { findMany },
+    } as unknown as DatabaseService);
+    await service.summary({ sort: "new", limit: "6" });
+    expect(findMany.mock.calls[0][0].orderBy).toEqual([
+      { createdAt: "desc" },
+      { id: "desc" },
+    ]);
+  });
   it("filters followed chapters before pagination using only the session identity", async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const service = new CatalogService({
