@@ -13,10 +13,11 @@ When the user types `/graphify`, use the installed graphify skill or instruction
 ## Orquestación
 
 1. El orquestador define el objetivo, contratos, archivos asignados, dependencias, casos de aceptación y exclusiones de cada tarea. Divide por responsabilidades sin escrituras simultáneas sobre el mismo archivo.
-2. Para Kornhwa usar subagentes GPT Luna 6.0 (`gpt-6-luna`). Si no está disponible, comunicarlo antes de sustituir el modelo. Los subagentes no vuelven a delegar.
+2. El asistente principal orquesta y audita. Para todas las tareas delegadas, incluidas las revisiones, repartir el trabajo exclusivamente entre GPT Luna 6.0 (`gpt-6-luna` con `reasoning_effort: "medium"`) y Gemini Helium mediante Antigravity CLI (`agy --model gemini-helium-medium --effort medium`). Si uno falla, comunicarlo y usar el otro con esfuerzo medio. Cualquier otro modelo o nivel de esfuerzo requiere autorización previa. Los subagentes no vuelven a delegar.
 3. Cada agente reporta cambios, pruebas ejecutadas con resultados, pruebas pendientes, riesgos y cualquier desviación. Si hace falta cambiar un contrato compartido, coordinar con el orquestador antes de modificarlo.
 4. El orquestador revisa diferencias y contratos, reproduce el flujo integrado, registra hallazgos y devuelve los fallos al responsable. Un informe favorable del agente por sí solo no cierra la tarea.
 5. Registrar decisiones que alteren producto, costes, datos o permisos en la documentación. No desplegar, contratar servicios ni enviar contenido a terceros sin autorización.
+6. Para Helium, compartir solo el contexto del proyecto necesario para la tarea. Excluir secretos, datos personales, archivos subidos y material privado de usuarios.
 
 ## Calidad al implementar
 

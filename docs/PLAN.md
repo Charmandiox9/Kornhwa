@@ -191,7 +191,7 @@ Las verificaciones de las fases 1 a 6 corresponden a sus respectivas versiones. 
 
 ## Secuencia y responsables
 
-El orquestador mantiene el contrato de datos, integra y audita. Distribuir el trabajo entre subagentes gpt-6-luna en bloques independientes. Cada entrega incluye una demostración reproducible y pruebas. No iniciar una integración sobre contratos pendientes.
+El orquestador mantiene el contrato de datos, integra y audita. Distribuir los bloques independientes exclusivamente entre GPT Luna 6.0 y Gemini Helium, ambos con esfuerzo medio, según las [reglas de orquestación](../AGENTS.md#orquestación). Cada entrega incluye una demostración reproducible y pruebas. No iniciar una integración sobre contratos pendientes.
 
 | Fase                                 | Responsables y dependencias                                                                                                                                                   | Criterio de salida                                                                                                                                             |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
