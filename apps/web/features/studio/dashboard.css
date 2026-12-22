@@ -8,6 +8,19 @@
   --pub-violet: #b69aff;
   padding: 36px 24px 64px;
 }
+
+/* Shared keyboard focus and touch targets for Studio controls. */
+.publisher
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--pub-violet);
+  outline-offset: 3px;
+}
+.publisher :where(button, a, input, select) {
+  min-height: 44px;
+}
+.publisher button {
+  white-space: normal;
+}
 .publisher,
 .publisher *,
 .publisher *::before,

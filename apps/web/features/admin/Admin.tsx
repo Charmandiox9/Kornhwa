@@ -58,7 +58,7 @@ export default function Admin(props: Parameters<typeof useAdmin>[0]) {
       </header>
 
       <div
-        className="admin-tabs flex flex-wrap gap-2 min-w-0"
+        className="admin-tabs flex flex-wrap gap-2 min-w-0 max-[768px]:grid"
         role="tablist"
         aria-label="Secciones de administración"
       >

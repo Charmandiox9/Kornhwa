@@ -126,6 +126,18 @@
   color: var(--color-accent);
   border-color: var(--color-accent);
 }
+.lib-reader-tools :is(a, button):focus-visible,
+.lib-reader-banner-wrap button:focus-visible,
+.reader-dialog :is(button, a, select, input):focus-visible,
+.reader-seek input:focus-visible,
+.lib-reader-page-retry:focus-visible {
+  outline: 3px solid var(--color-accent, #c4a7ff);
+  outline-offset: 3px;
+}
+.lib-reader-tools :is(a, button):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .lib-reader-tools .lib-reader-title {
   font-family: var(--font-display);
   font-weight: 750;
@@ -148,8 +160,21 @@
 }
 .reader-dialog h2 {
   font-size: 21px;
+  line-height: 1.25;
+  font-weight: 750;
+}
+.reader-dialog label {
+  line-height: 1.5;
+}
+.reader-dialog label > span:first-child {
+  font-weight: 650;
 }
 .reader-dialog select {
+  padding-inline: 12px 34px;
+  border-radius: 10px;
+  background-color: var(--color-surface-raised, #292733);
+  color: var(--color-ink, #f5f2fa);
+  border: 1px solid #ffffff30;
   width: 100%;
   min-height: 44px;
   min-width: 0;
@@ -161,6 +186,7 @@
 }
 .reader-chapters {
   max-height: 48dvh;
+  scrollbar-gutter: stable;
 }
 body:has(.reader-dialog[open]) {
   overflow: hidden;
@@ -233,4 +259,12 @@ body:has(.reader-dialog[open]) {
 }
 .reader-dialog .grid label {
   align-self: start;
+}
+.lib-reader-nav :is(a, button) {
+  min-height: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader img {
+    transition: none;
+  }
 }

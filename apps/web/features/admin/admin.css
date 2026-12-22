@@ -16,6 +16,17 @@
   @apply box-border;
 }
 
+.admin :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--admin-violet);
+  outline-offset: 3px;
+}
+.admin :where(button, a, input, select) {
+  min-height: 44px;
+}
+.admin button {
+  white-space: normal;
+}
+
 .admin-header,
 .admin-panel,
 .admin-restricted {
@@ -62,7 +73,7 @@
 }
 
 .admin-tab {
-  @apply min-h-10.5 py-0 px-4 rounded-[10px] text-[#dedae8] text-[14px] font-[650];
+  @apply min-h-11 py-0 px-4 rounded-[10px] text-[#dedae8] text-[14px] font-[650];
   border: 1px solid var(--admin-line);
   background: var(--admin-surface);
   transition:
@@ -115,7 +126,7 @@
 .admin-btn-primary,
 .admin-btn-secondary,
 .admin-btn-danger {
-  @apply min-h-10.5 py-0 px-[15px] rounded-[9px] text-[13px] font-[650] whitespace-nowrap;
+  @apply min-h-11 py-0 px-[15px] rounded-[9px] text-[13px] font-[650] whitespace-nowrap;
 }
 
 .admin-btn-primary {
@@ -275,6 +286,13 @@
 }
 
 @media (max-width: 767px) {
+  .admin-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-tabs .admin-tab {
+    padding-inline: 6px;
+    overflow-wrap: anywhere;
+  }
   .admin-toolbar > .admin-btn-secondary,
   .admin-assign-form > .admin-btn-primary,
   .admin-card-actions > button {

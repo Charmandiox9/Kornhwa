@@ -183,7 +183,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
         <>
           <nav
             aria-label="Secciones del Estudio"
-            className="mb-4 flex flex-wrap gap-2 border-b border-white/10 pb-3"
+            className="mb-5 flex flex-wrap gap-2 border-b border-white/10 pb-4 max-[641px]:grid max-[641px]:grid-cols-2"
           >
             {(
               [
@@ -205,7 +205,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                 type="button"
                 aria-current={studioSection === id ? "page" : undefined}
                 onClick={() => setStudioSection(id)}
-                className={`min-h-10 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+                className={`min-h-11 rounded-xl px-3.5 text-sm font-semibold transition-colors max-[641px]:px-1 max-[641px]:last:col-span-2 ${
                   studioSection === id
                     ? "bg-[#362955] text-accent"
                     : "bg-[#171620] text-[#b4aec4] hover:text-white"
