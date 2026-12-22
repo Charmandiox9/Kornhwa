@@ -1,22 +1,33 @@
 # Kornhwa · Guía operativa de despliegue en Coolify / VM
 
-> Guía basada en [`compose.prod.yaml`](../compose.prod.yaml), [`.env.production.example`](../.env.production.example) y los hallazgos de [`AUDITORIA-FASE6.md`](AUDITORIA-FASE6.md).
+> Guía basada en [`compose.prod.yaml`](../compose.prod.yaml), [`.env.production.example`](../.env.production.example), [`INFRAESTRUCTURA.md`](INFRAESTRUCTURA.md) y el runbook de [`MONITORIZACION-RESPALDOS.md`](MONITORIZACION-RESPALDOS.md).
 
 ---
 
-## 1. Requisitos previos en el código antes de abrir tráfico
+## 1. Estado de endurecimiento y verificación previa (`preflight:prod`)
 
-Antes de usar `compose.prod.yaml` en producción, verificar estos puntos señalados en [`AUDITORIA-FASE6.md`](AUDITORIA-FASE6.md):
+Los bloqueantes antiguos de [`AUDITORIA-FASE6.md`](AUDITORIA-FASE6.md) ya están implementados en el código base:
 
-1. Comprobar que el worker y la API reciben la misma contraseña Redis que el servicio de cola.
-2. Verificar el valor de `TRUST_PROXY` y la dirección y esquema recibidos por la API detrás del proxy de Coolify.
-3. **Resiliencia puntual y descargas ZIP:** verificar el manejo de errores de `new URL(expected).origin` dentro de `apps/api/src/modules/studio/studio-access.service.ts` y la mitigación de memoria en `apps/api/src/modules/downloads/downloads.service.ts` (streaming ZIP o límite estricto de concurrencia).
+- **Redis autenticado en API y worker:** tanto `api` como `worker` leen `REDIS_PASSWORD` y se conectan contra Redis con `--requirepass` y política `noeviction`.
+- **Descargas ZIP por streaming con concurrencia acotada:** `apps/api/src/modules/downloads/downloads.service.ts` aplica contrapresión (`drain`) y límites configurables (`DOWNLOAD_MAX_CONCURRENT_GLOBAL`, por defecto `10`, y `DOWNLOAD_MAX_CONCURRENT_PER_USER`, por defecto `2`, devolviendo `429` al excederlos).
+- **Límites multimedia del worker:** configurables mediante `WORKER_MAX_IMAGE_WIDTH` (por defecto `2000`; `0` desactiva el recorte, rango `400–8000`) y `WORKER_WEBP_QUALITY` (por defecto `82`, rango `50–95`), junto con `WORKER_CONCURRENCY`, `WORKER_PDF_CONCURRENCY` y `WORKER_IMAGE_CONCURRENCY`.
+- **Apagado ordenado y logs:** comprobar en `compose.prod.yaml` que `stop_grace_period` dé margen suficiente al worker y a la API para cerrar trabajos y descargas activas sin truncarlos, y que los servicios críticos configuren rotación de logs con el driver `json-file` (`max-size` y `max-file`) para evitar llenar el disco de la VM.
+- **Proxy inverso:** mantener `TRUST_PROXY=1` (o el número exacto de saltos confiables delante de la API) y validar que `X-Forwarded-Proto` y `Host` lleguen intactos.
+
+Antes de cada despliegue o actualización en Coolify, ejecutar la verificación automática sobre el archivo de entorno de producción (sin imprimir secretos):
+
+```bash
+pnpm preflight:prod -- --env-file=/etc/kornhwa/prod.env
+```
+
+Si la comprobación devuelve error, corregir la variable o condición señalada antes de lanzar la nueva versión.
 
 ---
 
 ## 2. Configuración en Coolify (Docker Compose)
 
 ### 2.1 Origen, archivo Compose y variables de entorno
+
 1. Crear un recurso **Docker Compose** apuntando al repositorio y seleccionar **`compose.prod.yaml`** (no usar `compose.yaml`, que es exclusivo de desarrollo local y contiene `mailpit`).
 2. Cargar todas las variables de [`.env.production.example`](../.env.production.example) en **Environment Variables** de Coolify.
 3. Generar secretos independientes (nunca reutilizar `local-change-me`):
@@ -30,7 +41,9 @@ Antes de usar `compose.prod.yaml` en producción, verificar estos puntos señala
    - Mantener `MEDIA_API_HOST=api:4000`.
 
 ### 2.2 Volúmenes persistentes y privacidad de red
+
 Confirmar en Coolify que los siguientes volúmenes nombrados persisten entre redespliegues:
+
 - `postgres_data` → `/var/lib/postgresql/data` (incluido en backups)
 - `seaweed_data` → `/data` (incluido en backups)
 - `redis_data` → `/data` (AOF con `noeviction`)
@@ -39,7 +52,9 @@ Confirmar en Coolify que los siguientes volúmenes nombrados persisten entre red
 **Regla de red:** `postgres`, `redis`, `seaweedfs`, `seaweedfs-init` y `worker` no exponen puertos al host. Solo el proxy inverso de Coolify (Traefik/Caddy/Nginx) atiende `80/443` y reenvía internamente a `web:3000`, `api:4000` y, si aplica, `media:8080`.
 
 ### 2.3 Proxy inverso, TLS/HTTPS, cuerpo máximo y timeouts
+
 Configurar el dominio público con **HTTPS obligatorio (Let's Encrypt)** y redirección HTTP → HTTPS:
+
 - **Enrutamiento por rutas:**
   - `/api/*` → `http://api:4000` (conservando el prefijo `/api`, `Host`, `Origin`, `Cookie`, `X-Kornhwa` y `X-Forwarded-*`).
   - `/media/*` → `http://media:8080` (solo si se activa el perfil `media`; sin perfil `media`, `web`/`api` lo gestionan).
@@ -48,9 +63,10 @@ Configurar el dominio público con **HTTPS obligatorio (Let's Encrypt)** y redir
 - **Límites para subidas del Estudio (`/api/studio/chapters/*/import`):**
   - Tamaño máximo de cuerpo: **`>= 160 MB`** (el límite de la app es 150 MB + sobrecarga multipart).
   - Timeout de lectura/envío del proxy: **`>= 120 s`** (para lotes de 200 imágenes o PDFs de hasta 150 MB).
-  - Ejemplo Traefik (labels/middleware en Coolify si se personaliza): aumentar `buffering.maxRequestBodyBytes` (≥ 167772160) y `serversTransport.forwardingTimeouts.responseHeaderTimeout` (≥ 120s). Si el proxy delante de Traefik es Nginx/Cloudflare, ajustar `client_max_body_size 160m;` y `proxy_read_timeout 120s;`. *(Nota: Cloudflare en plan gratuito limita cargas a 100 MB; si se usa Cloudflare proxy, desactivar proxy naranja en el subdominio de carga o ajustar el límite).*
+  - Ejemplo Traefik (labels/middleware en Coolify si se personaliza): aumentar `buffering.maxRequestBodyBytes` (≥ 167772160) y `serversTransport.forwardingTimeouts.responseHeaderTimeout` (≥ 120s). Si el proxy delante de Traefik es Nginx/Cloudflare, ajustar `client_max_body_size 160m;` y `proxy_read_timeout 120s;`. _(Nota: Cloudflare en plan gratuito limita cargas a 100 MB; si se usa Cloudflare proxy, desactivar proxy naranja en el subdominio de carga o ajustar el límite)._
 
 ### 2.4 Migraciones y arranque inicial
+
 Antes de actualizar, guardar una copia verificable de PostgreSQL y de los objetos, y registrar las etiquetas de las imágenes anteriores. Probar la actualización sobre una copia. Mantener las migraciones compatibles con la versión anterior durante la transición.
 
 Compose ejecuta el servicio temporal `migrate` con la misma imagen de la API y `prisma migrate deploy`. Tanto API como worker esperan su salida satisfactoria. Si se inicia la imagen fuera de Compose, ejecutar la migración explícitamente antes de iniciar ambos procesos. Evitar ejecuciones simultáneas o migraciones al reiniciar cada réplica.
@@ -60,6 +76,7 @@ Si falla, detener la actualización y revisar `docker compose -f compose.prod.ya
 - `/api/health` y `/api/health/live` verifican el proceso.
 - `/api/health/ready` comprueba PostgreSQL y las columnas de metadatos de obra con plazo de dos segundos. Compose espera esta señal.
 - `/api/admin/dependencies` requiere administración y comprueba acceso al bucket y respuesta PING de Redis. Si alguno se degrada, revisar almacenamiento o cola antes de recibir importaciones. Estos diagnósticos no detienen el catálogo ni certifican que el worker procese trabajos.
+- El detalle de monitorización continua, umbrales de alerta y respuesta a incidentes está en [`MONITORIZACION-RESPALDOS.md`](MONITORIZACION-RESPALDOS.md).
 
 El servicio one-shot `seaweedfs-init` esperará automáticamente a `seaweedfs` saludable y creará el bucket privado `${S3_BUCKET}` si aún no existe antes de arrancar `api` y `worker`.
 
@@ -70,7 +87,9 @@ El servicio one-shot `seaweedfs-init` esperará automáticamente a `seaweedfs` s
 La verificación de correo (`requireEmailVerification: true`) y la recuperación de contraseña dependen del transporte SMTP configurado en `apps/api/src/modules/auth/auth.service.ts`.
 
 ### 3.1 Registros DNS mínimos del dominio remitente (`SMTP_FROM`)
+
 Configurar en el panel DNS del dominio usado en `SMTP_FROM` (recomendado un subdominio dedicado como `mail.tu-dominio.com`):
+
 1. **SPF (`TXT`):** autoriza únicamente a tu proveedor/servidor SMTP (ejemplo: `v=spf1 include:<proveedor> ~all`).
 2. **DKIM (`TXT` o `CNAME`):** clave pública proporcionada por el proveedor SMTP para firmar los mensajes salientes.
 3. **DMARC (`TXT` en `_dmarc.tu-dominio.com`):** comenzar en monitoreo y endurecer tras validar entrega:
@@ -78,7 +97,9 @@ Configurar en el panel DNS del dominio usado en `SMTP_FROM` (recomendado un subd
    - Estable: `v=DMARC1; p=quarantine; rua=mailto:postmaster@tu-dominio.com`
 
 ### 3.2 Proveedores recomendados y puertos
+
 En muchos VPS los puertos salientes 25 y a veces 587 están restringidos; comprobar conectividad desde la VM antes de desplegar:
+
 - **Resend / Postmark / Brevo / Amazon SES:** ofrecen relay SMTP autenticado por **puerto `465` (TLS implícito)** o **`587` (STARTTLS)** con verificación DNS guiada.
 - Tras desplegar, probar registro real con verificación de enlace y flujo de recuperación de contraseña antes de habilitar registro público.
 
@@ -87,16 +108,18 @@ En muchos VPS los puertos salientes 25 y a veces 587 están restringidos; compro
 ## 4. Primer administrador (`bootstrap-admin.mjs`) y rotación de secretos
 
 ### 4.1 Provisionar el primer `ADMIN`
+
 1. Registrar normalmente la cuenta fundadora en la interfaz web y completar la **verificación por correo electrónico**.
 2. Ejecutar el script idempotente desde el contenedor `api`:
    ```bash
    docker compose -f compose.prod.yaml exec api \
      node scripts/bootstrap-admin.mjs --email=fundador@tu-dominio.com
    ```
-   *(Alternativa en host con `@kornhwa/database` compilado y acceso a `DATABASE_URL`: `ADMIN_EMAIL=fundador@tu-dominio.com node scripts/bootstrap-admin.mjs`).*
+   _(Alternativa en host con `@kornhwa/database` compilado y acceso a `DATABASE_URL`: `ADMIN_EMAIL=fundador@tu-dominio.com node scripts/bootstrap-admin.mjs`)._
 3. El script verifica que el correo esté confirmado (`emailVerified = true`), inserta `ADMIN` en `"UserRole"` solo si no existía y registra `AuditEvent` (`ROLE_GRANTED`, `metadata: { role: "ADMIN", bootstrap: true }`).
 
 ### 4.2 Rotación periódica de secretos
+
 - **`BETTER_AUTH_SECRET`:** actualizar en Coolify y reiniciar `api`. Invalida sesiones y tokens de correo activos.
 - **`POSTGRES_PASSWORD` / `DATABASE_URL`:** ejecutar `ALTER USER <usuario> WITH PASSWORD '<nueva>';` en PostgreSQL, actualizar ambas variables en Coolify y redesplegar `postgres`, `api` y `worker`.
 - **`REDIS_PASSWORD`:** actualizar variable y reiniciar `redis`, `api` y `worker` en la misma ventana.
@@ -108,6 +131,7 @@ En muchos VPS los puertos salientes 25 y a veces 587 están restringidos; compro
 ## 5. Copias de seguridad externas y ensayo de restauración
 
 ### 5.1 Programación de `scripts/backup-prod.sh`
+
 Guardar `BACKUP_ENCRYPTION_PASSPHRASE` en un archivo protegido fuera del repo (p. ej. `/etc/kornhwa/backup.env` con `chmod 600`) y programar cron diario en el host de la VM (y copiar el `.tar.gz.enc` + `.sha256` fuera de la VM hacia almacenamiento externo con `rclone` o `rsync`/SSH):
 
 ```cron
@@ -116,6 +140,7 @@ Guardar `BACKUP_ENCRYPTION_PASSPHRASE` en un archivo protegido fuera del repo (p
 ```
 
 ### 5.2 Ensayo obligatorio de restauración (`scripts/restore-drill.sh`)
+
 Ejecutar periódicamente (y **obligatoriamente antes de abrir producción**) para comprobar que un respaldo real restaura sin errores en un proyecto Compose aislado (`kornhwa-drill-*`) sin afectar producción:
 
 ```bash
@@ -124,13 +149,35 @@ ENV_FILE=/etc/kornhwa/prod.env ./scripts/restore-drill.sh \
   /var/backups/kornhwa/kornhwa-backup-<TIMESTAMP>.tar.gz.enc
 ```
 
-El script valida el SHA-256, descifra con `openssl enc -d -aes-256-cbc -pbkdf2`, restaura `/data` de SeaweedFS y `postgres.dump`, verifica conteos SQL, confirma respuesta HTTP `403` anónima en S3 y comprueba `HeadObject` autenticado sobre una muestra de páginas restauradas antes de destruir los recursos temporales del ensayo.
+El script valida el SHA-256, descifra con `openssl enc -d -aes-256-cbc -pbkdf2`, restaura `/data` de SeaweedFS y `postgres.dump`, verifica conteos SQL, confirma respuesta HTTP `403` anónima en S3 y comprueba `HeadObject` autenticado sobre una muestra de `Page.objectKey` y `Chapter.coverObjectKey` restaurados antes de destruir los recursos temporales del ensayo. Para el flujo completo de copias externas, higiene S3 y runbook de incidentes, consultar [`MONITORIZACION-RESPALDOS.md`](MONITORIZACION-RESPALDOS.md).
 
 ---
 
-## 6. Acciones manuales obligatorias fuera del repositorio
+## 6. Checklist compacto de salida a producción y rollback
+
+### Salida a producción (go-live)
+
+- [ ] `pnpm preflight:prod -- --env-file=/etc/kornhwa/prod.env` termina sin errores.
+- [ ] Etiquetas de imágenes anteriores anotadas y copia previa verificada con `scripts/backup-prod.sh`.
+- [ ] Secretos independientes cargados en Coolify; `postgres`, `redis`, `seaweedfs` y `worker` sin puertos expuestos al host.
+- [ ] Proxy con HTTPS obligatorio, `>= 160 MB` de cuerpo máximo y `>= 120 s` de timeout en `/api/studio/chapters/*/import`.
+- [ ] `migrate` y `seaweedfs-init` completados con éxito; `/api/health/ready` devuelve `200` y `/api/admin/dependencies` reporta PostgreSQL, Redis y S3 operativos.
+- [ ] DNS (`SPF`, `DKIM`, `DMARC`) y entrega SMTP probados (verificación de correo y recuperación de contraseña).
+- [ ] Primer `ADMIN` aprovisionado con `scripts/bootstrap-admin.mjs`.
+- [ ] Cron de `backup-prod.sh` activo con destino externo (`BACKUP_OFFSITE_CMD` o equivalente) y al menos un `restore-drill.sh` superado.
+- [ ] Prueba de importación de PDF representativo completada vigilando RAM del `worker` (`mem_limit: 2048m`), `stop_grace_period` y rotación `json-file`.
+
+### Rollback rápido
+
+1. **Con esquema compatible:** revertir en Coolify las etiquetas de `API_IMAGE`, `WORKER_IMAGE` y `WEB_IMAGE` a la versión anterior anotada, redesplegar y validar `/api/health/ready`, `/api/admin/dependencies` y un flujo de lectura/descarga.
+2. **Con esquema incompatible o migración corrupta:** no ejecutar `prisma migrate reset` ni mezclar réplicas de versiones distintas. Activar ventana de mantenimiento, restaurar la copia previa coordinada (SeaweedFS + PostgreSQL) en un entorno aislado siguiendo [`MONITORIZACION-RESPALDOS.md`](MONITORIZACION-RESPALDOS.md), verificar integridad y denegación anónima `403`, y solo entonces conmutar tráfico.
+
+---
+
+## 7. Acciones manuales obligatorias fuera del repositorio
 
 Los siguientes pasos **no pueden automatizarse dentro de Git** y requieren ejecución manual del operador:
+
 1. Crear el proyecto/recurso Docker Compose en **Coolify**, asignar dominio y activar TLS/HTTPS + límites de proxy (`>= 160 MB`, `>= 120 s`).
 2. Generar e introducir todos los secretos reales en **Environment Variables** de Coolify y en `/etc/kornhwa/backup.env` en la VM.
 3. Configurar registros DNS (`A/AAAA`, `SPF`, `DKIM`, `DMARC`) y verificar el dominio remitente en el proveedor SMTP elegido.
