@@ -331,7 +331,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                 </div>
               </div>
 
-              <div className="pub-chapter-head">
+              <div className="pub-chapter-head mb-3">
                 <h2>Capítulos ({work.chapters.length})</h2>
                 <button
                   type="button"
@@ -362,7 +362,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                   </label>
                   <button
                     type="button"
-                    className="flex size-9 flex-none items-center justify-center rounded-[9px] border border-white/15 bg-[#1b1a23] text-[#d6d3e2] hover:border-accent hover:text-accent"
+                    className="flex size-11 flex-none items-center justify-center rounded-[10px] border border-white/15 bg-[#1b1a23] text-[#d6d3e2] transition-colors hover:border-accent hover:text-accent"
                     aria-label={
                       chapterOrder === "asc"
                         ? "Ordenar de más reciente a más antiguo"
@@ -384,7 +384,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                 </div>
               )}
 
-              <div className="pub-chapter-list grid max-h-[56vh] gap-1.5 overflow-y-auto pr-1">
+              <div className="pub-chapter-list grid max-h-[56vh] gap-2 overflow-y-auto">
                 {visibleChapters.map((c) => {
                   const live = getChapterLiveStatus(c);
                   const chapterCoverSrc = c.coverUrl
@@ -412,12 +412,13 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                         )}
                       </span>
                       <span className="pub-chapter-body">
-                        <span className="pub-chapter-name text-[13px] font-semibold wrap-anywhere">
-                          Cap. {c.number}
-                          {c.title ? ` · ${c.title}` : ""}
-                        </span>
-                        <span className="pub-chapter-sub flex items-center justify-between flex-wrap gap-1.5 w-full">
-                          <small className={`pub-live-pill is-${live.tone}`}>
+                        <span className="flex w-full items-center justify-between gap-2">
+                          <strong className="truncate text-[13.5px] font-semibold tracking-normal text-[#f5f2fc]">
+                            Cap. {c.number}
+                          </strong>
+                          <small
+                            className={`pub-live-pill is-${live.tone} shrink-0`}
+                          >
                             {(live.tone === "queued" ||
                               live.tone === "processing") && (
                               <LoaderCircle
@@ -428,9 +429,16 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                             )}
                             {live.label}
                           </small>
-                          <small className="pub-chapter-pages">
+                        </span>
+                        <span className="flex w-full items-center justify-between gap-2 text-[11.5px] text-[#9e99b0]">
+                          <span className="pub-chapter-pages shrink-0 tabular-nums">
                             {formatPagesCount(c.pages.length)}
-                          </small>
+                          </span>
+                          {c.title && (
+                            <span className="min-w-0 truncate text-right text-[#8d87a1]">
+                              {c.title}
+                            </span>
+                          )}
                         </span>
                       </span>
                     </button>

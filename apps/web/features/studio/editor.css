@@ -122,25 +122,49 @@
   align-self: start;
 }
 .pub-chapter-head {
-  margin: 18px 0 10px;
+  margin: 18px 0 12px;
 }
 .pub-chapter-head h2 {
   @apply text-[15px] m-0;
 }
 .pub-chapter-head button {
-  @apply min-w-9.5 min-h-9.5 rounded-[8px];
+  @apply min-w-11 min-h-11 rounded-[10px];
   border: 1px solid var(--pub-line);
   background: #231f2e;
 }
+.pub-chapter-list {
+  scrollbar-width: thin;
+  scrollbar-color: #4a3f63 transparent;
+  padding-right: 4px;
+}
+.pub-chapter-list::-webkit-scrollbar {
+  width: 6px;
+}
+.pub-chapter-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pub-chapter-list::-webkit-scrollbar-thumb {
+  background: #3f3752;
+  border-radius: 999px;
+}
+.pub-chapter-list::-webkit-scrollbar-thumb:hover {
+  background: #5a4c78;
+}
 .pub-chapter {
-  @apply flex items-start justify-start gap-2.5 w-full py-2.5 px-[11px] rounded-[9px] text-left text-[#e8e4ef];
-  border: 1px solid transparent;
+  @apply flex items-center justify-start gap-2.5 w-full text-left text-[#e8e4ef];
+  background: #181620;
+  border: 1px solid #292536;
+  border-radius: 11px;
+  padding: 8px 10px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 .pub-chapter-thumb {
-  @apply w-9 flex-none rounded-[6px] overflow-hidden grid;
+  @apply w-10 flex-none rounded-[7px] overflow-hidden grid;
   aspect-ratio: 0.72;
   background: #121018;
-  border: 1px solid #ffffff14;
+  border: 1px solid #ffffff1a;
   place-items: center;
   color: var(--pub-muted);
 }
@@ -148,19 +172,26 @@
   @apply block w-full h-full object-cover;
 }
 .pub-chapter-body {
-  @apply flex flex-col items-start gap-1.5 min-w-0 flex-1;
+  @apply flex flex-col items-start gap-1 min-w-0 flex-1;
 }
-.pub-chapter:hover,
-.pub-chapter.selected {
-  background: #30283e;
-  border-color: #4b3d64;
+.pub-chapter:hover {
+  background: #231f30;
+  border-color: #463b60;
 }
 .pub-chapter.selected {
-  box-shadow: inset 3px 0 var(--pub-violet);
+  background: #2b233d;
+  border-color: #6b559c;
+  box-shadow: inset 3px 0 0 var(--pub-violet);
+}
+.pub-chapter .pub-live-pill {
+  letter-spacing: 0;
+  line-height: 1.2;
+  padding: 2px 7px;
+  font-size: 10.5px;
 }
 .pub-chapter-pages {
-  @apply text-[11px];
-  color: var(--pub-muted);
+  @apply text-[11.5px] text-[#9e99b0];
+  font-variant-numeric: tabular-nums;
 }
 .pub-muted,
 .pub-empty p {
