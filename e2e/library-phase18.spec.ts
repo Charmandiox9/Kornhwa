@@ -68,6 +68,13 @@ test("Notificaciones permiten marcar individual y todas con teclado", async ({
     }
     if (pathname === "/api/library/notifications/read-all") {
       for (const n of notifications) n.read = true;
+      if (notifications.length === 2)
+        notifications.unshift({
+          ...notifications[0],
+          id: "ch3",
+          number: "3",
+          read: false,
+        });
       return route.fulfill({ json: { readAll: true, marked: 2 } });
     }
     if (pathname === "/api/library/collection")
@@ -96,6 +103,10 @@ test("Notificaciones permiten marcar individual y todas con teclado", async ({
   ).toBeVisible();
   await page.getByRole("button", { name: "Marcar todas" }).click();
   await expect(
+    page.getByRole("button", { name: "Marcar capítulo 3 como leído" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Marcar todas" }).click();
+  await expect(
     page.getByRole("button", { name: "Notificaciones", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
@@ -104,12 +115,70 @@ test("Notificaciones permiten marcar individual y todas con teclado", async ({
   ).toHaveCount(0);
 });
 
+test("La importación divide notas multibyte y permite reintentar tras un fallo parcial", async ({
+  page,
+}) => {
+  const ids = new Set<string>();
+  let failOnce = true;
+  await page.route("**/api/**", async (route) => {
+    const req = route.request();
+    const { pathname } = new URL(req.url());
+    if (pathname === "/api/me") return route.fulfill({ json: user });
+    if (pathname === "/api/library/import") {
+      expect(req.postDataBuffer()!.length).toBeLessThan(100 * 1024);
+      if (ids.size && failOnce) {
+        failOnce = false;
+        return route.fulfill({ status: 503, json: { message: "Reintenta" } });
+      }
+      const { collection, favorites } = req.postDataJSON();
+      for (const entry of collection) ids.add(entry.workId);
+      return route.fulfill({
+        json: {
+          importedCollection: collection.length,
+          importedFavorites: favorites.length,
+          omittedCollection: 0,
+          omittedFavorites: 0,
+        },
+      });
+    }
+    if (["/api/library/collection", "/api/library/lists"].includes(pathname))
+      return route.fulfill({ json: [] });
+    return route.fulfill({ json: { items: [], total: 0, unread: 0 } });
+  });
+  await page.goto("/mi-biblioteca");
+  await page.getByRole("button", { name: "Solo esenciales" }).click();
+  const collection = Array.from({ length: 501 }, (_, i) => ({
+    workId: "w-" + i,
+    status: "READING",
+    note: "本".repeat(400),
+  }));
+  const file = {
+    name: "biblioteca.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        collection,
+        favorites: collection.map((row) => row.workId),
+      }),
+    ),
+  };
+  const input = page.getByLabel("Importar biblioteca JSON");
+  await input.setInputFiles(file);
+  await expect(page.getByText(/Importación parcial/)).toBeVisible();
+  await input.setInputFiles(file);
+  await expect(
+    page.getByText(/Importadas 501 obras y 501 favoritos/),
+  ).toBeVisible();
+  expect(ids.size).toBe(501);
+});
+
 for (const width of [360, 768, 1440]) {
   test(`Organizador de obra y listas personales a ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
     let favorite = false;
+    let readThrough = false;
     let rating: number | null = null;
     const lists: { id: string; name: string; works: string[] }[] = [
       { id: "l1", name: "Favoritas de invierno", works: [] },
@@ -121,7 +190,9 @@ for (const width of [360, 768, 1440]) {
       if (pathname === "/api/library/notifications")
         return route.fulfill({ json: { unread: 0, total: 0, items: [] } });
       if (pathname === "/api/catalog/works/luna")
-        return route.fulfill({ json: sampleWork });
+        return route.fulfill({
+          json: { ...sampleWork, chapters: sampleWork.chapters.slice(0, 1) },
+        });
       if (pathname === "/api/catalog/works/luna/chapters")
         return route.fulfill({
           json: {
@@ -152,13 +223,17 @@ for (const width of [360, 768, 1440]) {
               version: 1,
               updatedAt: "2026-12-10T00:00:00Z",
             },
-            readChapterIds: [],
+            savedChapter: { id: "ch1", number: "1" },
+            nextUnreadChapter: readThrough ? null : { id: "ch2", number: "2" },
+            readChapterIds: readThrough ? ["ch1", "ch2"] : ["ch1"],
           },
         });
-      if (pathname === "/api/library/read-up-to/ch2")
+      if (pathname === "/api/library/read-up-to/ch2") {
+        readThrough = true;
         return route.fulfill({
           json: { workId: "luna", chapterIds: ["ch1", "ch2"], markedCount: 2 },
         });
+      }
       if (pathname === "/api/library/organizer")
         return route.fulfill({
           json: {
@@ -271,6 +346,9 @@ for (const width of [360, 768, 1440]) {
 
     await page.goto("/obra/luna");
     await page.getByRole("button", { name: "Solo esenciales" }).click();
+    await expect(
+      page.getByRole("link", { name: "Continuar Cap. 2" }),
+    ).toHaveAttribute("href", "/leer/ch2");
     await page.getByRole("button", { name: "Añadir a favoritos" }).click();
     await expect(
       page.getByRole("button", { name: "En favoritos" }),

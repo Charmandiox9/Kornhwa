@@ -256,9 +256,17 @@ try {
 
   const workDetail = await call(anonCtx.request, "catalog/works/" + workId);
   assert.equal(workDetail.id, workId);
-  assert.equal(workDetail.chapters.length, 2);
+  assert.equal(workDetail.chapterCount, 2);
   assert.deepEqual(
     workDetail.chapters.map((c) => c.id),
+    [cap1Id],
+  );
+  const chapters = await call(
+    anonCtx.request,
+    "catalog/works/" + workId + "/chapters?order=asc",
+  );
+  assert.deepEqual(
+    chapters.items.map((c) => c.id),
     [cap1Id, cap2Id],
   );
 
@@ -337,6 +345,8 @@ try {
   assert.equal(workStateB.collection, null);
   assert.equal(workStateB.progress, null);
   assert.deepEqual(workStateB.readChapterIds, []);
+  assert.equal(workStateB.savedChapter, null);
+  assert.equal(workStateB.nextUnreadChapter.id, cap1Id);
 
   // Lector A marca COMPLETED y elimina de la colección conservando progreso y leídos
   const completed = await readerA.req("library/collection/" + workId, "PUT", {
@@ -361,6 +371,8 @@ try {
   assert.equal(workStateA.progress.chapterId, cap1Id);
   assert.equal(workStateA.progress.pageId, page2.stableId);
   assert.ok(workStateA.readChapterIds.includes(cap1Id));
+  assert.equal(workStateA.savedChapter.id, cap1Id);
+  assert.equal(workStateA.nextUnreadChapter.id, cap2Id);
   console.log(
     "OK · colección, progreso optimista 409, capítulos leídos, aislamiento y conservación tras quitar de lista",
   );

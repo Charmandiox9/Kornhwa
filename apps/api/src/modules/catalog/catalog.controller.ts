@@ -26,8 +26,10 @@ export class CatalogController {
     @Query("genre") genre?: string,
     @Query("status") status?: string,
     @Query("demography") demography?: string,
+    @Query("limit") limit?: string,
+    @Query("page") page?: string,
   ) {
-    return this.service.list(q, type, genre, status, demography);
+    return this.service.list(q, type, genre, status, demography, limit, page);
   }
 
   @Get("summary")

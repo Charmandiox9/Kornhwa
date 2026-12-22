@@ -56,9 +56,11 @@ const workSummarySelect = {
   featured: true,
   aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
   genres: { select: { genre: { select: { name: true } } } },
+  _count: { select: { chapters: { where: published } } },
   chapters: {
     where: published,
-    orderBy: { editorialOrder: "asc" as const },
+    orderBy: [{ editorialOrder: "asc" as const }, { id: "asc" as const }],
+    take: 1,
     select: {
       ...chapterFields,
       currentRevision: {
@@ -92,6 +94,7 @@ const toWorkSummary = ({
   coverObjectKey,
   ...work
 }: WorkSummaryRow) => {
+  const { _count, ...metadata } = work;
   const live = chapters.filter(
     (c) =>
       c.currentRevision?.chapterId === c.id && c.currentRevision.pages.length,
@@ -99,7 +102,8 @@ const toWorkSummary = ({
   if (!live.length) return null;
   const firstPublishedPageId = live[0].currentRevision!.pages[0].id;
   return {
-    ...work,
+    ...metadata,
+    chapterCount: _count.chapters,
     type: String(work.type),
     status: String(work.status),
     genres: genres.map((g) => g.genre.name),
@@ -394,13 +398,22 @@ export class CatalogService {
     genre?: string,
     status?: string,
     demography?: string,
+    limitParam?: string,
+    pageParam?: string,
   ) {
+    const take = parseLimit(limitParam, 24, 100);
+    const page = Number(pageParam ?? 1);
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) {
+      throw new BadRequestException("Página no válida.");
+    }
     const where = this.buildWorkFilter(q, type, genre, status, demography);
     if (!where) return [];
 
     const rows = await this.db.work.findMany({
       where,
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take,
+      skip: (page - 1) * take,
       select: workSummarySelect,
     });
     return rows.flatMap((row) => {
@@ -1009,7 +1022,7 @@ export class CatalogService {
     if (!idPattern.test(id)) {
       throw new NotFoundException("Esta obra no está disponible.");
     }
-    return this.cachedPublic(`work:${id}`, 300, async () => {
+    return this.cachedPublic(`work:v2:${id}`, 300, async () => {
       const row = await this.db.work.findFirst({
         where: { id, ...visible, chapters: { some: published } },
         select: workSummarySelect,
@@ -1018,7 +1031,17 @@ export class CatalogService {
       if (!summary) {
         throw new NotFoundException("Esta obra no está disponible.");
       }
-      return summary;
+      const latest = await this.db.chapter.findFirst({
+        where: { workId: id, ...published, work: visible },
+        orderBy: [{ editorialOrder: "desc" }, { id: "desc" }],
+        select: { id: true, coverObjectKey: true },
+      });
+      return {
+        ...summary,
+        latestChapterCoverUrl: latest?.coverObjectKey
+          ? `/api/media/chapters/${latest.id}/cover`
+          : null,
+      };
     });
   }
 
@@ -1051,29 +1074,36 @@ export class CatalogService {
       throw new NotFoundException("Este capítulo no está disponible.");
     }
 
-    const siblings = await this.db.chapter.findMany({
-      where: { workId: chapter.work.id, ...published },
-      orderBy: { editorialOrder: "asc" },
-      select: {
-        id: true,
-        currentRevision: {
-          select: {
-            chapterId: true,
-            pages: { take: 1, select: { id: true } },
+    const neighbor = async (previous: boolean) => {
+      const row = await this.db.chapter.findFirst({
+        where: {
+          workId: chapter.work.id,
+          ...published,
+          editorialOrder: previous
+            ? { lt: chapter.editorialOrder }
+            : { gt: chapter.editorialOrder },
+        },
+        orderBy: { editorialOrder: previous ? "desc" : "asc" },
+        select: {
+          id: true,
+          currentRevision: {
+            select: {
+              chapterId: true,
+              pages: { take: 1, select: { id: true } },
+            },
           },
         },
-      },
-    });
-    const liveSiblings = siblings.filter(
-      (c) =>
-        c.currentRevision?.chapterId === c.id && c.currentRevision.pages.length,
-    );
-    const index = liveSiblings.findIndex((c) => c.id === chapter.id);
-    const prevChapterId = index > 0 ? liveSiblings[index - 1].id : null;
-    const nextChapterId =
-      index >= 0 && index < liveSiblings.length - 1
-        ? liveSiblings[index + 1].id
+      });
+      return row &&
+        row.currentRevision?.chapterId === row.id &&
+        row.currentRevision.pages.length
+        ? row.id
         : null;
+    };
+    const [prevChapterId, nextChapterId] = await Promise.all([
+      neighbor(true),
+      neighbor(false),
+    ]);
 
     const { currentRevision, coverObjectKey, ...info } = chapter;
     return {

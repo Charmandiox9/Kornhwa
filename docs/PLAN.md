@@ -1,5 +1,13 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 22 · Bibliotecas grandes, caché y paginación (22 de diciembre de 2026)
+
+- **Biblioteca.** La web divide el JSON en solicitudes de hasta 100 entradas por lista y 90 KiB. La API consulta la visibilidad por lotes, devuelve cantidades importadas y omitidas y admite reintentos por obra. La importación no es atómica entre lotes. Si falla, volver a importar el mismo archivo conserva una sola entrada por usuario y obra.
+- **Avisos.** Marcar todas procesa grupos de 500 hasta agotar los avisos pendientes publicados al iniciar la acción. La campana vuelve a consultar el contador para conservar los avisos nuevos.
+- **Catálogo.** El listado anterior `GET /api/catalog` conserva el array y admite `page` desde 1 y `limit` de 24 por defecto, máximo 100. Tanto el listado como `GET /api/catalog/works/:id` incluyen solo el primer capítulo en `chapters` y el total en `chapterCount`. Consumir `GET /api/catalog/works/:id/chapters` con cursor para recorrer el resto. La ficha añade `latestChapterCoverUrl`. Desplegar la web junto con la API. La ruta privada de estado por obra añade `savedChapter` y `nextUnreadChapter`. El lector consulta los dos vecinos por orden editorial.
+- **Redis.** API y worker deben apuntar a la misma base de caché. Ambos dan prioridad a `REDIS_URL` y admiten las variables de host, puerto y contraseña de Compose. El worker usa una conexión independiente de BullMQ con `ioredis` y tiempo de espera limitado. La publicación programada y manual invalidan tras confirmar la transacción. También se invalidan cambios de metadatos, portadas, colección y valoraciones. Ante fallo de invalidación pueden quedar datos anteriores hasta expirar la clave.
+- **Auditoría.** Se corrigió una consulta sin límite en el estado privado y la invalidación manual dentro de la transacción. Pasaron 57 pruebas de API, 22 de worker y 38 de navegador con API simulada, incluidas las vistas de 360, 768 y 1440 px. Queda pendiente el ensayo con PostgreSQL y Redis reales, incluyendo publicaciones simultáneas, y verificar el empaquetado en la VM por la advertencia de rutas largas de Turbo en Windows. Sin migraciones de esquema.
+
 ## Fase 21 · Valoraciones de obras (22 de diciembre de 2026)
 
 - **Datos.** Aplicar la migración `20261222140000_work_ratings` antes de actualizar la API. Se añade el modelo `WorkRating` (`userId`, `workId`, `score` con restricción `CHECK ("score" BETWEEN 1 AND 5)` e índice por `workId`).

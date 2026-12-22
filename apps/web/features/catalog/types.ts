@@ -37,6 +37,8 @@ export type WorkSummary = {
   downloadsEnabled?: boolean;
   featured?: boolean;
   cover: string;
+  chapterCount?: number;
+  latestChapterCoverUrl?: string | null;
   chapters: ChapterSummary[];
 };
 
@@ -69,6 +71,8 @@ export type ReadingProgress = {
 };
 
 export type LibraryWorkState = {
+  savedChapter?: Pick<ChapterSummary, "id" | "number"> | null;
+  nextUnreadChapter?: Pick<ChapterSummary, "id" | "number"> | null;
   collection: { status: CollectionStatus; updatedAt: string } | null;
   progress: ReadingProgress | null;
   readChapterIds: string[];

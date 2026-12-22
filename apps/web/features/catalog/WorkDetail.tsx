@@ -55,6 +55,7 @@ export function WorkDetail({
     ratingCount?: number;
   }>(workPath && work ? workPath + "/stats" : null);
   const [library, setLibrary] = useState<LibraryWorkState | null>(null);
+  const [readVersion, setReadVersion] = useState(0);
   const [libraryError, setLibraryError] = useState("");
   const [savingCollection, setSavingCollection] = useState(false);
   const [collectionMessage, setCollectionMessage] = useState("");
@@ -94,7 +95,7 @@ export function WorkDetail({
     const controller = new AbortController();
     void loadLibrary(id, controller.signal);
     return () => controller.abort();
-  }, [id, user?.id, loadLibrary]);
+  }, [id, user?.id, loadLibrary, readVersion]);
 
   async function handleCollectionChange(nextValue: string) {
     if (!work || !user) return;
@@ -108,6 +109,7 @@ export function WorkDetail({
           { method: "DELETE" },
         );
         setLibrary((prev) => ({
+          ...prev,
           collection: null,
           progress: prev?.progress ?? null,
           readChapterIds: prev?.readChapterIds ?? [],
@@ -127,6 +129,7 @@ export function WorkDetail({
           body: JSON.stringify({ status }),
         });
         setLibrary((prev) => ({
+          ...prev,
           collection: { status: saved.status, updatedAt: saved.updatedAt },
           progress: prev?.progress ?? null,
           readChapterIds: prev?.readChapterIds ?? [],
@@ -164,11 +167,13 @@ export function WorkDetail({
           ? Array.from(new Set([...existing, chapterId]))
           : existing.filter((entry) => entry !== chapterId);
         return {
+          ...prev,
           collection: prev?.collection ?? null,
           progress: prev?.progress ?? null,
           readChapterIds: nextRead,
         };
       });
+      setReadVersion((version) => version + 1);
       sileo.success({
         title: response.read
           ? "Capítulo marcado como leído"
@@ -203,12 +208,14 @@ export function WorkDetail({
         method: "POST",
       });
       setLibrary((prev) => ({
+        ...prev,
         collection: prev?.collection ?? null,
         progress: prev?.progress ?? null,
         readChapterIds: Array.from(
           new Set([...(prev?.readChapterIds ?? []), ...response.chapterIds]),
         ),
       }));
+      setReadVersion((version) => version + 1);
       sileo.success({
         title: `Marcados ${response.markedCount} capítulos como leídos`,
       });
@@ -253,15 +260,19 @@ export function WorkDetail({
 
   const progressChapter = useMemo(() => {
     if (!work || (!library?.progress?.chapterId && !readSet.size)) return null;
-    const saved = library?.progress?.chapterId
-      ? (work.chapters.find((c) => c.id === library.progress?.chapterId) ??
-        null)
-      : null;
+    const saved =
+      library?.savedChapter === undefined
+        ? work.chapters.find((c) => c.id === library?.progress?.chapterId)
+        : library.savedChapter;
     if (saved && !readSet.has(saved.id)) return saved;
-    const nextUnread = work.chapters.find((c) => !readSet.has(c.id)) ?? null;
+    const nextUnread =
+      library?.nextUnreadChapter === undefined
+        ? work.chapters.find((c) => !readSet.has(c.id))
+        : library.nextUnreadChapter;
     return nextUnread ?? saved;
-  }, [work, library?.progress?.chapterId, readSet]);
+  }, [work, library, readSet]);
 
+  const chapterCount = work?.chapterCount ?? work?.chapters.length ?? 0;
   const firstChapter = work?.chapters[0] ?? null;
   const currentCollectionStatus = library?.collection?.status ?? "";
   const typeLabel = work ? (WORK_TYPE_LABELS[work.type] ?? work.type) : "";
@@ -302,7 +313,7 @@ export function WorkDetail({
               style={{
                 backgroundImage:
                   "url(" +
-                  (work.chapters.at(-1)?.coverUrl || workCover(work)) +
+                  (work.latestChapterCoverUrl || workCover(work)) +
                   ")",
               }}
             />
@@ -335,8 +346,8 @@ export function WorkDetail({
                 <div className="work-metrics">
                   <span>
                     <LibraryBig size={16} />
-                    {work.chapters.length}{" "}
-                    {work.chapters.length === 1 ? "capítulo" : "capítulos"}
+                    {chapterCount}{" "}
+                    {chapterCount === 1 ? "capítulo" : "capítulos"}
                   </span>
                   {stats.result && (
                     <span>
@@ -581,9 +592,7 @@ export function WorkDetail({
 
           <WorkChapters
             work={work}
-            totalChapters={
-              stats.result?.publishedChapters ?? work.chapters.length
-            }
+            totalChapters={stats.result?.publishedChapters ?? chapterCount}
             readSet={readSet}
             lastReadChapterId={library?.progress?.chapterId ?? null}
             togglingChapterIds={togglingChapterIds}
