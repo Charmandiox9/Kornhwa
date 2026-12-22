@@ -279,6 +279,30 @@ for (const width of [360, 768, 1440]) {
             chapters: [work.latestChapter, second.latestChapter],
           },
         });
+      if (pathname === "/api/catalog/works/sol/chapters") {
+        const order = searchParams.get("order") === "asc" ? "asc" : "desc";
+        const q = (searchParams.get("q") ?? "").trim();
+        const cursor = searchParams.get("cursor");
+        const all =
+          order === "asc"
+            ? [work.latestChapter, second.latestChapter]
+            : [second.latestChapter, work.latestChapter];
+        const filtered = q ? all.filter((c) => c.number.includes(q)) : all;
+        const paged =
+          !q && !cursor && order === "desc"
+            ? [filtered[0]]
+            : cursor
+              ? [filtered[1]]
+              : filtered;
+        const hasMore = !q && !cursor && order === "desc";
+        return r.fulfill({
+          json: {
+            items: paged,
+            nextCursor: hasMore ? "next-page" : null,
+            hasMore,
+          },
+        });
+      }
       if (pathname === "/api/catalog/works/sol/stats")
         return r.fulfill({ json: { followers: 12 } });
       if (pathname === "/api/catalog/stats/genres")
@@ -312,7 +336,10 @@ for (const width of [360, 768, 1440]) {
       similar.getByRole("link", { name: /Otra historia/ }),
     ).toHaveCount(0);
     const rows = page.locator(".lib-chapter-link");
+    await expect(rows).toHaveCount(1);
     await expect(rows.first()).toHaveAttribute("href", "/leer/two");
+    await page.getByRole("button", { name: "Cargar más capítulos" }).click();
+    await expect(rows).toHaveCount(2);
     await page.getByRole("button", { name: "Más recientes" }).click();
     await expect(rows.first()).toHaveAttribute("href", "/leer/first");
     await page.getByLabel("Buscar capítulo").fill("43");

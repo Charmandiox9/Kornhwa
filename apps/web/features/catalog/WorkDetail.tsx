@@ -4,12 +4,8 @@ import {
   ArrowLeft,
   UsersRound,
   LibraryBig,
-  ArrowUpDown,
   BookOpen,
-  Check,
-  ChevronRight,
   RotateCcw,
-  Search,
   Settings,
   Upload,
 } from "lucide-react";
@@ -26,6 +22,7 @@ import {
   COLLECTION_STATUS_OPTIONS,
 } from "@/features/catalog/labels";
 import { RelatedWorks } from "./Discovery";
+import { WorkChapters } from "./WorkChapters";
 import { workCover } from "@/features/catalog/covers";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
@@ -58,8 +55,6 @@ export function WorkDetail({
   const [collectionMessage, setCollectionMessage] = useState("");
   const [collectionError, setCollectionError] = useState("");
   const [togglingChapterIds, setTogglingChapterIds] = useState<string[]>([]);
-  const [chapterQuery, setChapterQuery] = useState("");
-  const [chapterOrder, setChapterOrder] = useState<"desc" | "asc">("desc");
 
   const loadLibrary = useCallback(
     async (workId: string, signal?: AbortSignal) => {
@@ -192,19 +187,6 @@ export function WorkDetail({
     () => new Set(library?.readChapterIds ?? []),
     [library?.readChapterIds],
   );
-
-  const filteredChapters = useMemo(() => {
-    if (!work) return [];
-    const base =
-      chapterOrder === "desc" ? [...work.chapters].reverse() : work.chapters;
-    const q = chapterQuery.trim().toLowerCase();
-    if (!q) return base;
-    return base.filter(
-      (c) =>
-        c.number.toLowerCase().includes(q) ||
-        (c.title ?? "").toLowerCase().includes(q),
-    );
-  }, [work, chapterOrder, chapterQuery]);
 
   const progressChapter = useMemo(() => {
     if (!work || (!library?.progress?.chapterId && !readSet.size)) return null;
@@ -464,141 +446,18 @@ export function WorkDetail({
             </div>
           )}
 
-          <section className="work-chapters" aria-label="Listado de capítulos">
-            <div className="lib-chapters-head">
-              <div className="flex flex-wrap items-baseline gap-3">
-                <h2>
-                  Capítulos{" "}
-                  <span className="chapter-count">
-                    {filteredChapters.length}
-                  </span>
-                </h2>
-                {user && readSet.size > 0 && (
-                  <span>
-                    {readSet.size} de {work.chapters.length} leídos ·{" "}
-                    {Math.max(0, work.chapters.length - readSet.size)}{" "}
-                    pendientes
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex min-h-11 items-center gap-2 rounded-[10px] border border-white/15 bg-[#1b1a23] px-3 text-[13px]">
-                  <Search size={15} className="text-[#9e99b0]" />
-                  <input
-                    type="search"
-                    aria-label="Buscar capítulo"
-                    placeholder="Buscar capítulo…"
-                    value={chapterQuery}
-                    onChange={(e) => setChapterQuery(e.target.value)}
-                    className="w-36 border-0 bg-transparent outline-none placeholder:text-[#7f7a92] max-[641px]:w-28"
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="lib-read-toggle"
-                  onClick={() =>
-                    setChapterOrder((prev) =>
-                      prev === "desc" ? "asc" : "desc",
-                    )
-                  }
-                >
-                  <ArrowUpDown size={14} />
-                  {chapterOrder === "desc" ? "Más recientes" : "Más antiguos"}
-                </button>
-              </div>
-            </div>
-            <div className="lib-chapter-list grid">
-              {filteredChapters.length === 0 ? (
-                <p className="text-[14px] text-[#9e99b0]">
-                  No hay capítulos que coincidan con «{chapterQuery}».
-                </p>
-              ) : (
-                filteredChapters.map((c) => {
-                  const isRead = readSet.has(c.id);
-                  const isToggling = togglingChapterIds.includes(c.id);
-                  const chapterCoverSrc = c.coverUrl || workCover(work);
-                  return (
-                    <div
-                      className={`lib-chapter-row${isRead ? " is-read" : ""}`}
-                      key={c.id}
-                    >
-                      <a className="lib-chapter-link" href={"/leer/" + c.id}>
-                        <span className="lib-chapter-main">
-                          <span className="lib-chapter-thumb">
-                            {chapterCoverSrc ? (
-                              <img
-                                src={chapterCoverSrc}
-                                alt=""
-                                loading="lazy"
-                              />
-                            ) : (
-                              <BookOpen size={16} aria-hidden="true" />
-                            )}
-                          </span>
-                          <span className="lib-chapter-title min-w-0 wrap-anywhere">
-                            Capítulo {c.number}
-                            {c.title ? " · " + c.title : ""}
-                            {c.publishedAt && (
-                              <time
-                                className="mt-1 block text-xs font-normal text-muted"
-                                dateTime={c.publishedAt}
-                              >
-                                {new Date(c.publishedAt).toLocaleDateString(
-                                  "es",
-                                  {
-                                    day: "numeric",
-                                    month: "short",
-                                    year: "numeric",
-                                  },
-                                )}
-                              </time>
-                            )}
-                          </span>
-                        </span>
-                        <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
-                          {isRead && (
-                            <span className="lib-read-pill">
-                              <Check size={13} />
-                              Leído
-                            </span>
-                          )}
-                          <ChevronRight size={18} />
-                        </span>
-                      </a>
-                      {user && work.downloadsEnabled && (
-                        <a
-                          className="lib-read-toggle"
-                          href={
-                            "/api/downloads/chapters/" +
-                            encodeURIComponent(c.id)
-                          }
-                          aria-label={`Descargar capítulo ${c.number} en ZIP`}
-                        >
-                          ZIP
-                        </a>
-                      )}
-                      {user && (
-                        <button
-                          type="button"
-                          className="lib-read-toggle"
-                          aria-pressed={isRead}
-                          aria-label={
-                            isRead
-                              ? `Desmarcar capítulo ${c.number} como leído`
-                              : `Marcar capítulo ${c.number} como leído`
-                          }
-                          disabled={isToggling}
-                          onClick={() => void handleToggleRead(c.id, isRead)}
-                        >
-                          {isRead ? "Leído" : "Marcar leído"}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </section>
+          <WorkChapters
+            work={work}
+            totalChapters={
+              stats.result?.publishedChapters ?? work.chapters.length
+            }
+            readSet={readSet}
+            togglingChapterIds={togglingChapterIds}
+            canReadActions={Boolean(user)}
+            onToggleRead={(chapterId, currentlyRead) =>
+              void handleToggleRead(chapterId, currentlyRead)
+            }
+          />
           <RelatedWorks work={work} />
         </>
       )}

@@ -1,5 +1,11 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 20 · Paginación y búsqueda de capítulos en la ficha de obra (22 de diciembre de 2026)
+
+- **Interfaz.** Se extrajo `WorkChapters.tsx` desde `WorkDetail.tsx` para consumir `GET /api/catalog/works/:id/chapters?order=desc|asc&q=...&limit=50&cursor=...` en lugar de renderizar de golpe toda la lista de capítulos de la obra.
+- **Comportamiento.** Carga páginas de 50 capítulos por cursor con botón `Cargar más capítulos`, orden reversible (`Más recientes` / `Más antiguos`) y búsqueda con debounce de 200 ms enviada al servidor. Conserva el marcado de leído/no leído, descarga ZIP, estados de carga/vacío/error con reintento y el total real desde `stats.publishedChapters`.
+- **Verificación.** Tipos (`pnpm typecheck` 5/5), compilación (`@kornhwa/web build`) y Playwright (`e2e/prototype.spec.ts` 10/10 y `e2e/library-phase18.spec.ts` 4/4 a 360, 768 y 1440 px) en verde. Sin ejecutar Docker; se cierra el pendiente de paginación de capítulos en la ficha registrado en las fases 14 y 15.
+
 ## Fase 19 · Programación visual en el Estudio (22 de diciembre de 2026)
 
 - **API.** `chapterDto` en `apps/api/src/modules/studio/studio.mapper.ts` ahora expone `scheduledAt` (ISO UTC) y `scheduledTimezone` de la revisión más reciente, permitiendo mostrar y gestionar programaciones activas sin consultas adicionales. Se añadieron pruebas unitarias para `chapterDto`, `schedulePublish` (fecha pasada, revisión no `READY`, CAS y auditoría `CHAPTER_SCHEDULED`) y `cancelSchedule` (`CHAPTER_SCHEDULE_CANCELLED`) en `studio-schedule.spec.ts`.

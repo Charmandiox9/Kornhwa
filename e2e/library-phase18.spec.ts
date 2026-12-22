@@ -120,6 +120,14 @@ for (const width of [360, 768, 1440]) {
         return route.fulfill({ json: { unread: 0, total: 0, items: [] } });
       if (pathname === "/api/catalog/works/luna")
         return route.fulfill({ json: sampleWork });
+      if (pathname === "/api/catalog/works/luna/chapters")
+        return route.fulfill({
+          json: {
+            items: sampleWork.chapters,
+            nextCursor: null,
+            hasMore: false,
+          },
+        });
       if (pathname === "/api/catalog/works/luna/stats")
         return route.fulfill({ json: { followers: 3, publishedChapters: 2 } });
       if (pathname === "/api/catalog/summary")
