@@ -46,6 +46,12 @@ export class LibraryController {
     return this.service.exportLibrary(req);
   }
 
+  @Get("recommendations")
+  @Header("Cache-Control", "no-store")
+  async recommendations(@Req() req: IncomingMessage) {
+    return this.service.recommendations(req);
+  }
+
   @Post("import")
   @Header("Cache-Control", "no-store")
   async importLibrary(

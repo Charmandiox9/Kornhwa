@@ -46,8 +46,12 @@ function setup(userId: string | null = "reader-1") {
     },
     workRating: {
       findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
       upsert: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    readingProgress: {
+      findMany: jest.fn().mockResolvedValue([]),
     },
     personalList: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -319,5 +323,54 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
         favorites: ["work-1"],
       }),
     ).resolves.toEqual({ importedCollection: 1, importedFavorites: 1 });
+  });
+
+  it("recommends unseen works ranked by the user's top genres", async () => {
+    const { service, db } = setup();
+    db.favorite.findMany.mockResolvedValueOnce([{ workId: "seed-1" }]);
+    db.work.findMany
+      .mockResolvedValueOnce([
+        { id: "seed-1", genres: [{ genre: { name: "Fantasía" } }] },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: "rec-1",
+          title: "Nueva Fantasía",
+          synopsis: "Aventura",
+          type: "MANHWA",
+          status: "ONGOING",
+          demography: "Shonen",
+          featured: false,
+          coverObjectKey: null,
+          updatedAt: new Date("2026-12-20T00:00:00Z"),
+          genres: [{ genre: { name: "Fantasía" } }],
+          _count: { chapters: 12, collections: 5 },
+          chapters: [
+            {
+              id: "ch-12",
+              title: "Cap 12",
+              number: { toString: () => "12" },
+              publishedAt: new Date("2026-12-20T00:00:00Z"),
+              editorialOrder: 12,
+              coverObjectKey: null,
+              currentRevision: { pages: [{ id: "p1" }] },
+            },
+          ],
+        },
+      ]);
+
+    const res = await service.recommendations(
+      req("/api/library/recommendations?limit=6"),
+    );
+    expect(res.basedOnGenres).toEqual(["Fantasía"]);
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0].id).toBe("rec-1");
+    expect(db.work.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          id: { notIn: ["seed-1"] },
+        }),
+      }),
+    );
   });
 });

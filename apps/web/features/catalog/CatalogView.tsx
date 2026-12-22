@@ -20,6 +20,7 @@ import { LatestRelease } from "./LatestRelease";
 import { PublishedCards, type CardLibraryState } from "./PublishedCards";
 import { CardSkeleton } from "./CardSkeleton";
 import { Discovery, ContinueReading } from "./Discovery";
+import { RecommendedForYou } from "./RecommendedForYou";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
 import type { LibraryUser } from "./types";
@@ -367,6 +368,15 @@ export function CatalogView({
           />
         )}
       {landing && visibleRows.length > 0 && <Discovery />}
+      {landing && user && (
+        <RecommendedForYou
+          userId={user.id}
+          states={cardStates}
+          savingIds={savingIds}
+          onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+          onChangeStatus={(id, status) => void handleChangeStatus(id, status)}
+        />
+      )}
       {[
         {
           items: newRows,
