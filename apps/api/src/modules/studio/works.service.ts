@@ -26,11 +26,12 @@ import { discardFiles } from "../../infrastructure/storage/object-storage";
 import { StudioAccessService } from "./studio-access.service";
 import {
   workInclude,
-  StudioWorkRow,
+  workLightInclude,
   StudioWorkDto,
   StudioJobDto,
   extractJobProgress,
   formatWork,
+  formatLightWork,
 } from "./studio.mapper";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
@@ -43,7 +44,7 @@ export class WorksService {
   ) {}
   private async latestImportJobs(
     db: Prisma.TransactionClient | DatabaseService,
-    rows: StudioWorkRow[],
+    rows: { chapters: { revisions: { id: string }[] }[] }[],
   ) {
     const revisionIds = rows.flatMap((w) =>
       w.chapters.flatMap((c) => c.revisions.map((r) => r.id)),
@@ -73,17 +74,61 @@ export class WorksService {
     );
   }
 
-  async works(req: IncomingMessage): Promise<unknown> {
+  async works(req: IncomingMessage, light = false): Promise<StudioWorkDto[]> {
     const u = await this.access.user(req);
     return this.db.$transaction(
       async (tx) => {
+        const where = u.admin
+          ? {}
+          : { assignments: { some: { userId: u.id } } };
+        if (light) {
+          const rows = await tx.work.findMany({
+            where,
+            include: workLightInclude,
+            orderBy: { updatedAt: "desc" },
+          });
+          const latest = await this.latestImportJobs(tx, rows);
+          return rows.map((w) => formatLightWork(w, latest));
+        }
         const rows = await tx.work.findMany({
-          where: u.admin ? {} : { assignments: { some: { userId: u.id } } },
+          where,
           include: workInclude,
           orderBy: { updatedAt: "desc" },
         });
         const latest = await this.latestImportJobs(tx, rows);
         return rows.map((w) => formatWork(w, latest));
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+  async work(
+    req: IncomingMessage,
+    id: string,
+    light = true,
+  ): Promise<StudioWorkDto> {
+    if (!idPattern.test(id)) throw new NotFoundException("Obra no encontrada.");
+    const u = await this.access.user(req);
+    return this.db.$transaction(
+      async (tx) => {
+        const where = u.admin
+          ? { id }
+          : { id, assignments: { some: { userId: u.id } } };
+        if (light) {
+          const row = await tx.work.findFirst({
+            where,
+            include: workLightInclude,
+          });
+          if (!row) throw new NotFoundException("Obra no encontrada.");
+          const latest = await this.latestImportJobs(tx, [row]);
+          return formatLightWork(row, latest);
+        }
+        const row = await tx.work.findFirst({
+          where,
+          include: workInclude,
+        });
+        if (!row) throw new NotFoundException("Obra no encontrada.");
+        const latest = await this.latestImportJobs(tx, [row]);
+        return formatWork(row, latest);
       },
       { isolationLevel: "RepeatableRead" },
     );

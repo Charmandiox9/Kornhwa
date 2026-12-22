@@ -34,8 +34,35 @@ export const workInclude = {
   },
 } satisfies Prisma.WorkInclude;
 
+export const workLightInclude = {
+  aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
+  genres: { include: { genre: true } },
+  chapters: {
+    orderBy: { editorialOrder: "asc" as const },
+    include: {
+      revisions: {
+        orderBy: { revision: "desc" as const },
+        take: 1,
+        select: {
+          id: true,
+          status: true,
+          version: true,
+          pageCount: true,
+          scheduledAt: true,
+          scheduledTimezone: true,
+          _count: { select: { pages: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.WorkInclude;
+
 export type StudioWorkRow = Prisma.WorkGetPayload<{
   include: typeof workInclude;
+}>;
+
+export type StudioLightWorkRow = Prisma.WorkGetPayload<{
+  include: typeof workLightInclude;
 }>;
 
 export type StudioJobDto = {
@@ -81,6 +108,7 @@ export function chapterDto(
     revisionId: r?.id ?? null,
     revisionStatus: r ? String(r.status) : null,
     version: r?.version ?? 0,
+    pageCount: r?.pages?.length ?? r?.pageCount ?? 0,
     scheduledAt: r?.scheduledAt ? r.scheduledAt.toISOString() : null,
     scheduledTimezone: r?.scheduledTimezone ?? null,
     pages: (r?.pages ?? []).map(
@@ -97,6 +125,55 @@ export function chapterDto(
       }),
     ),
     job,
+  };
+}
+
+export function lightChapterDto(
+  c: StudioLightWorkRow["chapters"][number],
+  job: StudioJobDto | null = null,
+): ReturnType<typeof chapterDto> {
+  const r = c.revisions?.[0];
+  return {
+    id: c.id,
+    number: c.number.toString(),
+    title: c.title,
+    coverUrl: c.coverObjectKey ? `/api/media/chapters/${c.id}/cover` : null,
+    status: String(c.status),
+    currentRevisionId: c.currentRevisionId,
+    revisionId: r?.id ?? null,
+    revisionStatus: r ? String(r.status) : null,
+    version: r?.version ?? 0,
+    pageCount: r?._count?.pages ?? r?.pageCount ?? 0,
+    scheduledAt: r?.scheduledAt ? r.scheduledAt.toISOString() : null,
+    scheduledTimezone: r?.scheduledTimezone ?? null,
+    pages: [],
+    job,
+  };
+}
+
+export function formatLightWork(
+  w: StudioLightWorkRow,
+  latest: Map<string, StudioJobDto>,
+): StudioWorkDto {
+  return {
+    id: w.id,
+    title: w.title,
+    synopsis: w.synopsis,
+    author: w.author,
+    artist: w.artist,
+    demography: w.demography,
+    category: w.category,
+    contentRating: w.contentRating,
+    releaseYear: w.releaseYear,
+    coverUrl: w.coverObjectKey ? `/api/media/covers/${w.id}` : null,
+    type: String(w.type),
+    status: String(w.status),
+    downloadsEnabled: w.downloadsEnabled,
+    aliases: w.aliases.map((a) => a.value),
+    genres: w.genres.map((g) => g.genre.name),
+    chapters: w.chapters.map((c) =>
+      lightChapterDto(c, latest.get(c.revisions[0]?.id) ?? null),
+    ),
   };
 }
 

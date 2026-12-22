@@ -36,8 +36,21 @@ export class StudioController {
 
   @Get("works")
   @Header("Cache-Control", "private, no-store")
-  async works(@Req() req: IncomingMessage): Promise<unknown> {
-    return this.workService.works(req);
+  async works(
+    @Req() req: IncomingMessage,
+    @Query("light") light?: string,
+  ): Promise<StudioWorkDto[]> {
+    return this.workService.works(req, light === "1" || light === "true");
+  }
+
+  @Get("works/:id")
+  @Header("Cache-Control", "private, no-store")
+  async work(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Query("light") light?: string,
+  ): Promise<StudioWorkDto> {
+    return this.workService.work(req, id, light !== "0" && light !== "false");
   }
 
   @Post("works")
