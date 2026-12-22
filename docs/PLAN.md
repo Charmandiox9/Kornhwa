@@ -1,5 +1,14 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 23 · Modularización de biblioteca, catálogo y Estudio (22 de diciembre de 2026)
+
+- **Biblioteca.** `LibraryModule` registra cinco pares de controlador y servicio para colección, lectura, organización personal, recomendaciones y notificaciones. `LibraryAccessService` centraliza la sesión y el origen de las escrituras. Los cinco controladores conservan el prefijo `/api/library`. Las reglas de visibilidad, paginación y formato de progreso compartidas se encuentran en `library.shared.ts`.
+- **Catálogo.** `CatalogService` mantiene el contrato del controlador y la política de caché. Las consultas de resumen y últimas publicaciones se separaron en `catalog-summary.query.ts` y `catalog-latest.query.ts`. Los criterios, proyecciones de Prisma y cursores se prueban a través de las mismas operaciones públicas.
+- **Web.** `CollectionWorkCard` presenta una obra de la colección, `useLibraryTransfer` gestiona las transferencias JSON y `useWorkLibrary` coordina el progreso y seguimiento en la ficha. El Estudio separa la portada del capítulo en `ChapterCoverEditor` y la selección, ordenación y vista previa en `PageArrangement`. El editor conserva el estado de revisión, guardado y publicación.
+- **Compatibilidad.** No se modifican rutas públicas, permisos, esquema de datos ni servicios de infraestructura. La prueba `library.module.spec.ts` arranca NestJS en la interfaz local con autenticación y persistencia simuladas. Comprueba las 32 rutas originales sin sesión, el rechazo de escrituras de origen ajeno y la respuesta privada de avisos. Las pruebas del Estudio incluyen selección múltiple, movimiento y deshacer mediante teclado.
+
+- **Auditoría.** La comparación de los 32 métodos HTTP con la fase anterior no mostró diferencias. Se corrigió una recodificación de los acentos en Mi biblioteca detectada por Playwright y se repitió la batería completa seleccionada. Pasaron 58 pruebas de API, 22 del worker, 38 de navegador con API simulada a 360, 768 y 1440 px, tipos y compilación. Sigue pendiente validar los servicios reales y el empaquetado en la VM por la advertencia de rutas largas de Turbo en Windows.
+
 ## Fase 22 · Bibliotecas grandes, caché y paginación (22 de diciembre de 2026)
 
 - **Biblioteca.** La web divide el JSON en solicitudes de hasta 100 entradas por lista y 90 KiB. La API consulta la visibilidad por lotes, devuelve cantidades importadas y omitidas y admite reintentos por obra. La importación no es atómica entre lotes. Si falla, volver a importar el mismo archivo conserva una sola entrada por usuario y obra.
