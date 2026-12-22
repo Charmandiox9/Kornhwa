@@ -425,7 +425,7 @@ export function createImportJobProcessor(deps: {
                 ContentType: "image/webp",
               }),
             ),
-            sharp(image).stats(),
+            sharp(thumb).stats(),
             p.width && p.height
               ? Promise.resolve(null)
               : sharp(image).metadata(),

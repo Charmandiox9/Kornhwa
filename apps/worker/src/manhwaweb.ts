@@ -251,12 +251,24 @@ export async function downloadManhwaWebChapter(
   slug: string,
   tempDir: string,
   fetchImpl: typeof fetch = fetch,
+  concurrency = 6,
 ): Promise<DownloadedRemoteImage[]> {
   const urls = await fetchManhwaWebChapterImages(slug, fetchImpl);
-  const downloaded: DownloadedRemoteImage[] = [];
+  const downloaded = new Array<DownloadedRemoteImage>(urls.length);
+  const workerCount = Math.max(
+    1,
+    Math.min(
+      Number.isFinite(concurrency) && concurrency > 0
+        ? Math.floor(concurrency)
+        : 6,
+      urls.length,
+    ),
+  );
+  let nextIndex = 0;
   let totalBytes = 0;
+  let aborted = false;
 
-  for (let index = 0; index < urls.length; index += 1) {
+  const downloadOne = async (index: number): Promise<void> => {
     const url = urls[index]!;
     if (!isAllowedManhwaWebImageUrl(url)) {
       throw new SourceImportError(
@@ -322,10 +334,11 @@ export async function downloadManhwaWebChapter(
     if (bytes.length > MAX_IMAGE_BYTES) {
       throw new SourceImportError("LIMIT", "Una imagen supera 15 MB.");
     }
-    totalBytes += bytes.length;
-    if (totalBytes > MAX_TOTAL_BYTES) {
+    if (aborted) return;
+    if (totalBytes + bytes.length > MAX_TOTAL_BYTES) {
       throw new SourceImportError("LIMIT", "El capítulo supera 150 MB.");
     }
+    totalBytes += bytes.length;
     const ext = extensionFor(url, contentType);
     const name = `${String(index + 1).padStart(4, "0")}${ext}`;
     const target = path.join(
@@ -333,7 +346,24 @@ export async function downloadManhwaWebChapter(
       `${String(index).padStart(4, "0")}.input`,
     );
     await writeFile(target, bytes, { flag: "wx" });
-    downloaded.push({ name, path: target, bytes: bytes.length });
-  }
+    downloaded[index] = { name, path: target, bytes: bytes.length };
+  };
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (!aborted) {
+        const current = nextIndex;
+        nextIndex += 1;
+        if (current >= urls.length) break;
+        try {
+          await downloadOne(current);
+        } catch (error) {
+          aborted = true;
+          throw error;
+        }
+      }
+    }),
+  );
+
   return downloaded;
 }

@@ -229,3 +229,62 @@ test("falla la descarga de imagen con 404 terminal y 503 reintentable", async ()
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("descarga en paralelo preservando el orden exacto aunque respondan fuera de orden", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-source-par-"));
+  try {
+    const urls = Array.from(
+      { length: 6 },
+      (_, i) =>
+        `https://img2mw.xyz/chapter/${String(i + 1).padStart(3, "0")}.webp`,
+    );
+    let inFlight = 0;
+    let peak = 0;
+    const fetchImpl = mockFetch(async (url) => {
+      if (url.includes("/chapters/see_new/")) {
+        return new Response(JSON.stringify({ img: urls }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const idx = urls.indexOf(url);
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      try {
+        await new Promise((r) => setTimeout(r, (urls.length - idx) * 10));
+        return new Response(new Uint8Array([idx]), {
+          status: 200,
+          headers: { "content-type": "image/webp" },
+        });
+      } finally {
+        inFlight -= 1;
+      }
+    });
+    const files = await downloadManhwaWebChapter(
+      "obra_1-1_01",
+      dir,
+      fetchImpl,
+      3,
+    );
+    assert.ok(
+      peak > 1 && peak <= 3,
+      `concurrencia esperada 2..3, obtenida ${peak}`,
+    );
+    assert.deepEqual(
+      files.map((f) => f.name),
+      [
+        "0001.webp",
+        "0002.webp",
+        "0003.webp",
+        "0004.webp",
+        "0005.webp",
+        "0006.webp",
+      ],
+    );
+    for (let i = 0; i < files.length; i += 1) {
+      assert.deepEqual([...(await readFile(files[i]!.path))], [i]);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -36,11 +36,11 @@ export function loadWorkerLimits(
   env: Record<string, string | undefined> = process.env,
 ): WorkerLimits {
   return {
-    workerConcurrency: parsePositiveInt(env.WORKER_CONCURRENCY, 1, 1, 8),
+    workerConcurrency: parsePositiveInt(env.WORKER_CONCURRENCY, 2, 1, 8),
     pdfConcurrency: parsePositiveInt(env.WORKER_PDF_CONCURRENCY, 1, 1, 4),
     imageUploadConcurrency: parsePositiveInt(
       env.WORKER_IMAGE_CONCURRENCY,
-      4,
+      6,
       1,
       8,
     ),

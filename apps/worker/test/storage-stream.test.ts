@@ -73,6 +73,11 @@ test("loadWorkerLimits parses independent PDF, image and concurrency settings", 
   assert.equal(limits.maxPdfBytes, 50 * 1024 * 1024);
   assert.equal(limits.maxImageBytes, 10 * 1024 * 1024);
   assert.equal(limits.maxJobTotalBytes, 150 * 1024 * 1024);
+
+  const defaults = loadWorkerLimits({});
+  assert.equal(defaults.workerConcurrency, 2);
+  assert.equal(defaults.pdfConcurrency, 1);
+  assert.equal(defaults.imageUploadConcurrency, 6);
 });
 
 test("createSemaphore limits concurrent execution", async () => {

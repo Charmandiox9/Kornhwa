@@ -1,6 +1,6 @@
 ﻿import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
+import sharp, { type Sharp } from "sharp";
 import { createCanvas } from "@napi-rs/canvas";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 
@@ -25,8 +25,8 @@ export const DEFAULT_LIMITS: Limits = {
   maxWidth: 2000,
   webpQuality: 82,
   thumbnailQuality: 72,
-  webpEffort: 4,
-  concurrency: 4,
+  webpEffort: 2,
+  concurrency: 6,
 };
 export type ProcessResult = {
   pages: Array<{
@@ -93,7 +93,7 @@ function clampInt(
 }
 
 async function outputPair(
-  input: Buffer | RawRgbaInput,
+  input: Buffer | RawRgbaInput | Sharp,
   outputDir: string,
   index: number,
   limits: Limits,
@@ -122,7 +122,7 @@ async function outputPair(
   );
   const webpEffort = clampInt(
     limits.webpEffort,
-    DEFAULT_LIMITS.webpEffort ?? 4,
+    DEFAULT_LIMITS.webpEffort ?? 2,
     0,
     6,
   );
@@ -131,15 +131,17 @@ async function outputPair(
         limitInputPixels: limits.maxPixels,
         failOn: "error",
       }).rotate()
-    : sharp(input.data, {
-        raw: {
-          width: input.width,
-          height: input.height,
-          channels: input.channels,
-        },
-        limitInputPixels: limits.maxPixels,
-        failOn: "error",
-      });
+    : "data" in input
+      ? sharp(input.data, {
+          raw: {
+            width: input.width,
+            height: input.height,
+            channels: input.channels,
+          },
+          limitInputPixels: limits.maxPixels,
+          failOn: "error",
+        })
+      : input;
   const mainPipeline =
     maxWidth > 0
       ? source.clone().resize({ width: maxWidth, withoutEnlargement: true })
@@ -189,7 +191,7 @@ export async function processImages(
   }
   const concurrency = clampInt(
     limits.concurrency,
-    DEFAULT_LIMITS.concurrency ?? 4,
+    DEFAULT_LIMITS.concurrency ?? 6,
     1,
     8,
   );
@@ -199,19 +201,18 @@ export async function processImages(
     async (file, i) => {
       try {
         const bytes = await readFile(file);
-        const format = (
-          await sharp(bytes, {
-            limitInputPixels: limits.maxPixels,
-            failOn: "error",
-          }).metadata()
-        ).format;
+        const source = sharp(bytes, {
+          limitInputPixels: limits.maxPixels,
+          failOn: "error",
+        });
+        const format = (await source.metadata()).format;
         if (format !== "jpeg" && format !== "png" && format !== "webp") {
           throw new ProcessingError(
             "UNSUPPORTED",
             `Formato no admitido: ${checkedName(file)}. Usa JPEG, PNG o WebP.`,
           );
         }
-        return await outputPair(bytes, outputDir, i + 1, limits);
+        return await outputPair(source.rotate(), outputDir, i + 1, limits);
       } catch (error) {
         if (error instanceof ProcessingError) throw error;
         throw new ProcessingError(
