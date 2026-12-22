@@ -13,6 +13,7 @@
     "test:phase5": "node --env-file-if-exists=.env apps/api/test/admin-downloads.integration.mjs",
     "test:auth": "node --env-file-if-exists=.env e2e/auth.integration.mjs",
     "test:media": "node --env-file-if-exists=.env apps/api/test/media.integration.mjs",
+    "test:phase27": "node --env-file-if-exists=.env apps/api/test/phase27-integration.mjs",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
