@@ -15,19 +15,12 @@ export interface CacheClient {
 
 @Injectable()
 export class CacheService implements OnModuleDestroy {
-  private client: CacheClient | null;
-  private readonly ownsClient: boolean;
+  private client: CacheClient | null = null;
+  private ownsClient = false;
 
-  constructor(injectedClient?: CacheClient | null) {
-    if (injectedClient !== undefined) {
-      this.client = injectedClient;
-      this.ownsClient = false;
-      return;
-    }
+  constructor() {
     const url = process.env.REDIS_URL?.trim();
     if (!url || process.env.NODE_ENV === "test") {
-      this.client = null;
-      this.ownsClient = false;
       return;
     }
     try {
@@ -47,6 +40,16 @@ export class CacheService implements OnModuleDestroy {
       this.client = null;
       this.ownsClient = false;
     }
+  }
+
+  static withClient(client: CacheClient | null): CacheService {
+    const instance = new CacheService();
+    if (instance.ownsClient && instance.client?.disconnect) {
+      instance.client.disconnect();
+    }
+    instance.client = client;
+    instance.ownsClient = false;
+    return instance;
   }
 
   onModuleDestroy() {
