@@ -7,6 +7,7 @@ import { sileo } from "sileo";
 type OverviewData = {
   counts: {
     users: number;
+    activeUsers24h?: number;
     works: number;
     publishedWorks: number;
     chapters: number;
@@ -20,8 +21,15 @@ type OverviewData = {
   activity: {
     reads24h: number;
     reads7d: number;
+    downloads24h?: number;
+    downloads7d?: number;
     audits24h: number;
   };
+};
+
+type DependenciesData = {
+  queue: "ok" | "degraded";
+  storage: "ok" | "degraded";
 };
 
 type JobRow = {
@@ -70,8 +78,16 @@ function formatBytes(raw: string): string {
   return `${(bytes / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
+function formatDuration(ms: unknown): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "Sin datos";
+  if (ms < 1000) return `${Math.round(ms)} ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  return `${(ms / 60_000).toFixed(1)} min`;
+}
+
 export function OverviewPanel() {
   const [overview, setOverview] = useState<OverviewData | null>(null);
+  const [deps, setDeps] = useState<DependenciesData | null>(null);
   const [jobs, setJobs] = useState<JobRow[]>([]);
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -91,13 +107,17 @@ export function OverviewPanel() {
         page: String(page),
       });
       if (statusFilter) params.set("status", statusFilter);
-      const [ov, jobRes] = await Promise.all([
+      const [ov, jobRes, depRes] = await Promise.all([
         fetchJson<OverviewData>("/api/admin/overview"),
         fetchJson<JobsPageResponse | JobRow[]>(
           `/api/admin/jobs?${params.toString()}`,
         ),
+        fetchJson<DependenciesData>("/api/admin/dependencies").catch(
+          () => null,
+        ),
       ]);
       setOverview(ov);
+      setDeps(depRes);
       if (Array.isArray(jobRes)) {
         setJobs(jobRes);
         setTotal(jobRes.length);
@@ -190,10 +210,15 @@ export function OverviewPanel() {
           <div className="grid grid-cols-4 gap-3 max-[911px]:grid-cols-2 max-[641px]:grid-cols-1">
             <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
               <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
-                Usuarios
+                Usuarios (activos 24h)
               </span>
               <strong className="mt-1 block text-[22px]">
                 {overview.counts.users}
+                {overview.counts.activeUsers24h !== undefined && (
+                  <span className="ml-1.5 text-[14px] font-medium text-[#b4aec4]">
+                    ({overview.counts.activeUsers24h})
+                  </span>
+                )}
               </strong>
             </div>
             <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
@@ -221,8 +246,85 @@ export function OverviewPanel() {
                 {overview.activity.reads24h} / {overview.activity.reads7d}
               </strong>
             </div>
+            <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
+              <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                Descargas (24h / 7d)
+              </span>
+              <strong className="mt-1 block text-[22px]">
+                {overview.activity.downloads24h ?? 0} /{" "}
+                {overview.activity.downloads7d ?? 0}
+              </strong>
+            </div>
+            <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
+              <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                Tiempo medio de proceso
+              </span>
+              <strong className="mt-1 block text-[22px]">
+                {formatDuration(overview.jobs.avgProcessingMs)}
+              </strong>
+            </div>
+            <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
+              <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                Pendientes / Fallidos
+              </span>
+              <strong className="mt-1 block text-[22px]">
+                {Number(overview.jobs.QUEUED ?? 0) +
+                  Number(overview.jobs.RUNNING ?? 0)}{" "}
+                / {Number(overview.jobs.FAILED ?? 0)}
+              </strong>
+            </div>
+            <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
+              <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                Auditoría (24h)
+              </span>
+              <strong className="mt-1 block text-[22px]">
+                {overview.activity.audits24h}
+              </strong>
+            </div>
           </div>
         )}
+
+        <section
+          aria-label="Estado de dependencias"
+          className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5"
+        >
+          <strong className="mb-2 block text-[13px] text-[#f4f1fc]">
+            Estado de dependencias
+          </strong>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-emerald-200">
+              PostgreSQL · Operativo
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${
+                deps?.queue === "ok"
+                  ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
+                  : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+              }`}
+            >
+              Redis (cola) ·{" "}
+              {deps === null
+                ? "Sin datos"
+                : deps.queue === "ok"
+                  ? "Operativo"
+                  : "Degradado"}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${
+                deps?.storage === "ok"
+                  ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
+                  : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+              }`}
+            >
+              SeaweedFS / S3 ·{" "}
+              {deps === null
+                ? "Sin datos"
+                : deps.storage === "ok"
+                  ? "Operativo"
+                  : "Degradado"}
+            </span>
+          </div>
+        </section>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

@@ -126,6 +126,7 @@ export class AdminService {
 
     const [
       users,
+      activeSessions24h,
       works,
       publishedWorks,
       chapters,
@@ -133,11 +134,19 @@ export class AdminService {
       pageAgg,
       jobGroups,
       oldestQueued,
+      recentSucceededJobs,
       reads24h,
       reads7d,
+      downloads24h,
+      downloads7d,
       audits24h,
     ] = await Promise.all([
       this.db.user.count(),
+      this.db.session.findMany({
+        where: { updatedAt: { gte: dayAgo } },
+        distinct: ["userId"],
+        select: { userId: true },
+      }),
       this.db.work.count(),
       this.db.work.count({
         where: { status: { notIn: ["DRAFT", "WITHDRAWN"] } },
@@ -157,8 +166,20 @@ export class AdminService {
         orderBy: { createdAt: "asc" },
         select: { createdAt: true },
       }),
+      this.db.job.findMany({
+        where: { type: "IMPORT_PROCESSING", status: "SUCCEEDED" },
+        orderBy: { updatedAt: "desc" },
+        take: 100,
+        select: { createdAt: true, updatedAt: true },
+      }),
       this.db.readChapter.count({ where: { readAt: { gte: dayAgo } } }),
       this.db.readChapter.count({ where: { readAt: { gte: weekAgo } } }),
+      this.db.auditEvent.count({
+        where: { action: "CHAPTER_DOWNLOADED", createdAt: { gte: dayAgo } },
+      }),
+      this.db.auditEvent.count({
+        where: { action: "CHAPTER_DOWNLOADED", createdAt: { gte: weekAgo } },
+      }),
       this.db.auditEvent.count({ where: { createdAt: { gte: dayAgo } } }),
     ]);
 
@@ -173,9 +194,22 @@ export class AdminService {
       jobs[String(group.status)] = group._count._all;
     }
 
+    const avgProcessingMs =
+      recentSucceededJobs.length > 0
+        ? Math.round(
+            recentSucceededJobs.reduce(
+              (acc, job) =>
+                acc +
+                Math.max(0, job.updatedAt.getTime() - job.createdAt.getTime()),
+              0,
+            ) / recentSucceededJobs.length,
+          )
+        : null;
+
     return {
       counts: {
         users,
+        activeUsers24h: activeSessions24h.length,
         works,
         publishedWorks,
         chapters,
@@ -188,10 +222,13 @@ export class AdminService {
       jobs: {
         ...jobs,
         oldestQueuedAt: oldestQueued?.createdAt.toISOString() ?? null,
+        avgProcessingMs,
       },
       activity: {
         reads24h,
         reads7d,
+        downloads24h,
+        downloads7d,
         audits24h,
       },
     };
