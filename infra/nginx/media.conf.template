@@ -28,6 +28,9 @@ server {
 
     location ~ ^/media/demo/[a-z0-9_-]+\.webp$ {
         rewrite ^/media/(.*)$ /$1 break;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host localhost;
+        proxy_set_header If-None-Match $http_if_none_match;
         proxy_cache images;
         proxy_pass http://127.0.0.1:8081;
     }
@@ -35,6 +38,9 @@ server {
         set $checked_id $page_id;
         auth_request /_published;
         # Only this internal cache checks publication on every hit.
+        proxy_set_header Content-Length "";
+        proxy_set_header Host localhost;
+        proxy_set_header If-None-Match $http_if_none_match;
         proxy_ignore_headers Cache-Control;
         proxy_no_cache $not_webp;
         proxy_cache images;
