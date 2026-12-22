@@ -32,6 +32,13 @@ html [data-sileo-viewport] {
   --color-accent: #b497ff;
   --color-primary: #7946e8;
   --color-primary-hover: #6839cc;
+  --color-surface: #1b1b22;
+  --color-surface-raised: #24232d;
+  --color-muted: #b8b8c7;
+  --color-success: #3d6c58;
+  --color-warning: #8a6429;
+  --color-danger: #7b3e50;
+  --radius-control: 11px;
 }
 
 /* Mantener el tamaño y los controles nativos del lector y los formularios. */
@@ -212,6 +219,52 @@ html [data-sileo-viewport] {
   }
 }
 @layer components {
+  .ui-button {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] px-5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .ui-button--primary {
+    @apply bg-primary text-white hover:bg-primary-hover;
+  }
+  .ui-button--secondary {
+    @apply border border-white/15 bg-surface-raised hover:border-accent/50;
+  }
+  .ui-button--danger {
+    @apply border border-danger/70 bg-[#3a1f29] text-[#ffdce4] hover:bg-[#492432];
+  }
+  .ui-button--ghost {
+    @apply bg-transparent hover:bg-white/5;
+  }
+  .ui-button--sm {
+    @apply min-h-9 px-3 text-xs;
+  }
+  .ui-button--md {
+    @apply min-h-11;
+  }
+  .ui-input,
+  .ui-select {
+    @apply min-h-11 w-full rounded-[var(--radius-control)] border border-white/15 bg-[#13121a] px-3.5 text-sm text-ink transition-colors placeholder:text-[#7f7a92] hover:border-white/25 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .ui-select {
+    @apply bg-[#1a1824] pr-10;
+  }
+  .ui-badge {
+    @apply inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold;
+  }
+  .ui-badge--default {
+    @apply border-[#57417f] bg-[#241c38] text-[#dfd2ff];
+  }
+  .ui-badge--success {
+    @apply border-success bg-[#1b3027] text-[#d7ffea];
+  }
+  .ui-badge--warning {
+    @apply border-warning bg-[#352a19] text-[#ffe4b3];
+  }
+  .ui-badge--danger {
+    @apply border-danger bg-[#3a1f29] text-[#ffdce4];
+  }
+  .ui-skeleton {
+    @apply animate-pulse rounded-md bg-white/10;
+  }
   .wrap {
     @apply mx-auto w-[min(90%,1280px)];
   }

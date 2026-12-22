@@ -10,6 +10,8 @@ import {
   Shield,
 } from "lucide-react";
 import { sileo } from "sileo";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 
 export type AccountUser = {
   id: string;
@@ -265,15 +267,16 @@ export default function Account({ section, user, refresh }: Props) {
               </div>
             </div>
           </div>
-          <button
-            className="secondary min-h-11 border-[#7b3e50]/70 px-4 text-[#f5c2cf] hover:border-[#b05670] hover:text-[#ffdce4] max-[641px]:w-full"
+          <Button
+            variant="danger"
+            className="min-h-11 border-[#7b3e50]/70 px-4 text-[#f5c2cf] hover:border-[#b05670] hover:text-[#ffdce4] max-[641px]:w-full"
             type="button"
             disabled={busy}
             onClick={signOut}
           >
             <LogOut size={16} aria-hidden="true" />
             {busy ? "Un momento…" : "Cerrar sesión"}
-          </button>
+          </Button>
         </header>
 
         <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5 max-[768px]:grid-cols-1">
@@ -287,7 +290,7 @@ export default function Account({ section, user, refresh }: Props) {
             <form className="grid gap-4" onSubmit={saveProfile}>
               <label className="grid gap-2 text-[14px] font-semibold text-[#e9e6f0]">
                 Editar nombre
-                <input
+                <Input
                   className="account-input"
                   autoComplete="name"
                   name="name"
@@ -314,13 +317,13 @@ export default function Account({ section, user, refresh }: Props) {
                   {message}
                 </p>
               )}
-              <button
+              <Button
                 className="primary min-h-11 justify-self-start px-6 max-[641px]:w-full"
                 type="submit"
                 disabled={busy}
               >
                 {busy ? "Guardando…" : "Guardar nombre"}
-              </button>
+              </Button>
             </form>
           </div>
 
@@ -467,7 +470,7 @@ export default function Account({ section, user, refresh }: Props) {
           {page === "registro" && (
             <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               Nombre
-              <input
+              <Input
                 className="account-input"
                 autoComplete="name"
                 name="name"
@@ -481,7 +484,7 @@ export default function Account({ section, user, refresh }: Props) {
           {page !== "restablecer" && (
             <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               Correo electrónico
-              <input
+              <Input
                 className="account-input"
                 autoComplete="email"
                 name="email"
@@ -496,7 +499,7 @@ export default function Account({ section, user, refresh }: Props) {
           {page !== "recuperar" && (
             <label className="grid gap-[9px] text-[14px] font-semibold text-[#e9e6f0]">
               {page === "restablecer" ? "Nueva contraseña" : "Contraseña"}
-              <input
+              <Input
                 className="account-input"
                 autoComplete={
                   page === "ingresar" ? "current-password" : "new-password"
@@ -536,25 +539,27 @@ export default function Account({ section, user, refresh }: Props) {
               {message}
             </p>
           )}
-          <button
+          <Button
+            type="submit"
             className="min-h-12 w-full rounded-[9px] bg-primary px-[18px] text-center font-bold text-white hover:bg-primary-hover disabled:cursor-wait disabled:opacity-60"
             disabled={busy || (page === "restablecer" && !token)}
           >
             {busy ? "Un momento…" : title}
-          </button>
+          </Button>
         </form>
         {page === "ingresar" && (
           <div className="mt-[22px] flex flex-wrap gap-x-5 gap-y-3 text-[14px] text-[#c5c1cf] [&_a]:font-[650] [&_a]:text-[#c5a6ff] [&_a:hover]:underline">
             <a href="/recuperar">¿Olvidaste tu contraseña?</a>
             <a href="/registro">Crear una cuenta</a>
-            <button
-              className="text-left text-[14px] font-[650] text-[#c5a6ff] hover:not-disabled:underline disabled:cursor-not-allowed disabled:opacity-50"
+            <Button
+              variant="ghost"
+              className="px-0 text-left text-[14px] font-[650] text-[#c5a6ff] hover:not-disabled:underline disabled:cursor-not-allowed disabled:opacity-50"
               type="button"
               disabled={busy || !email.trim()}
               onClick={verifyEmail}
             >
               Reenviar verificación
-            </button>
+            </Button>
           </div>
         )}
         {page === "registro" && (

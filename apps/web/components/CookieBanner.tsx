@@ -64,26 +64,26 @@ export function CookieBanner() {
     <aside
       role="region"
       aria-label="Preferencias de cookies"
-      className="fixed right-4 bottom-4 left-4 z-40 mx-auto w-[min(100%-32px,760px)] rounded-[18px] border border-white/15 bg-[#15141ef5] p-4 shadow-[0_18px_50px_#0009] backdrop-blur-md max-[641px]:bottom-[76px]"
+      className="fixed right-4 bottom-4 left-4 z-40 mx-auto w-[min(100%-32px,760px)] rounded-[18px] border border-white/15 bg-[#15141ef5] p-4 shadow-[0_18px_50px_#0009] backdrop-blur-md max-[911px]:bottom-[76px] max-[641px]:p-3 max-h-[calc(100dvh-96px)] overflow-y-auto"
     >
       <div className="flex flex-wrap items-start gap-3">
-        <span className="mt-0.5 flex size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#261f3a] text-accent">
+        <span className="mt-0.5 flex max-[641px]:hidden size-9 flex-none items-center justify-center rounded-[10px] border border-[#57417f] bg-[#261f3a] text-accent">
           <Cookie size={17} aria-hidden="true" />
         </span>
         <div className="min-w-0 flex-1 grid gap-1">
           <strong className="font-display text-[15px] font-extrabold text-[#f4f1fc]">
-            Uso de cookies y almacenamiento local
+            Cookies y privacidad
           </strong>
           <p className="m-0 max-w-none text-[13px] leading-[1.5] text-[#c0bacf]">
-            Usamos cookies esenciales para iniciar sesión y proteger tu cuenta,
-            y almacenamiento local para recordar tus preferencias de lectura. No
-            usamos cookies de publicidad ni rastreo de terceros.
+            Usamos cookies para proteger tu sesión. Con tu permiso, guardamos
+            tus ajustes de lectura en este dispositivo. Sin publicidad ni
+            rastreo de terceros.
           </p>
         </div>
         {configuring && (
           <button
             type="button"
-            className="flex size-8 flex-none items-center justify-center rounded-[8px] border border-white/15 text-[#c5c0d4] hover:border-accent hover:text-accent"
+            className="flex size-11 flex-none items-center justify-center rounded-[8px] border border-white/15 text-[#c5c0d4] hover:border-accent hover:text-accent"
             aria-label="Cerrar configuración de cookies"
             onClick={() => setConfiguring(false)}
           >
@@ -125,7 +125,7 @@ export function CookieBanner() {
         </div>
       )}
 
-      <div className="mt-3.5 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2 max-[641px]:grid max-[641px]:grid-cols-2 max-[641px]:[&>button]:px-1 max-[641px]:[&>button:first-child]:col-span-2">
         {configuring ? (
           <button
             type="button"
@@ -137,7 +137,7 @@ export function CookieBanner() {
         ) : (
           <button
             type="button"
-            className="secondary min-h-10 px-3.5 text-[13px]"
+            className="secondary min-h-11 px-3.5 max-[641px]:bg-transparent text-[13px]"
             onClick={() => setConfiguring(true)}
           >
             <Settings2 size={15} />
