@@ -5,6 +5,7 @@ import {
   ReorderDto,
   PublishDto,
   SchedulePublishDto,
+  BatchPublishDto,
 } from "./studio.dto";
 import {
   Injectable,
@@ -992,6 +993,159 @@ export class ChaptersService {
     });
     await this.cache?.bumpNamespace("catalog");
     return { published: true };
+  }
+  async publishBatch(req: IncomingMessage, workId: string, b: BatchPublishDto) {
+    const u = await this.access.user(req, true);
+    if (!idPattern.test(workId))
+      throw new NotFoundException("No se encontró la obra.");
+    if (b?.confirmed !== true)
+      throw new BadRequestException("Debes confirmar la publicación en masa.");
+    if (
+      !Array.isArray(b?.chapters) ||
+      b.chapters.length < 1 ||
+      b.chapters.length > 200
+    )
+      throw new BadRequestException(
+        "Debes enviar entre 1 y 200 capítulos para publicar en masa.",
+      );
+    const seen = new Set<string>();
+    const items = [];
+    for (const item of b.chapters) {
+      if (
+        !item ||
+        typeof item.chapterId !== "string" ||
+        !item.chapterId.trim() ||
+        seen.has(item.chapterId)
+      )
+        continue;
+      seen.add(item.chapterId);
+      items.push(item);
+    }
+    if (!items.length)
+      throw new BadRequestException(
+        "Debes enviar entre 1 y 200 capítulos válidos para publicar en masa.",
+      );
+    const work = await this.db.work.findUnique({ where: { id: workId } });
+    if (!work) throw new NotFoundException("No se encontró la obra.");
+    if (work.status === "WITHDRAWN")
+      throw new ConflictException("Esta obra está retirada.");
+    await this.access.authorizeWrite(this.db, workId, u.id);
+
+    const ids = items.map((item) => item.chapterId);
+    const chapters = await this.db.chapter.findMany({
+      where: { id: { in: ids }, workId },
+      include: {
+        revisions: {
+          orderBy: { revision: "desc" },
+          take: 1,
+          include: { pages: { orderBy: { position: "asc" } } },
+        },
+      },
+    });
+    const chapterMap = new Map(chapters.map((c) => [c.id, c]));
+
+    const publishedIds: string[] = [];
+    const skipped: Array<{ chapterId: string; reason: string }> = [];
+    let firstPageObjectKey: string | undefined;
+
+    for (const item of items) {
+      const c = chapterMap.get(item.chapterId);
+      if (!c) {
+        skipped.push({
+          chapterId: item.chapterId,
+          reason: "Capítulo no encontrado en esta obra.",
+        });
+        continue;
+      }
+      const r = c.revisions[0];
+      if (!r || r.id !== item.revisionId || r.version !== item.version) {
+        skipped.push({
+          chapterId: item.chapterId,
+          reason: "La revisión cambió antes de publicar.",
+        });
+        continue;
+      }
+      if (
+        r.status !== "READY" ||
+        !r.pages.length ||
+        r.pageCount !== r.pages.length ||
+        r.pages.some((p, i) => p.position !== i + 1)
+      ) {
+        skipped.push({
+          chapterId: item.chapterId,
+          reason: "La revisión debe estar lista y con páginas válidas.",
+        });
+        continue;
+      }
+      const result = await this.db.$transaction(async (tx) => {
+        await this.access.authorizeWrite(tx, workId, u.id);
+        const cas = await tx.chapterRevision.updateMany({
+          where: { id: r.id, version: item.version, status: "READY" },
+          data: { status: "PUBLISHED", version: { increment: 1 } },
+        });
+        if (cas.count !== 1) return { published: false as const };
+        const now = new Date();
+        await tx.chapter.update({
+          where: { id: c.id },
+          data: {
+            status: "PUBLISHED",
+            currentRevisionId: r.id,
+            publishedAt: c.publishedAt ?? now,
+          },
+        });
+        if (c.currentRevisionId && c.currentRevisionId !== r.id)
+          await tx.chapterRevision.updateMany({
+            where: { id: c.currentRevisionId, status: "PUBLISHED" },
+            data: { status: "WITHDRAWN" },
+          });
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "CHAPTER_PUBLISHED",
+            subjectType: "Chapter",
+            subjectId: c.id,
+            metadata: { revisionId: r.id, batch: true },
+          },
+        });
+        return {
+          published: true as const,
+          firstPageObjectKey: r.pages[0].objectKey,
+        };
+      });
+      if (!result.published) {
+        skipped.push({
+          chapterId: item.chapterId,
+          reason: "La revisión cambió durante la publicación.",
+        });
+        continue;
+      }
+      publishedIds.push(c.id);
+      if (!firstPageObjectKey && result.firstPageObjectKey) {
+        firstPageObjectKey = result.firstPageObjectKey;
+      }
+    }
+
+    if (publishedIds.length > 0) {
+      const updated = await this.db.work.updateMany({
+        where: { id: workId, status: { not: "WITHDRAWN" } },
+        data: {
+          updatedAt: new Date(),
+          ...(work.status === "DRAFT" ? { status: "ONGOING" as const } : {}),
+          ...(!work.coverObjectKey && firstPageObjectKey
+            ? { coverObjectKey: firstPageObjectKey }
+            : {}),
+        },
+      });
+      if (!updated.count)
+        throw new ConflictException("Esta obra está retirada.");
+      await this.cache?.bumpNamespace("catalog");
+    }
+
+    return {
+      publishedCount: publishedIds.length,
+      publishedIds,
+      skipped,
+    };
   }
   async schedulePublish(
     req: IncomingMessage,

@@ -4,6 +4,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Send,
   Upload,
 } from "lucide-react";
 import {
@@ -16,9 +17,16 @@ import {
   appendCacheBust,
 } from "./presentation";
 import { BatchChaptersPanel } from "./BatchChaptersPanel";
+import { getReadyChaptersForBulkPublish } from "./BulkPublishModal";
 import { type PublisherModel } from "./useStudio";
 
-export function WorkOverview({ model }: { model: PublisherModel }) {
+export function WorkOverview({
+  model,
+  onOpenBulkPublish,
+}: {
+  model: PublisherModel;
+  onOpenBulkPublish?: () => void;
+}) {
   const {
     setChapterId,
     setPreview,
@@ -37,6 +45,7 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
     coverBust,
   } = model;
   if (!work) return null;
+  const readyCount = getReadyChaptersForBulkPublish(work).length;
   return (
     <div className="pub-work-overview grid gap-6">
       <div className="pub-work-hero">
@@ -213,6 +222,18 @@ export function WorkOverview({ model }: { model: PublisherModel }) {
             <h3>Lista de capítulos</h3>
             <span>{formatPublishedChaptersSummary(work)}</span>
           </div>
+          {onOpenBulkPublish &&
+            readyCount > 0 &&
+            work.status !== "WITHDRAWN" && (
+              <button
+                type="button"
+                className="pub-secondary min-h-11"
+                onClick={onOpenBulkPublish}
+              >
+                <Send size={15} aria-hidden="true" />
+                Publicar en masa ({readyCount})
+              </button>
+            )}
         </div>
         <BatchChaptersPanel
           workId={work.id}

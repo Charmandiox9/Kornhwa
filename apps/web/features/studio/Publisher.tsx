@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   X,
 } from "lucide-react";
 import {
@@ -25,6 +26,10 @@ import { PageEditor } from "./PageEditor";
 import { EditorialForm } from "./EditorialForm";
 import { ImportWorkModal } from "./ImportWorkModal";
 import { UpdateReportModal } from "./UpdateReportModal";
+import {
+  BulkPublishModal,
+  getReadyChaptersForBulkPublish,
+} from "./BulkPublishModal";
 import { StudioSummary } from "./StudioSummary";
 import {
   recordStudioImport,
@@ -76,6 +81,11 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
   const [studioSection, setStudioSection] = useState<StudioSectionId>("obras");
   const [chapterQuery, setChapterQuery] = useState("");
   const [chapterOrder, setChapterOrder] = useState<"asc" | "desc">("asc");
+  const [bulkPublishOpen, setBulkPublishOpen] = useState(false);
+  const readyChapters = useMemo(
+    () => (work ? getReadyChaptersForBulkPublish(work) : []),
+    [work],
+  );
   const scheduledTotal = useMemo(
     () =>
       model.works.reduce(
@@ -264,6 +274,16 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
               <span>Todas las obras</span>
             </button>
             <div className="pub-workspace-bar-actions flex items-center flex-wrap gap-2.5">
+              {readyChapters.length > 0 && work.status !== "WITHDRAWN" && (
+                <button
+                  type="button"
+                  className="pub-secondary"
+                  onClick={() => setBulkPublishOpen(true)}
+                >
+                  <Send size={15} aria-hidden="true" />
+                  Publicar listos ({readyChapters.length})
+                </button>
+              )}
               <button
                 type="button"
                 className="pub-secondary"
@@ -331,7 +351,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
 
               {work.chapters.length > 5 && (
                 <div className="mb-2 flex items-center gap-1.5">
-                  <label className="flex min-h-9 flex-1 items-center gap-1.5 rounded-[9px] border border-white/15 bg-[#111018] px-2.5 text-[12px]">
+                  <label className="pub-chapter-search">
                     <Search
                       size={13}
                       className="text-[#9e99b0]"
@@ -437,7 +457,10 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
 
             <section className="pub-editor">
               {!chapter ? (
-                <WorkOverview model={model} />
+                <WorkOverview
+                  model={model}
+                  onOpenBulkPublish={() => setBulkPublishOpen(true)}
+                />
               ) : (
                 <PageEditor model={model} />
               )}
@@ -463,6 +486,26 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           }}
           onOpenExisting={openExistingWorkFromImport}
           onNotify={notify}
+        />
+      )}
+
+      {bulkPublishOpen && work && (
+        <BulkPublishModal
+          work={work}
+          readyChapters={readyChapters}
+          workCoverSrc={workCoverSrc}
+          coverBust={coverBust}
+          onClose={() => setBulkPublishOpen(false)}
+          onPublished={async () => {
+            await model.refresh();
+          }}
+          onInspectChapter={(id) => {
+            setBulkPublishOpen(false);
+            setChapterId(id);
+            setPreview(false);
+            setDraftPages(null);
+            setUndoPages(null);
+          }}
         />
       )}
 

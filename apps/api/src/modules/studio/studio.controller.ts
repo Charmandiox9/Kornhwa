@@ -6,6 +6,7 @@ import {
   ReorderDto,
   PublishDto,
   SchedulePublishDto,
+  BatchPublishDto,
 } from "./studio.dto";
 import {
   Controller,
@@ -190,6 +191,15 @@ export class StudioController {
     @Body() b: PublishDto,
   ) {
     return this.chapterService.publish(req, id, b);
+  }
+
+  @Post("works/:workId/chapters/publish-batch")
+  async publishBatch(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+    @Body() b: BatchPublishDto,
+  ) {
+    return this.chapterService.publishBatch(req, workId, b);
   }
 
   @Post("chapters/:id/schedule")

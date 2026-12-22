@@ -65,3 +65,14 @@ export type SchedulePublishDto = {
   scheduledAt: string;
   timezone?: string;
 };
+
+export type BatchPublishItemDto = {
+  chapterId: string;
+  revisionId: string;
+  version: number;
+};
+
+export type BatchPublishDto = {
+  confirmed: boolean;
+  chapters: BatchPublishItemDto[];
+};
