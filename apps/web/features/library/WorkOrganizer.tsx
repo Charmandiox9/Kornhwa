@@ -1,20 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bookmark, Heart, Plus, RotateCcw } from "lucide-react";
+import { Bookmark, Heart, Plus, RotateCcw, Star } from "lucide-react";
 import { useResource } from "@/hooks/useResource";
 import { fetchJson } from "@/lib/http";
 
 type OrganizerData = {
   favorite: boolean;
+  rating?: number | null;
   lists: { id: string; name: string; included: boolean }[];
 };
 
-export function WorkOrganizer({ workId }: { workId: string }) {
+export function WorkOrganizer({
+  workId,
+  onRatingChange,
+}: {
+  workId: string;
+  onRatingChange?: () => void;
+}) {
   const path = `/api/library/organizer?workId=${encodeURIComponent(workId)}`;
   const { result, loading, failed, errorMessage, reload } =
     useResource<OrganizerData>(path);
   const [favorite, setFavorite] = useState(false);
+  const [rating, setRating] = useState<number | null>(null);
   const [lists, setLists] = useState<OrganizerData["lists"]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -23,9 +31,37 @@ export function WorkOrganizer({ workId }: { workId: string }) {
   useEffect(() => {
     if (result) {
       setFavorite(result.favorite);
+      setRating(result.rating ?? null);
       setLists(result.lists);
     }
   }, [result]);
+
+  async function saveRating(nextScore: number | null) {
+    const previous = rating;
+    setBusy(true);
+    setError("");
+    setRating(nextScore);
+    try {
+      if (nextScore === null) {
+        await fetchJson(`/api/library/ratings/${encodeURIComponent(workId)}`, {
+          method: "DELETE",
+        });
+      } else {
+        await fetchJson(`/api/library/ratings/${encodeURIComponent(workId)}`, {
+          method: "PUT",
+          body: JSON.stringify({ score: nextScore }),
+        });
+      }
+      onRatingChange?.();
+    } catch (e) {
+      setRating(previous);
+      setError(
+        e instanceof Error ? e.message : "No se pudo guardar tu valoración.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function toggleFavorite() {
     setBusy(true);
@@ -112,6 +148,52 @@ export function WorkOrganizer({ workId }: { workId: string }) {
         />
         <span>{favorite ? "En favoritos" : "Añadir a favoritos"}</span>
       </button>
+      <div className="mt-3 border-t border-white/10 pt-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-medium text-violet-100">
+            <Star size={16} aria-hidden="true" />
+            Tu valoración{rating ? ` (${rating}/5)` : ""}
+          </h3>
+          {rating !== null && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void saveRating(null)}
+              className="rounded-lg px-2 py-1 text-xs text-white/65 hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 disabled:opacity-50"
+            >
+              Quitar valoración
+            </button>
+          )}
+        </div>
+        <div
+          className="flex flex-wrap items-center gap-1"
+          role="group"
+          aria-label="Valorar esta obra de 1 a 5 estrellas"
+        >
+          {[1, 2, 3, 4, 5].map((score) => {
+            const active = rating !== null && score <= rating;
+            return (
+              <button
+                key={score}
+                type="button"
+                disabled={busy || loading}
+                aria-pressed={rating === score}
+                aria-label={`Valorar con ${score} ${score === 1 ? "estrella" : "estrellas"}`}
+                onClick={() => void saveRating(score)}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-xl hover:bg-violet-400/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-violet-300 disabled:opacity-50"
+              >
+                <Star
+                  size={20}
+                  className={
+                    active ? "fill-amber-300 text-amber-300" : "text-white/35"
+                  }
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div className="mt-3 border-t border-white/10 pt-3">
         <h3 className="mb-2 flex items-center gap-2 text-sm font-medium text-violet-100">
           <Bookmark size={16} aria-hidden="true" />

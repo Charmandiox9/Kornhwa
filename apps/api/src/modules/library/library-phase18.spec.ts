@@ -41,6 +41,11 @@ function setup(userId: string | null = "reader-1") {
       upsert: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    workRating: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn().mockResolvedValue({}),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     personalList: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue(null),
@@ -193,5 +198,36 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     await expect(
       service.markNotificationRead(req(), "missing"),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("validates, stores and removes work ratings", async () => {
+    const { service, db } = setup();
+    await expect(
+      service.upsertRating(req(), "work-1", { score: 0 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.upsertRating(req(), "work-1", { score: 6 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.upsertRating(req(), "work-1", { score: 4.5 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      service.upsertRating(req(), "work-1", { score: 5 }),
+    ).resolves.toEqual({ workId: "work-1", score: 5 });
+    expect(db.workRating.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId_workId: { userId: "reader-1", workId: "work-1" } },
+        create: { userId: "reader-1", workId: "work-1", score: 5 },
+      }),
+    );
+
+    await expect(service.removeRating(req(), "work-1")).resolves.toEqual({
+      workId: "work-1",
+      score: null,
+    });
+    expect(db.workRating.deleteMany).toHaveBeenCalledWith({
+      where: { userId: "reader-1", workId: "work-1" },
+    });
   });
 });

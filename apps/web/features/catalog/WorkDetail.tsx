@@ -7,6 +7,7 @@ import {
   BookOpen,
   RotateCcw,
   Settings,
+  Star,
   Upload,
 } from "lucide-react";
 import {
@@ -46,9 +47,12 @@ export function WorkDetail({
     reload,
   } = useResource<WorkSummary>(workPath);
 
-  const stats = useResource<{ followers: number; publishedChapters: number }>(
-    workPath && work ? workPath + "/stats" : null,
-  );
+  const stats = useResource<{
+    followers: number;
+    publishedChapters: number;
+    ratingAverage?: number | null;
+    ratingCount?: number;
+  }>(workPath && work ? workPath + "/stats" : null);
   const [library, setLibrary] = useState<LibraryWorkState | null>(null);
   const [libraryError, setLibraryError] = useState("");
   const [savingCollection, setSavingCollection] = useState(false);
@@ -282,6 +286,19 @@ export function WorkDetail({
                       {stats.result.followers === 1 ? "seguidor" : "seguidores"}
                     </span>
                   )}
+                  {stats.result &&
+                    (stats.result.ratingCount ?? 0) > 0 &&
+                    stats.result.ratingAverage != null && (
+                      <span>
+                        <Star
+                          size={16}
+                          className="fill-amber-300 text-amber-300"
+                          aria-hidden="true"
+                        />
+                        {stats.result.ratingAverage.toFixed(1)} (
+                        {stats.result.ratingCount})
+                      </span>
+                    )}
                 </div>
                 {work.aliases && work.aliases.length > 0 && (
                   <p className="lib-aliases">
@@ -442,7 +459,10 @@ export function WorkDetail({
 
           {user && (
             <div className="mb-6">
-              <WorkOrganizer workId={work.id} />
+              <WorkOrganizer
+                workId={work.id}
+                onRatingChange={() => stats.reload()}
+              />
             </div>
           )}
 

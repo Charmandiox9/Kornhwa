@@ -1,6 +1,7 @@
 import {
   PersonalListNameDto,
   UpsertCollectionDto,
+  UpsertRatingDto,
   UpdateProgressDto,
 } from "./library.dto";
 import {
@@ -720,12 +721,16 @@ export class LibraryService {
     const url = new URL(req.url ?? "/", "http://localhost");
     const workId = (url.searchParams.get("workId") ?? "").trim();
     if (!idPattern.test(workId)) {
-      return { favorite: false, lists: [] };
+      return { favorite: false, rating: null, lists: [] };
     }
-    const [favorite, lists] = await Promise.all([
+    const [favorite, rating, lists] = await Promise.all([
       this.db.favorite.findUnique({
         where: { userId_workId: { userId, workId } },
         select: { workId: true },
+      }),
+      this.db.workRating.findUnique({
+        where: { userId_workId: { userId, workId } },
+        select: { score: true },
       }),
       this.db.personalList.findMany({
         where: { userId },
@@ -739,12 +744,55 @@ export class LibraryService {
     ]);
     return {
       favorite: Boolean(favorite),
+      rating: rating?.score ?? null,
       lists: lists.map((list) => ({
         id: list.id,
         name: list.name,
         included: list.items.length > 0,
       })),
     };
+  }
+
+  async upsertRating(
+    req: IncomingMessage,
+    workId: string,
+    body: UpsertRatingDto,
+  ) {
+    const userId = await this.requireUser(req, true);
+    if (
+      typeof body?.score !== "number" ||
+      !Number.isInteger(body.score) ||
+      body.score < 1 ||
+      body.score > 5
+    ) {
+      throw new BadRequestException(
+        "La valoración debe ser un entero de 1 a 5.",
+      );
+    }
+    if (!idPattern.test(workId)) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    const work = await this.db.work.findFirst({
+      where: { id: workId, ...visible },
+      select: { id: true },
+    });
+    if (!work) {
+      throw new NotFoundException("Esta obra no está disponible.");
+    }
+    await this.db.workRating.upsert({
+      where: { userId_workId: { userId, workId } },
+      create: { userId, workId, score: body.score },
+      update: { score: body.score },
+    });
+    return { workId, score: body.score };
+  }
+
+  async removeRating(req: IncomingMessage, workId: string) {
+    const userId = await this.requireUser(req, true);
+    if (idPattern.test(workId)) {
+      await this.db.workRating.deleteMany({ where: { userId, workId } });
+    }
+    return { workId, score: null };
   }
 
   async listFavorites(req: IncomingMessage) {

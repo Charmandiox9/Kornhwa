@@ -109,6 +109,7 @@ for (const width of [360, 768, 1440]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     let favorite = false;
+    let rating: number | null = null;
     const lists: { id: string; name: string; works: string[] }[] = [
       { id: "l1", name: "Favoritas de invierno", works: [] },
     ];
@@ -129,7 +130,14 @@ for (const width of [360, 768, 1440]) {
           },
         });
       if (pathname === "/api/catalog/works/luna/stats")
-        return route.fulfill({ json: { followers: 3, publishedChapters: 2 } });
+        return route.fulfill({
+          json: {
+            followers: 3,
+            publishedChapters: 2,
+            ratingAverage: rating,
+            ratingCount: rating ? 1 : 0,
+          },
+        });
       if (pathname === "/api/catalog/summary")
         return route.fulfill({ json: { items: [] } });
       if (pathname === "/api/library/works/luna")
@@ -140,6 +148,7 @@ for (const width of [360, 768, 1440]) {
         return route.fulfill({
           json: {
             favorite,
+            rating,
             lists: lists.map((l) => ({
               id: l.id,
               name: l.name,
@@ -147,6 +156,15 @@ for (const width of [360, 768, 1440]) {
             })),
           },
         });
+      if (pathname === "/api/library/ratings/luna") {
+        if (req.method() === "PUT") {
+          const body = req.postDataJSON() as { score: number };
+          rating = body.score;
+        } else if (req.method() === "DELETE") {
+          rating = null;
+        }
+        return route.fulfill({ json: { workId: "luna", score: rating } });
+      }
       if (pathname === "/api/library/favorites/luna") {
         favorite = req.method() === "PUT";
         return route.fulfill({ json: { favorite } });
@@ -242,6 +260,11 @@ for (const width of [360, 768, 1440]) {
     await expect(
       page.getByRole("button", { name: "En favoritos" }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Valorar con 4 estrellas" }).click();
+    await expect(page.getByText("Tu valoración (4/5)")).toBeVisible();
+    await expect(page.getByText("4.0 (1)")).toBeVisible();
+    await page.getByRole("button", { name: "Quitar valoración" }).click();
+    await expect(page.getByText("4.0 (1)")).toHaveCount(0);
     await page.getByLabel("Favoritas de invierno").check();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),

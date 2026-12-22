@@ -666,12 +666,32 @@ export class CatalogService {
     if (!workExists) {
       throw new NotFoundException("Esta obra no está disponible.");
     }
-    const [followers, readEvents, publishedChapters] = await Promise.all([
-      this.db.collection.count({ where: { workId: id, status: "FOLLOWING" } }),
-      this.db.readChapter.count({ where: { chapter: { workId: id } } }),
-      this.db.chapter.count({ where: { workId: id, ...published } }),
-    ]);
-    return { workId: id, followers, readEvents, publishedChapters };
+    const [followers, readEvents, publishedChapters, ratings] =
+      await Promise.all([
+        this.db.collection.count({
+          where: { workId: id, status: "FOLLOWING" },
+        }),
+        this.db.readChapter.count({ where: { chapter: { workId: id } } }),
+        this.db.chapter.count({ where: { workId: id, ...published } }),
+        this.db.workRating.aggregate({
+          where: { workId: id },
+          _avg: { score: true },
+          _count: { score: true },
+        }),
+      ]);
+    const ratingCount = ratings._count.score;
+    const ratingAverage =
+      ratingCount > 0 && ratings._avg.score !== null
+        ? Math.round(ratings._avg.score * 10) / 10
+        : null;
+    return {
+      workId: id,
+      followers,
+      readEvents,
+      publishedChapters,
+      ratingAverage,
+      ratingCount,
+    };
   }
 
   async work(id: string) {

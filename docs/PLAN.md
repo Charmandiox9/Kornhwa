@@ -1,5 +1,12 @@
 # Kornhwa · Plan de trabajo y auditoría
 
+## Fase 21 · Valoraciones de obras (22 de diciembre de 2026)
+
+- **Datos.** Aplicar la migración `20261222140000_work_ratings` antes de actualizar la API. Se añade el modelo `WorkRating` (`userId`, `workId`, `score` con restricción `CHECK ("score" BETWEEN 1 AND 5)` e índice por `workId`).
+- **API.** `GET /api/catalog/works/:id/stats` ahora incluye `ratingAverage` (promedio redondeado a un decimal o `null`) y `ratingCount`. En biblioteca privada se añadieron `PUT /api/library/ratings/:workId` (entero 1..5), `DELETE /api/library/ratings/:workId` y el campo `rating` en `GET /api/library/organizer?workId=...`, validando sesión, visibilidad y cabecera/origen con `Cache-Control: no-store`.
+- **Interfaz.** `WorkDetail.tsx` muestra el promedio y total de valoraciones junto a las métricas de la ficha y recarga estadísticas al cambiar la nota. `WorkOrganizer.tsx` incorpora un selector accesible de 1 a 5 estrellas con actualización optimista, reversión en error y opción para quitar la valoración.
+- **Verificación.** `prisma validate` + `pnpm generate`, `pnpm typecheck` (5/5), `pnpm --filter @kornhwa/api test` (9 suites, 40/40), `pnpm build` (4/4) y Playwright (`e2e/library-phase18.spec.ts` 4/4 a 360, 768 y 1440 px) en verde. Sin ejecutar Docker; queda pendiente aplicar la migración en PostgreSQL real.
+
 ## Fase 20 · Paginación y búsqueda de capítulos en la ficha de obra (22 de diciembre de 2026)
 
 - **Interfaz.** Se extrajo `WorkChapters.tsx` desde `WorkDetail.tsx` para consumir `GET /api/catalog/works/:id/chapters?order=desc|asc&q=...&limit=50&cursor=...` en lugar de renderizar de golpe toda la lista de capítulos de la obra.

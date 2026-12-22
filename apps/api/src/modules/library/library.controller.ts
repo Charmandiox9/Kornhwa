@@ -2,6 +2,7 @@ import type { IncomingMessage } from "node:http";
 import {
   PersonalListNameDto,
   UpsertCollectionDto,
+  UpsertRatingDto,
   UpdateProgressDto,
 } from "./library.dto";
 import {
@@ -140,6 +141,25 @@ export class LibraryController {
     @Param("workId") workId: string,
   ) {
     return this.service.removeFavorite(req, workId);
+  }
+
+  @Put("ratings/:workId")
+  @Header("Cache-Control", "no-store")
+  async upsertRating(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+    @Body() body: UpsertRatingDto,
+  ) {
+    return this.service.upsertRating(req, workId, body);
+  }
+
+  @Delete("ratings/:workId")
+  @Header("Cache-Control", "no-store")
+  async removeRating(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.removeRating(req, workId);
   }
 
   @Get("lists")
