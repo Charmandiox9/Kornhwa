@@ -66,7 +66,7 @@
 /* ================= KPI STRIP ================= */
 .pub-kpis {
   @apply grid gap-3.5 mb-6;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .pub-kpi-card {
   @apply min-w-0 py-4 px-4.5 rounded-[14px] grid gap-1.5;
@@ -76,6 +76,30 @@
 .pub-kpi-card.is-attention {
   border-color: #7c5646;
   background: linear-gradient(155deg, #291f24, #1b161b 80%);
+}
+.pub-kpi-card.is-error {
+  border-color: #7d3b4a;
+  background: linear-gradient(155deg, #2f1b24, #1b141a 80%);
+}
+.pub-kpi-card.is-clickable {
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition:
+    border-color 140ms ease,
+    transform 140ms ease,
+    background 140ms ease;
+}
+.pub-kpi-card.is-clickable:hover {
+  border-color: #5b5270;
+  transform: translateY(-1px);
+  background: linear-gradient(155deg, #282334, #1d1a26 75%);
+}
+.pub-kpi-card.is-clickable.is-error:hover {
+  border-color: #a44d62;
+  background: linear-gradient(155deg, #3a202b, #23161f 80%);
 }
 .pub-kpi-top {
   @apply flex items-center justify-between gap-2 text-[12px] font-semibold;
@@ -87,6 +111,9 @@
 .pub-kpi-card.is-attention .pub-kpi-top svg {
   @apply text-[#ffc17a];
 }
+.pub-kpi-card.is-error .pub-kpi-top svg {
+  color: #ff9bb0;
+}
 .pub-kpi-card strong {
   @apply text-[#ffffff];
   font:
@@ -97,6 +124,107 @@
 .pub-kpi-card small {
   @apply text-[12px];
   color: var(--pub-muted);
+}
+@media (max-width: 1080px) {
+  .publisher .pub-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .publisher .pub-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .publisher .pub-kpis > :nth-child(5) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* ================= ERROR MODAL LIST ================= */
+.pub-error-empty {
+  margin: 0;
+  padding: 20px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--pub-line);
+  background: #14131d;
+  color: var(--pub-muted);
+  font-size: 14px;
+}
+.pub-error-list {
+  display: grid;
+  gap: 10px;
+}
+.pub-error-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #6b3441;
+  background: linear-gradient(155deg, #271820, #19131a 82%);
+  color: #f6f2fb;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease,
+    transform 140ms ease;
+}
+.pub-error-item:hover {
+  border-color: #a44d62;
+  background: linear-gradient(155deg, #331e28, #20161f 82%);
+  transform: translateY(-1px);
+}
+.pub-error-item-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.pub-error-item-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.pub-error-item-desc {
+  font-size: 13px;
+  color: #d8ccd4;
+}
+.pub-error-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.pub-error-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #843d4b;
+  background: #351b22;
+  color: #ffc5cf;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.pub-error-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: #ff9bb0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .pub-error-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
 }
 
 /* ================= DASHBOARD TOOLBAR & VIEWS ================= */
