@@ -18,8 +18,18 @@
 .pub-import-modal .pub-kicker {
   margin-bottom: 6px;
 }
+.pub-modal.pub-modal-work.pub-import-modal > .pub-import-scroll,
 .pub-import-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   gap: 18px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pub-import-scroll > * {
+  flex: 0 0 auto;
 }
 
 .pub-import-search {
@@ -84,6 +94,9 @@
 }
 .pub-import-cover {
   @apply w-14 flex-none rounded-[8px] overflow-hidden grid;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  height: auto;
   aspect-ratio: 0.72;
   place-items: center;
   border: 1px solid #ffffff1a;
@@ -92,6 +105,10 @@
 }
 .pub-import-cover.is-large {
   @apply w-24 rounded-[10px];
+  flex: 0 0 auto;
+  align-self: flex-start;
+  height: auto;
+  aspect-ratio: 0.72;
 }
 .pub-import-cover img {
   @apply block w-full h-full object-cover;
@@ -149,7 +166,8 @@
 
 .pub-import-synopsis {
   @apply m-0 p-3 rounded-[10px] text-[13px] leading-[1.6] whitespace-pre-line overflow-y-auto;
-  max-height: 120px;
+  min-height: 76px;
+  max-height: 150px;
   border: 1px solid #2e2a39;
   background: #15131b;
   color: #cfc9da;
@@ -202,6 +220,7 @@
 .pub-import-chapters {
   @apply grid gap-1.5 p-2 rounded-[10px] overflow-y-auto;
   grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  min-height: 120px;
   max-height: 264px;
   border: 1px solid var(--pub-line);
   background: #141319;
@@ -308,6 +327,24 @@
 }
 
 @media (max-width: 560px) {
+  .pub-modal.pub-modal-work.pub-import-modal {
+    max-height: calc(100dvh - 24px);
+    padding: 18px 16px;
+  }
+  .pub-import-work {
+    gap: 12px;
+    align-items: flex-start;
+    overflow-x: hidden;
+  }
+  .pub-import-work-info {
+    min-width: 0;
+  }
+  .pub-import-work-info h3 {
+    font-size: 18px;
+  }
+  .pub-import-cover.is-large {
+    @apply w-20;
+  }
   .pub-import-result {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -319,6 +356,6 @@
     width: 100%;
   }
   .pub-import-chapters {
-    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
