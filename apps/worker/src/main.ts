@@ -1,5 +1,6 @@
 import { PrismaClient } from "@kornhwa/database";
 import { Queue, Worker } from "bullmq";
+import { Redis } from "ioredis";
 import { createS3Client, loadWorkerConfig } from "./config/worker.config.js";
 import { logWorker } from "./observability/logger.js";
 import { createImportJobProcessor } from "./processors/import-job.processor.js";
@@ -28,6 +29,19 @@ queue.on("error", (error) =>
 
 let stopping = false;
 const isStopping = () => stopping;
+const cacheUrl = process.env.REDIS_URL?.trim();
+const cacheOptions = {
+  commandTimeout: 800,
+  connectTimeout: 800,
+  maxRetriesPerRequest: 1,
+};
+const cache = cacheUrl
+  ? new Redis(cacheUrl, cacheOptions)
+  : new Redis({ ...config.redis, ...cacheOptions });
+cache.on("error", () => logWorker("warn", "catalog_cache_connection_error"));
+const invalidateCatalog = async () => {
+  await cache.incr("kornhwa:cache:ver:catalog");
+};
 
 const reconcile = () =>
   reconcilePendingJobs({
@@ -44,6 +58,7 @@ async function shutdown(): Promise<void> {
   logWorker("info", "worker_shutdown");
   await worker.close();
   await queue.close();
+  cache.disconnect();
   await db.$disconnect();
   process.exit(0);
 }
@@ -53,10 +68,11 @@ process.on("SIGTERM", () => void shutdown());
 
 startTempCleanupScheduler();
 await reconcile();
-await publishScheduledRevisions(db, isStopping).catch((error: unknown) =>
-  logWorker("error", "scheduled_publish_failed", {
-    message: error instanceof Error ? error.message : String(error),
-  }),
+await publishScheduledRevisions(db, isStopping, invalidateCatalog).catch(
+  (error: unknown) =>
+    logWorker("error", "scheduled_publish_failed", {
+      message: error instanceof Error ? error.message : String(error),
+    }),
 );
 
 setInterval(() => {
@@ -66,9 +82,10 @@ setInterval(() => {
       message: error instanceof Error ? error.message : String(error),
     }),
   );
-  void publishScheduledRevisions(db, isStopping).catch((error: unknown) =>
-    logWorker("error", "scheduled_publish_failed", {
-      message: error instanceof Error ? error.message : String(error),
-    }),
+  void publishScheduledRevisions(db, isStopping, invalidateCatalog).catch(
+    (error: unknown) =>
+      logWorker("error", "scheduled_publish_failed", {
+        message: error instanceof Error ? error.message : String(error),
+      }),
   );
 }, 5_000).unref();

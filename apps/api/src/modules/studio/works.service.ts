@@ -240,7 +240,7 @@ export class WorksService {
     const aliasMap =
       b.aliases !== undefined ? parseAliases(b.aliases) : undefined;
 
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       await this.access.authorizeWrite(tx, id, u.id);
       if (genres !== undefined) {
         await tx.workGenre.deleteMany({ where: { workId: id } });
@@ -283,6 +283,8 @@ export class WorksService {
       const latest = await this.latestImportJobs(tx, [updated]);
       return formatWork(updated, latest);
     });
+    await this.cache?.bumpNamespace("catalog");
+    return result;
   }
 
   async uploadCover(req: IncomingMessage, id: string) {
@@ -329,6 +331,7 @@ export class WorksService {
     ) {
       await discardFiles([{ key: previousKey }]);
     }
+    await this.cache?.bumpNamespace("catalog");
     return { id, coverUrl: `/api/media/covers/${id}` };
   }
 

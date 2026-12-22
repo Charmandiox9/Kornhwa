@@ -707,6 +707,7 @@ export class ChaptersService {
     ) {
       await discardFiles([{ key: previousKey }]);
     }
+    await this.cache?.bumpNamespace("catalog");
     return { id, coverUrl: `/api/media/chapters/${id}/cover` };
   }
 
@@ -737,6 +738,7 @@ export class ChaptersService {
     if (previousKey && previousKey.startsWith("covers/")) {
       await discardFiles([{ key: previousKey }]);
     }
+    await this.cache?.bumpNamespace("catalog");
     return { id, coverUrl: null };
   }
 
@@ -945,7 +947,7 @@ export class ChaptersService {
       throw new ConflictException(
         "La revisión debe estar lista y tener páginas.",
       );
-    return this.db.$transaction(async (tx) => {
+    await this.db.$transaction(async (tx) => {
       await this.access.authorizeWrite(tx, c.workId, u.id);
       const cas = await tx.chapterRevision.updateMany({
         where: { id: r.id, version: b.version, status: "READY" },
@@ -987,9 +989,9 @@ export class ChaptersService {
           metadata: { revisionId: r.id },
         },
       });
-      await this.cache?.bumpNamespace("catalog");
-      return { published: true };
     });
+    await this.cache?.bumpNamespace("catalog");
+    return { published: true };
   }
   async schedulePublish(
     req: IncomingMessage,

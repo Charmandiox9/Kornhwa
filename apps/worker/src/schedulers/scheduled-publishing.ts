@@ -1,8 +1,10 @@
 import type { PrismaClient } from "@kornhwa/database";
+import { logWorker } from "../observability/logger.js";
 
 export async function publishScheduledRevisions(
   db: PrismaClient,
   isStopping: () => boolean,
+  invalidateCatalog: () => Promise<void>,
 ): Promise<void> {
   const now = new Date();
   const due = await db.chapterRevision.findMany({
@@ -31,7 +33,7 @@ export async function publishScheduledRevisions(
 
   for (const rev of due) {
     if (isStopping()) break;
-    await db.$transaction(async (tx) => {
+    const published = await db.$transaction(async (tx) => {
       if (rev.chapter.work.status === "WITHDRAWN") {
         await tx.chapterRevision.updateMany({
           where: { id: rev.id, status: "READY", version: rev.version },
@@ -118,6 +120,16 @@ export async function publishScheduledRevisions(
           metadata: { revisionId: rev.id, scheduled: true },
         },
       });
+      return true;
     });
+    if (published) {
+      try {
+        await invalidateCatalog();
+      } catch {
+        logWorker("warn", "catalog_invalidation_failed", {
+          revisionId: rev.id,
+        });
+      }
+    }
   }
 }

@@ -20,17 +20,25 @@ export class CacheService implements OnModuleDestroy {
 
   constructor() {
     const url = process.env.REDIS_URL?.trim();
-    if (!url || process.env.NODE_ENV === "test") {
+    const host = process.env.REDIS_HOST?.trim();
+    if ((!url && !host) || process.env.NODE_ENV === "test") {
       return;
     }
     try {
-      const redis = new Redis(url, {
-        lazyConnect: true,
+      const options = {
         connectTimeout: 800,
         commandTimeout: 500,
         maxRetriesPerRequest: 1,
         enableOfflineQueue: false,
-      });
+      };
+      const redis = url
+        ? new Redis(url, options)
+        : new Redis({
+            ...options,
+            host,
+            port: Number(process.env.REDIS_PORT ?? 6379),
+            password: process.env.REDIS_PASSWORD || undefined,
+          });
       redis.on("error", () => {
         // Degradar silenciosamente a PostgreSQL cuando Redis no está disponible.
       });
