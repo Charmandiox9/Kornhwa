@@ -1,4 +1,5 @@
-import { LibraryService } from "./library.service";
+import { LibraryAccessService } from "./library-access.service";
+import { ReadingService } from "./reading.service";
 import type { IncomingMessage } from "node:http";
 
 jest.mock("@kornhwa/database", () => ({
@@ -13,7 +14,7 @@ jest.mock("../../infrastructure/database/database.service", () => ({
   DatabaseService: class {},
 }));
 
-describe("LibraryService workState chapter reconciliation", () => {
+describe("ReadingService workState chapter reconciliation", () => {
   it("returns the saved published chapter and first unread published chapter in editorial order", async () => {
     const db = {
       collection: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -45,7 +46,10 @@ describe("LibraryService workState chapter reconciliation", () => {
       },
     };
     const auth = { getSession: async () => ({ user: { id: "reader-1" } }) };
-    const service = new LibraryService(db as never, auth as never);
+    const service = new ReadingService(
+      db as never,
+      new LibraryAccessService(auth as never),
+    );
     const request = {
       url: "/api/library/works/work-1",
       headers: {},

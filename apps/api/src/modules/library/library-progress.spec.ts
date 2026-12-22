@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import type { AuthService } from "../auth/auth.service";
 import type { DatabaseService } from "../../infrastructure/database/database.service";
-import { LibraryService } from "./library.service";
+import { LibraryAccessService } from "./library-access.service";
+import { ReadingService } from "./reading.service";
 jest.mock("../auth/auth.service", () => ({ AuthService: class {} }));
 jest.mock("../../infrastructure/database/database.service", () => ({
   DatabaseService: class {},
@@ -42,9 +43,9 @@ function setup() {
   const auth = { getSession: async () => ({ user: { id: "reader" } }) };
   return {
     model,
-    service: new LibraryService(
+    service: new ReadingService(
       db as unknown as DatabaseService,
-      auth as unknown as AuthService,
+      new LibraryAccessService(auth as unknown as AuthService),
     ),
   };
 }

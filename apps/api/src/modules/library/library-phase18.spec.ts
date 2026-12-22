@@ -8,7 +8,12 @@ import { Prisma } from "@kornhwa/database";
 import type { IncomingMessage } from "node:http";
 import type { AuthService } from "../auth/auth.service";
 import type { DatabaseService } from "../../infrastructure/database/database.service";
-import { LibraryService } from "./library.service";
+import { LibraryAccessService } from "./library-access.service";
+import { CollectionService } from "./collection.service";
+import { ReadingService } from "./reading.service";
+import { RecommendationsService } from "./recommendations.service";
+import { OrganizerService } from "./organizer.service";
+import { NotificationsService } from "./notifications.service";
 import { CacheService } from "../../infrastructure/cache/cache.service";
 
 jest.mock("../auth/auth.service", () => ({ AuthService: class {} }));
@@ -94,37 +99,41 @@ function setup(userId: string | null = "reader-1") {
   const auth = {
     getSession: async () => (userId ? { user: { id: userId } } : null),
   };
+  const database = db as unknown as DatabaseService;
+  const access = new LibraryAccessService(auth as unknown as AuthService);
   const cache = CacheService.withClient(null);
   const bump = jest.spyOn(cache, "bumpNamespace");
   return {
     bump,
     db,
-    service: new LibraryService(
-      db as unknown as DatabaseService,
-      auth as unknown as AuthService,
-      cache,
-    ),
+    service: {
+      collection: new CollectionService(database, access, cache),
+      reading: new ReadingService(database, access),
+      recommendations: new RecommendationsService(database, access),
+      organizer: new OrganizerService(database, access, cache),
+      notifications: new NotificationsService(database, access),
+    },
   };
 }
 
 describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
   it("requires authentication", async () => {
     const { service } = setup(null);
-    await expect(service.listFavorites(req())).rejects.toBeInstanceOf(
+    await expect(service.organizer.listFavorites(req())).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
-    await expect(service.listNotifications(req())).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(
+      service.notifications.listNotifications(req()),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it("validates list name and handles duplicate conflict", async () => {
     const { service, db } = setup();
     await expect(
-      service.createPersonalList(req(), { name: "   " }),
+      service.organizer.createPersonalList(req(), { name: "   " }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.createPersonalList(req(), { name: "a".repeat(81) }),
+      service.organizer.createPersonalList(req(), { name: "a".repeat(81) }),
     ).rejects.toBeInstanceOf(BadRequestException);
     db.personalList.create.mockRejectedValueOnce(
       new (
@@ -134,7 +143,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       )("P2002"),
     );
     await expect(
-      service.createPersonalList(req(), { name: "Pendientes" }),
+      service.organizer.createPersonalList(req(), { name: "Pendientes" }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -142,23 +151,25 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     const { service, db } = setup("reader-2");
     db.personalList.findFirst.mockResolvedValue(null);
     await expect(
-      service.listPersonalListWorks(
+      service.organizer.listPersonalListWorks(
         req("/api/library/lists/other/works"),
         "other",
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.addWorkToPersonalList(req(), "other", "work-1"),
+      service.organizer.addWorkToPersonalList(req(), "other", "work-1"),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.renamePersonalList(req(), "other", { name: "Nueva" }),
+      service.organizer.renamePersonalList(req(), "other", { name: "Nueva" }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("returns empty notifications when user follows nothing", async () => {
     const { service, db } = setup();
     await expect(
-      service.listNotifications(req("/api/library/notifications")),
+      service.notifications.listNotifications(
+        req("/api/library/notifications"),
+      ),
     ).resolves.toEqual({ unread: 0, total: 0, items: [] });
     expect(db.chapter.findMany).not.toHaveBeenCalled();
   });
@@ -184,7 +195,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       .mockResolvedValueOnce([{ id: "ch-2" }]);
     db.chapter.count.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
 
-    const res = await service.listNotifications(
+    const res = await service.notifications.listNotifications(
       req("/api/library/notifications?limit=20&offset=0"),
     );
     expect(res).toEqual({
@@ -210,7 +221,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     );
 
     db.readNotification.createMany.mockResolvedValueOnce({ count: 1 });
-    const markAll = await service.markAllNotificationsRead(req());
+    const markAll = await service.notifications.markAllNotificationsRead(req());
     expect(markAll).toEqual({ readAll: true, marked: 1 });
     expect(db.readNotification.createMany).toHaveBeenCalledWith({
       data: [{ userId: "reader-1", chapterId: "ch-2" }],
@@ -222,24 +233,24 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     const { service, db } = setup();
     db.chapter.findFirst.mockResolvedValueOnce(null);
     await expect(
-      service.markNotificationRead(req(), "missing"),
+      service.notifications.markNotificationRead(req(), "missing"),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it("validates, stores and removes work ratings", async () => {
     const { service, db, bump } = setup();
     await expect(
-      service.upsertRating(req(), "work-1", { score: 0 }),
+      service.organizer.upsertRating(req(), "work-1", { score: 0 }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.upsertRating(req(), "work-1", { score: 6 }),
+      service.organizer.upsertRating(req(), "work-1", { score: 6 }),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.upsertRating(req(), "work-1", { score: 4.5 }),
+      service.organizer.upsertRating(req(), "work-1", { score: 4.5 }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
     await expect(
-      service.upsertRating(req(), "work-1", { score: 5 }),
+      service.organizer.upsertRating(req(), "work-1", { score: 5 }),
     ).resolves.toEqual({ workId: "work-1", score: 5 });
     expect(db.workRating.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -248,7 +259,9 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       }),
     );
 
-    await expect(service.removeRating(req(), "work-1")).resolves.toEqual({
+    await expect(
+      service.organizer.removeRating(req(), "work-1"),
+    ).resolves.toEqual({
       workId: "work-1",
       score: null,
     });
@@ -271,7 +284,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       { id: "ch-3" },
     ]);
 
-    await expect(service.markReadUpTo(req(), "ch-3")).resolves.toEqual({
+    await expect(service.reading.markReadUpTo(req(), "ch-3")).resolves.toEqual({
       workId: "work-1",
       chapterIds: ["ch-1", "ch-2", "ch-3"],
       markedCount: 3,
@@ -289,7 +302,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
   it("supports READING status, private notes, batch updates, export and import", async () => {
     const { service, db } = setup();
     await expect(
-      service.upsertCollection(req(), "work-1", {
+      service.collection.upsertCollection(req(), "work-1", {
         status: "READING",
         note: "  Muy buena  ",
       }),
@@ -300,7 +313,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     });
 
     await expect(
-      service.batchCollection(req(), {
+      service.collection.batchCollection(req(), {
         workIds: ["work-1", "work-2"],
         action: "status",
         status: "COMPLETED",
@@ -316,14 +329,14 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       },
     ]);
     db.favorite.findMany.mockResolvedValueOnce([{ workId: "work-1" }]);
-    const exported = await service.exportLibrary(req());
+    const exported = await service.collection.exportLibrary(req());
     expect(exported.collection).toEqual([
       { workId: "work-1", status: "READING", note: "Nota" },
     ]);
     expect(exported.favorites).toEqual(["work-1"]);
 
     await expect(
-      service.importLibrary(req(), {
+      service.collection.importLibrary(req(), {
         collection: [
           { workId: "work-1", status: "READING", note: "Importada" },
         ],
@@ -345,7 +358,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
       return where.id.in.map((id: string) => ({ id }));
     });
     expect(
-      await service.importLibrary(req(), {
+      await service.collection.importLibrary(req(), {
         collection: [
           ...ids.map((workId) => ({ workId, status: "READING" })),
           null,
@@ -375,10 +388,12 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
     db.readNotification.createMany
       .mockResolvedValueOnce({ count: 499 })
       .mockResolvedValueOnce({ count: 1 });
-    expect(await service.markAllNotificationsRead(req())).toEqual({
-      readAll: true,
-      marked: 500,
-    });
+    expect(await service.notifications.markAllNotificationsRead(req())).toEqual(
+      {
+        readAll: true,
+        marked: 500,
+      },
+    );
     expect(db.readNotification.createMany).toHaveBeenCalledTimes(2);
   });
 
@@ -416,7 +431,7 @@ describe("Library Phase 18 (favorites, personal lists, notifications)", () => {
         },
       ]);
 
-    const res = await service.recommendations(
+    const res = await service.recommendations.recommendations(
       req("/api/library/recommendations?limit=6"),
     );
     expect(res.basedOnGenres).toEqual(["Fantasía"]);

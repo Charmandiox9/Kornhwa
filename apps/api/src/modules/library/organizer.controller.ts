@@ -1,0 +1,131 @@
+import type { IncomingMessage } from "node:http";
+import { PersonalListNameDto, UpsertRatingDto } from "./library.dto";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Req,
+} from "@nestjs/common";
+import { OrganizerService } from "./organizer.service";
+@Controller("library")
+export class OrganizerController {
+  constructor(private readonly service: OrganizerService) {}
+
+  @Get("organizer")
+  @Header("Cache-Control", "no-store")
+  async organizer(@Req() req: IncomingMessage) {
+    return this.service.organizer(req);
+  }
+
+  @Put("ratings/:workId")
+  @Header("Cache-Control", "no-store")
+  async upsertRating(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+    @Body() body: UpsertRatingDto,
+  ) {
+    return this.service.upsertRating(req, workId, body);
+  }
+
+  @Delete("ratings/:workId")
+  @Header("Cache-Control", "no-store")
+  async removeRating(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.removeRating(req, workId);
+  }
+
+  @Get("favorites")
+  @Header("Cache-Control", "no-store")
+  async listFavorites(@Req() req: IncomingMessage) {
+    return this.service.listFavorites(req);
+  }
+
+  @Put("favorites/:workId")
+  @Header("Cache-Control", "no-store")
+  async addFavorite(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.addFavorite(req, workId);
+  }
+
+  @Delete("favorites/:workId")
+  @Header("Cache-Control", "no-store")
+  async removeFavorite(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.removeFavorite(req, workId);
+  }
+
+  @Get("lists")
+  @Header("Cache-Control", "no-store")
+  async listPersonalLists(@Req() req: IncomingMessage) {
+    return this.service.listPersonalLists(req);
+  }
+
+  @Post("lists")
+  @Header("Cache-Control", "no-store")
+  async createPersonalList(
+    @Req() req: IncomingMessage,
+    @Body() body: PersonalListNameDto,
+  ) {
+    return this.service.createPersonalList(req, body);
+  }
+
+  @Patch("lists/:listId")
+  @Header("Cache-Control", "no-store")
+  async renamePersonalList(
+    @Req() req: IncomingMessage,
+    @Param("listId") listId: string,
+    @Body() body: PersonalListNameDto,
+  ) {
+    return this.service.renamePersonalList(req, listId, body);
+  }
+
+  @Delete("lists/:listId")
+  @Header("Cache-Control", "no-store")
+  async deletePersonalList(
+    @Req() req: IncomingMessage,
+    @Param("listId") listId: string,
+  ) {
+    return this.service.deletePersonalList(req, listId);
+  }
+
+  @Get("lists/:listId/works")
+  @Header("Cache-Control", "no-store")
+  async listPersonalListWorks(
+    @Req() req: IncomingMessage,
+    @Param("listId") listId: string,
+  ) {
+    return this.service.listPersonalListWorks(req, listId);
+  }
+
+  @Put("lists/:listId/works/:workId")
+  @Header("Cache-Control", "no-store")
+  async addWorkToPersonalList(
+    @Req() req: IncomingMessage,
+    @Param("listId") listId: string,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.addWorkToPersonalList(req, listId, workId);
+  }
+
+  @Delete("lists/:listId/works/:workId")
+  @Header("Cache-Control", "no-store")
+  async removeWorkFromPersonalList(
+    @Req() req: IncomingMessage,
+    @Param("listId") listId: string,
+    @Param("workId") workId: string,
+  ) {
+    return this.service.removeWorkFromPersonalList(req, listId, workId);
+  }
+}
