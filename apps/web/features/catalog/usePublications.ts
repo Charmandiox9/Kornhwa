@@ -15,7 +15,13 @@ type Card = Pick<
   | "demography"
   | "featured"
   | "coverUrl"
-> & { cover: string | null; chapterCount: number };
+> & {
+  cover: string | null;
+  chapterCount: number;
+  followers?: number;
+  ratingAverage?: number | null;
+  ratingCount?: number;
+};
 type Summary = {
   items: (Card & { latestChapter: ChapterSummary | null })[];
   total?: number;

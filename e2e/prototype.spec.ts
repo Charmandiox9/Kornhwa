@@ -9,6 +9,9 @@ const work = {
   coverUrl: "/art/0.webp",
   synopsis: "Una noche de invierno.",
   chapterCount: 42,
+  followers: 12400,
+  ratingAverage: 4.8,
+  ratingCount: 12,
   latestChapter: {
     id: "first",
     number: "42",
@@ -67,6 +70,18 @@ for (const width of [360, 768, 1440]) {
     await expect(page.locator(".catalog-card-synopsis")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.locator(".catalog-card-synopsis")).toHaveCount(0);
+    await expect(page.getByText("4.8")).toBeVisible();
+    await expect(page.getByText("12.4k")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Más acciones para Luna de invierno" })
+      .click();
+    await expect(
+      page.getByRole("menu", { name: "Acciones de Luna de invierno" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("menu", { name: "Acciones de Luna de invierno" }),
+    ).toHaveCount(0);
     await expect(page.locator(".grid .chapter")).toHaveAttribute(
       "href",
       "/leer/first",

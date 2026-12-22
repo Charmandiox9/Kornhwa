@@ -90,12 +90,12 @@ export function CatalogView({
     return () => controller.abort();
   }, [user?.id, workIdsKey]);
 
-  const handleToggleSave = useCallback(
-    async (workId: string, currentlySaved: boolean) => {
+  const handleChangeStatus = useCallback(
+    async (workId: string, status: string | null) => {
       if (!user) return;
       setSavingIds((prev) => new Set(prev).add(workId));
       try {
-        if (currentlySaved) {
+        if (status === null) {
           await fetchJson<{ removed: boolean }>(
             `/api/library/collection/${encodeURIComponent(workId)}`,
             { method: "DELETE" },
@@ -116,7 +116,7 @@ export function CatalogView({
             updatedAt: string;
           }>(`/api/library/collection/${encodeURIComponent(workId)}`, {
             method: "PUT",
-            body: JSON.stringify({ status: "PENDING" }),
+            body: JSON.stringify({ status }),
           });
           setCardStates((prev) => ({
             ...prev,
@@ -126,7 +126,7 @@ export function CatalogView({
               readCount: prev[workId]?.readCount ?? 0,
             },
           }));
-          sileo.success({ title: "Guardado en Mis manhwas" });
+          sileo.success({ title: "Estado actualizado" });
         }
       } catch {
         sileo.error({ title: "No se pudo actualizar tu lista" });
@@ -139,6 +139,13 @@ export function CatalogView({
       }
     },
     [user],
+  );
+
+  const handleToggleSave = useCallback(
+    async (workId: string, currentlySaved: boolean) => {
+      await handleChangeStatus(workId, currentlySaved ? null : "PENDING");
+    },
+    [handleChangeStatus],
   );
 
   const filtered = Boolean(
@@ -277,6 +284,7 @@ export function CatalogView({
             canSave={Boolean(user)}
             savingIds={savingIds}
             onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+            onChangeStatus={(id, status) => void handleChangeStatus(id, status)}
           />
         </div>
       )}
@@ -327,6 +335,9 @@ export function CatalogView({
                   canSave={Boolean(user)}
                   savingIds={savingIds}
                   onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+                  onChangeStatus={(id, status) =>
+                    void handleChangeStatus(id, status)
+                  }
                 />
               </div>
             </section>

@@ -136,7 +136,12 @@ const workCardSelect = {
   updatedAt: true,
   aliases: { orderBy: { value: "asc" as const }, select: { value: true } },
   genres: { select: { genre: { select: { name: true } } } },
-  _count: { select: { chapters: { where: published } } },
+  _count: {
+    select: {
+      chapters: { where: published },
+      collections: { where: { status: "FOLLOWING" as const } },
+    },
+  },
   chapters: {
     where: published,
     orderBy: [{ publishedAt: "desc" as const }, { id: "desc" as const }],
@@ -185,15 +190,18 @@ const parseLimit = (
   return Math.min(parsed, max);
 };
 
-const toWorkCard = ({
-  genres,
-  aliases,
-  chapters,
-  _count,
-  coverObjectKey,
-  updatedAt,
-  ...work
-}: WorkCardRow) => {
+const toWorkCard = (
+  {
+    genres,
+    aliases,
+    chapters,
+    _count,
+    coverObjectKey,
+    updatedAt,
+    ...work
+  }: WorkCardRow,
+  rating?: { average: number | null; count: number },
+) => {
   const latest = chapters[0] ?? null;
   const fallbackPageId = latest?.currentRevision?.pages[0]?.id ?? null;
   return {
@@ -209,6 +217,9 @@ const toWorkCard = ({
         ? `/media/pages/${fallbackPageId}`
         : null,
     chapterCount: _count.chapters,
+    followers: _count.collections ?? 0,
+    ratingAverage: rating?.average ?? null,
+    ratingCount: rating?.count ?? 0,
     latestChapter: latest
       ? {
           id: latest.id,
@@ -381,8 +392,30 @@ export class CatalogService {
         ? encodeCursor(page[page.length - 1].id)
         : null;
 
+    const ratingMap = new Map<
+      string,
+      { average: number | null; count: number }
+    >();
+    const pageIds = page.map((w) => w.id);
+    if (pageIds.length > 0 && this.db.workRating?.groupBy) {
+      const grouped = await this.db.workRating.groupBy({
+        by: ["workId"],
+        where: { workId: { in: pageIds } },
+        _avg: { score: true },
+        _count: { score: true },
+      });
+      for (const row of grouped) {
+        const count = row._count.score;
+        const average =
+          count > 0 && row._avg.score !== null
+            ? Math.round(row._avg.score * 10) / 10
+            : null;
+        ratingMap.set(row.workId, { average, count });
+      }
+    }
+
     return {
-      items: page.map(toWorkCard),
+      items: page.map((row) => toWorkCard(row, ratingMap.get(row.id))),
       ...(requestedPage ? { total, page: requestedPage } : {}),
       nextCursor,
       hasMore,
