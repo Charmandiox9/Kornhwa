@@ -7,11 +7,17 @@ import {
   visible,
   published,
   normalizeQuery,
+  excludeAdultContentFilter,
 } from "./catalog-criteria";
 import { chapterFields } from "./catalog-projections";
 import { encodeCursor, decodeCursor, parseLimit } from "./catalog-pagination";
 
-export type LatestParams = { type?: string; limit?: string; cursor?: string };
+export type LatestParams = {
+  type?: string;
+  limit?: string;
+  cursor?: string;
+  includeAdult?: boolean;
+};
 export async function runLatest(
   db: DatabaseService,
   params: LatestParams,
@@ -23,7 +29,10 @@ export async function runLatest(
     throw new BadRequestException("Cursor de paginación no válido.");
   }
 
-  const workWhere: Prisma.WorkWhereInput = { ...visible };
+  const workWhere: Prisma.WorkWhereInput = {
+    ...visible,
+    ...(!params.includeAdult ? excludeAdultContentFilter : {}),
+  };
   if (followingUserId)
     workWhere.collections = {
       some: { userId: followingUserId, status: "FOLLOWING" },

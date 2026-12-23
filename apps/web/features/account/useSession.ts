@@ -7,7 +7,7 @@ export function useSession() {
   async function refresh() {
     try {
       const response = await fetch("/api/me", { cache: "no-store" });
-      setUser(response.ok ? await response.json() : null);
+      setUser(response.ok ? ((await response.json()) as AccountUser) : null);
     } catch {
       setUser(null);
     } finally {

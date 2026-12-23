@@ -22,6 +22,7 @@ export class IdentityController {
     email: string;
     name: string | null;
     roles: string[];
+    showAdultContent: boolean;
   }> {
     return this.service.updateMe(headers, body);
   }

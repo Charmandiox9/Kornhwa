@@ -22,6 +22,7 @@ export type SummaryParams = {
   cursor?: string;
   page?: string;
   featured?: string;
+  includeAdult?: boolean;
 };
 export async function runSummary(db: DatabaseService, params: SummaryParams) {
   const limit = parseLimit(params.limit, 24, 100);
@@ -50,6 +51,7 @@ export async function runSummary(db: DatabaseService, params: SummaryParams) {
       author: params.author,
       readState: params.readState,
       userId: params.userId,
+      includeAdult: params.includeAdult,
     },
   );
   if (!where)

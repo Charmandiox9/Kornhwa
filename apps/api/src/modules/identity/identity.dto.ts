@@ -1,1 +1,2 @@
-export type UpdateMeDto = { name?: unknown } | undefined;
+export type UpdateMeDto =
+  { name?: unknown; showAdultContent?: unknown } | undefined;

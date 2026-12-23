@@ -45,15 +45,22 @@ export class IdentityService {
   ) {
     const session = await this.auth.getSession(headers);
     if (!session) throw new UnauthorizedException();
-    const roles = await this.database.userRole.findMany({
-      where: { userId: session.user.id },
-      select: { role: true },
-    });
+    const [roles, record] = await Promise.all([
+      this.database.userRole.findMany({
+        where: { userId: session.user.id },
+        select: { role: true },
+      }),
+      this.database.user.findUnique({
+        where: { id: session.user.id },
+        select: { showAdultContent: true },
+      }),
+    ]);
     return {
       id: session.user.id,
       email: session.user.email,
       name: session.user.name,
       roles: roles.map(({ role }) => role),
+      showAdultContent: Boolean(record?.showAdultContent),
     };
   }
 
@@ -70,6 +77,7 @@ export class IdentityService {
     email: string;
     name: string | null;
     roles: string[];
+    showAdultContent: boolean;
   }> {
     const session = await this.auth.getSession(headers);
     if (!session) {
@@ -77,23 +85,54 @@ export class IdentityService {
     }
     assertValidAccountOrigin(headers);
 
-    if (!body || typeof body !== "object" || typeof body.name !== "string") {
+    if (!body || typeof body !== "object") {
       throw new BadRequestException(
-        "Escribe un nombre entre 1 y 80 caracteres.",
+        "Indica al menos un campo para actualizar.",
       );
     }
-    const name = body.name.trim();
-    if (name.length < 1 || name.length > 80) {
+
+    const data: { name?: string; showAdultContent?: boolean } = {};
+
+    if (body.name !== undefined) {
+      if (typeof body.name !== "string") {
+        throw new BadRequestException(
+          "Escribe un nombre entre 1 y 80 caracteres.",
+        );
+      }
+      const name = body.name.trim();
+      if (name.length < 1 || name.length > 80) {
+        throw new BadRequestException(
+          "Escribe un nombre entre 1 y 80 caracteres.",
+        );
+      }
+      data.name = name;
+    }
+
+    if (body.showAdultContent !== undefined) {
+      if (typeof body.showAdultContent !== "boolean") {
+        throw new BadRequestException(
+          "La preferencia de contenido adulto no es válida.",
+        );
+      }
+      data.showAdultContent = body.showAdultContent;
+    }
+
+    if (Object.keys(data).length === 0) {
       throw new BadRequestException(
-        "Escribe un nombre entre 1 y 80 caracteres.",
+        "Indica al menos un campo para actualizar.",
       );
     }
 
     const [updated, roleRows] = await this.database.$transaction([
       this.database.user.update({
         where: { id: session.user.id },
-        data: { name },
-        select: { id: true, email: true, name: true },
+        data,
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          showAdultContent: true,
+        },
       }),
       this.database.userRole.findMany({
         where: { userId: session.user.id },
@@ -106,7 +145,7 @@ export class IdentityService {
           action: "PROFILE_UPDATED",
           subjectType: "USER",
           subjectId: session.user.id,
-          metadata: { name },
+          metadata: data,
         },
       }),
     ]);
@@ -117,6 +156,7 @@ export class IdentityService {
       email: updated.email,
       name: updated.name,
       roles: roles.length ? roles : ["READER"],
+      showAdultContent: updated.showAdultContent,
     };
   }
 

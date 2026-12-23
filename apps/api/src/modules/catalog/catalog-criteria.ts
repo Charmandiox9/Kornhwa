@@ -23,6 +23,19 @@ const HIDDEN_WORK_STATUSES = new Set<WorkStatus>(["DRAFT", "WITHDRAWN"]);
 export const visible = {
   status: { notIn: ["DRAFT", "WITHDRAWN"] as WorkStatus[] },
 };
+export const excludeAdultContentFilter: Prisma.WorkWhereInput = {
+  OR: [
+    { contentRating: null },
+    {
+      AND: [
+        { NOT: { contentRating: { contains: "+18", mode: "insensitive" } } },
+        { NOT: { contentRating: { contains: "18+", mode: "insensitive" } } },
+        { NOT: { contentRating: { contains: "adulto", mode: "insensitive" } } },
+        { NOT: { contentRating: { contains: "nsfw", mode: "insensitive" } } },
+      ],
+    },
+  ],
+};
 export const published = {
   status: "PUBLISHED" as const,
   currentRevision: {
@@ -49,6 +62,7 @@ export function buildWorkFilter(
     author?: string;
     readState?: string;
     userId?: string;
+    includeAdult?: boolean;
   },
 ): Prisma.WorkWhereInput | null {
   const where: Prisma.WorkWhereInput = {
@@ -159,6 +173,10 @@ export function buildWorkFilter(
         extra.readState === "read" ? readClause : { NOT: readClause },
       );
     }
+  }
+
+  if (!extra?.includeAdult) {
+    andFilters.push(excludeAdultContentFilter);
   }
 
   if (andFilters.length > 0) {

@@ -18,9 +18,28 @@ export class CatalogController {
     private readonly auth: AuthService,
   ) {}
 
+  private async resolveSession(req?: IncomingMessage) {
+    if (!req?.headers) return null;
+    return this.auth.getSession(req.headers);
+  }
+
+  private async resolveIncludeAdult(
+    req?: IncomingMessage,
+    existingSession?: { user: { id: string } } | null,
+  ): Promise<boolean> {
+    if (!req?.headers) return false;
+    const session =
+      existingSession !== undefined
+        ? existingSession
+        : await this.resolveSession(req);
+    if (!session) return false;
+    return this.service.userAllowsAdultContent(session.user.id);
+  }
+
   @Get()
   @Header("Cache-Control", "no-store")
   async list(
+    @Req() req?: IncomingMessage,
     @Query("q") q?: string,
     @Query("type") type?: string,
     @Query("genre") genre?: string,
@@ -29,7 +48,17 @@ export class CatalogController {
     @Query("limit") limit?: string,
     @Query("page") page?: string,
   ) {
-    return this.service.list(q, type, genre, status, demography, limit, page);
+    const includeAdult = await this.resolveIncludeAdult(req);
+    return this.service.list(
+      q,
+      type,
+      genre,
+      status,
+      demography,
+      limit,
+      page,
+      includeAdult,
+    );
   }
 
   @Get("summary")
@@ -52,14 +81,15 @@ export class CatalogController {
     @Query("page") page?: string,
     @Query("featured") featured?: string,
   ) {
+    const session = await this.resolveSession(req);
     let userId: string | undefined;
     if (readState === "read" || readState === "unread") {
-      const session = await this.auth.getSession(req.headers);
       if (!session) {
         throw new UnauthorizedException("Inicia sesión para continuar.");
       }
       userId = session.user.id;
     }
+    const includeAdult = await this.resolveIncludeAdult(req, session);
     return this.service.summary({
       q,
       type,
@@ -77,6 +107,7 @@ export class CatalogController {
       cursor,
       page,
       featured,
+      includeAdult,
     });
   }
 
@@ -89,13 +120,15 @@ export class CatalogController {
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
   ) {
-    if (scope === "following") {
-      const session = await this.auth.getSession(req.headers);
-      if (!session)
-        throw new UnauthorizedException("Inicia sesión para continuar.");
-      return this.service.latest({ type, limit, cursor }, session.user.id);
+    const session = await this.resolveSession(req);
+    if (scope === "following" && !session) {
+      throw new UnauthorizedException("Inicia sesión para continuar.");
     }
-    return this.service.latest({ type, limit, cursor });
+    const includeAdult = await this.resolveIncludeAdult(req, session);
+    return this.service.latest(
+      { type, limit, cursor, includeAdult },
+      scope === "following" ? session!.user.id : undefined,
+    );
   }
 
   @Get("genres")
@@ -107,11 +140,13 @@ export class CatalogController {
   @Get("stats/trending")
   @Header("Cache-Control", "no-store")
   async trending(
+    @Req() req?: IncomingMessage,
     @Query("period") period?: string,
     @Query("limit") limit?: string,
     @Query("type") type?: string,
   ) {
-    return this.service.trending(period, limit, type);
+    const includeAdult = await this.resolveIncludeAdult(req);
+    return this.service.trending(period, limit, type, includeAdult);
   }
 
   @Get("stats/genres")
@@ -128,8 +163,13 @@ export class CatalogController {
 
   @Get("works/:id/related")
   @Header("Cache-Control", "no-store")
-  async relatedWorks(@Param("id") id: string, @Query("limit") limit?: string) {
-    return this.service.relatedWorks(id, limit);
+  async relatedWorks(
+    @Param("id") id: string,
+    @Query("limit") limit?: string,
+    @Req() req?: IncomingMessage,
+  ) {
+    const includeAdult = await this.resolveIncludeAdult(req);
+    return this.service.relatedWorks(id, limit, includeAdult);
   }
 
   @Get("works/:id")

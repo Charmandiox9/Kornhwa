@@ -31,7 +31,8 @@ describe("CatalogService pagination", () => {
     const getSession = jest
       .fn()
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ user: { id: "reader" } });
+      .mockResolvedValueOnce({ user: { id: "reader" } })
+      .mockResolvedValueOnce(null);
     const controller = new CatalogController(service, {
       getSession,
     } as unknown as AuthService);
@@ -46,7 +47,7 @@ describe("CatalogService pagination", () => {
     });
     await controller.latest(req);
     expect(findMany.mock.calls[1][0].where.work.collections).toBeUndefined();
-    expect(getSession).toHaveBeenCalledTimes(2);
+    expect(getSession).toHaveBeenCalledTimes(3);
   });
   it("keeps hidden works out of page totals and restricts featured rows and counts", async () => {
     const count = jest.fn().mockResolvedValue(0),

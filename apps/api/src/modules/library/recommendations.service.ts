@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 import { visible, published, parsePagination } from "./library.shared";
+import { excludeAdultContentFilter } from "../catalog/catalog-criteria";
 import { LibraryAccessService } from "./library-access.service";
 
 type WorkTypeFilter = "MANGA" | "MANHWA" | "MANHUA" | "COMIC";
@@ -41,24 +42,30 @@ export class RecommendationsService {
       .filter((id) => id.length > 0)
       .slice(0, 50);
 
-    const [collections, favorites, ratings, progresses] = await Promise.all([
-      this.db.collection.findMany({
-        where: { userId },
-        select: { workId: true, status: true },
-      }),
-      this.db.favorite.findMany({
-        where: { userId },
-        select: { workId: true },
-      }),
-      this.db.workRating.findMany({
-        where: { userId },
-        select: { workId: true, score: true },
-      }),
-      this.db.readingProgress.findMany({
-        where: { userId },
-        select: { workId: true },
-      }),
-    ]);
+    const [collections, favorites, ratings, progresses, userPref] =
+      await Promise.all([
+        this.db.collection.findMany({
+          where: { userId },
+          select: { workId: true, status: true },
+        }),
+        this.db.favorite.findMany({
+          where: { userId },
+          select: { workId: true },
+        }),
+        this.db.workRating.findMany({
+          where: { userId },
+          select: { workId: true, score: true },
+        }),
+        this.db.readingProgress.findMany({
+          where: { userId },
+          select: { workId: true },
+        }),
+        this.db.user?.findUnique?.({
+          where: { id: userId },
+          select: { showAdultContent: true },
+        }),
+      ]);
+    const includeAdult = Boolean(userPref?.showAdultContent);
 
     const workWeights = new Map<string, number>();
     for (const c of collections) {
@@ -151,6 +158,7 @@ export class RecommendationsService {
       where: {
         ...visible,
         ...(parsedType ? { type: parsedType } : {}),
+        ...(!includeAdult ? excludeAdultContentFilter : {}),
         chapters: { some: published },
         id: { notIn: excludedIds },
         genres: { some: { genre: { name: { in: topGenres } } } },

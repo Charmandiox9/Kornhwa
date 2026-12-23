@@ -39,7 +39,7 @@ export function CatalogView({
   section: string;
   query: string;
   setQuery: (value: string) => void;
-  user?: LibraryUser | null;
+  user?: (LibraryUser & { showAdultContent?: boolean }) | null;
 }) {
   const home = section === "inicio",
     library = section === "biblioteca",
@@ -66,11 +66,13 @@ export function CatalogView({
   >({});
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
 
+  const adultKey = `${user?.id ?? "anon"}:${user?.showAdultContent ? "1" : "0"}`;
   const catalog = usePublications(
     section,
     filters,
     ready,
     !!user && latestPage && latestScope === "following",
+    adultKey,
   );
   const { rows, completedRows, featuredItems, newRows } = catalog;
   const landing = home && !query;
@@ -385,9 +387,10 @@ export function CatalogView({
             }}
           />
         )}
-      {landing && visibleRows.length > 0 && <Discovery />}
+      {landing && visibleRows.length > 0 && <Discovery key={adultKey} />}
       {landing && user && (
         <RecommendedForYou
+          key={adultKey}
           userId={user.id}
           states={cardStates}
           savingIds={savingIds}

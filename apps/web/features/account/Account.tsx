@@ -18,6 +18,7 @@ export type AccountUser = {
   email: string;
   name: string;
   roles: string[];
+  showAdultContent?: boolean;
 };
 
 type Props = {
@@ -70,12 +71,19 @@ export default function Account({ section, user, refresh }: Props) {
   const [password, setPassword] = useState("");
   const [token, setToken] = useState("");
   const [profileName, setProfileName] = useState(user?.name ?? "");
+  const [showAdultContent, setShowAdultContent] = useState(
+    Boolean(user?.showAdultContent),
+  );
+  const [savingAdult, setSavingAdult] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setProfileName(user?.name ?? "");
   }, [user?.name]);
+  useEffect(() => {
+    setShowAdultContent(Boolean(user?.showAdultContent));
+  }, [user?.showAdultContent]);
   useEffect(() => {
     if (section === "restablecer") {
       const value = new URLSearchParams(window.location.search).get("token");
@@ -197,6 +205,44 @@ export default function Account({ section, user, refresh }: Props) {
       sileo.error({ title: msg });
     } finally {
       setBusy(false);
+    }
+  }
+  async function toggleAdultContent(nextValue: boolean) {
+    const previousValue = showAdultContent;
+    setShowAdultContent(nextValue);
+    setSavingAdult(true);
+    try {
+      const response = await fetch("/api/me", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          "X-Kornhwa": "account",
+        },
+        credentials: "same-origin",
+        body: JSON.stringify({ showAdultContent: nextValue }),
+      });
+      const result = (await response.json().catch(() => ({}))) as {
+        message?: string;
+      };
+      if (!response.ok) {
+        throw new Error(
+          result.message ||
+            "No se pudo actualizar la preferencia de contenido.",
+        );
+      }
+      await refresh();
+      sileo.success({
+        title: nextValue ? "Contenido +18 activado" : "Contenido +18 oculto",
+      });
+    } catch (caught) {
+      setShowAdultContent(previousValue);
+      const msg =
+        caught instanceof Error
+          ? caught.message
+          : "No se pudo actualizar la preferencia de contenido.";
+      sileo.error({ title: msg });
+    } finally {
+      setSavingAdult(false);
     }
   }
   async function verifyEmail() {
@@ -419,6 +465,44 @@ export default function Account({ section, user, refresh }: Props) {
             )}
           </nav>
         </div>
+
+        <section
+          aria-labelledby="content-preferences-title"
+          className="rounded-[20px] border border-white/10 bg-[#171620] p-6 max-[641px]:p-5"
+        >
+          <h2
+            id="content-preferences-title"
+            className="m-0 font-display text-[19px] font-extrabold text-[#f6f5fa]"
+          >
+            Preferencias de contenido
+          </h2>
+          <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3.5 rounded-[13px] border border-white/10 bg-[#12111a] p-4 transition-colors hover:border-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent has-[:disabled]:cursor-wait has-[:disabled]:opacity-70">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-5 flex-none cursor-pointer accent-violet-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-wait"
+              checked={showAdultContent}
+              disabled={savingAdult}
+              onChange={(e) => void toggleAdultContent(e.target.checked)}
+            />
+            <span className="grid gap-1">
+              <strong className="text-[14px] font-bold text-[#f4f1fc]">
+                Mostrar contenido para adultos (+18)
+              </strong>
+              <span className="text-[13px] leading-relaxed text-[#9e99b0]">
+                Por defecto la página principal y el catálogo muestran solo
+                obras aptas para todo público. Marca esta casilla si confirmas
+                ser mayor de 18 años y deseas que las obras clasificadas como
+                Adulto +18 también aparezcan en el inicio, últimos capítulos,
+                tendencias y recomendaciones.
+              </span>
+              {savingAdult && (
+                <span className="text-[12px] font-semibold text-[#c5a6ff]">
+                  Guardando preferencia…
+                </span>
+              )}
+            </span>
+          </label>
+        </section>
       </section>
     );
   }

@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ChapterSummary, WorkSummary } from "./types";
 import { useResource } from "@/hooks/useResource";
 import { PAGE_SIZE, type CatalogFilters } from "./useCatalogFilters";
@@ -38,6 +38,7 @@ export function usePublications(
   filters: CatalogFilters,
   ready: boolean,
   following: boolean,
+  sessionKey = "anon:0",
 ) {
   const library = section === "biblioteca",
     search = !!filters.q.trim(),
@@ -67,6 +68,25 @@ export function usePublications(
   const additions = useResource<Summary>(
     home ? "/api/catalog/summary?sort=new&limit=6" : null,
   );
+  const prevSessionKey = useRef(sessionKey);
+  useEffect(() => {
+    if (prevSessionKey.current === sessionKey) return;
+    prevSessionKey.current = sessionKey;
+    summary.reload();
+    feed.reload();
+    genres.reload();
+    featured.reload();
+    completed.reload();
+    additions.reload();
+  }, [
+    sessionKey,
+    summary.reload,
+    feed.reload,
+    genres.reload,
+    featured.reload,
+    completed.reload,
+    additions.reload,
+  ]);
   const newRows = useMemo(
     () => (home ? cards(additions.result) : []),
     [home, additions.result],
