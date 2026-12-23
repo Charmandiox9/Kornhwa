@@ -1,4 +1,5 @@
 "use client";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { WorkDetailSkeleton } from "./WorkDetailSkeleton";
 import { useWorkLibrary } from "./useWorkLibrary";
 import {
@@ -6,9 +7,11 @@ import {
   UsersRound,
   LibraryBig,
   BookOpen,
+  Info,
   RotateCcw,
   Settings,
   Share2,
+  Sparkles,
   Star,
   Upload,
 } from "lucide-react";
@@ -25,6 +28,23 @@ import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 import { WorkOrganizer } from "@/features/library/WorkOrganizer";
 
+type WorkTab = "chapters" | "info" | "related";
+
+const TAB_ORDER: WorkTab[] = ["chapters", "info", "related"];
+
+const TAB_HASH: Record<WorkTab, string> = {
+  chapters: "#ficha-capitulos",
+  info: "#ficha-informacion",
+  related: "#ficha-similares",
+};
+
+function tabFromHash(hash: string): WorkTab | null {
+  if (hash === "#ficha-informacion") return "info";
+  if (hash === "#ficha-similares") return "related";
+  if (hash === "#ficha-capitulos") return "chapters";
+  return null;
+}
+
 export function WorkDetail({
   id,
   user = null,
@@ -32,6 +52,9 @@ export function WorkDetail({
   id: string;
   user?: LibraryUser | null;
 }) {
+  const [activeTab, setActiveTab] = useState<WorkTab>("chapters");
+  const [synopsisExpanded, setSynopsisExpanded] = useState(false);
+
   const workPath = id ? `/api/catalog/works/${encodeURIComponent(id)}` : null;
   const {
     result: work,
@@ -63,6 +86,49 @@ export function WorkDetail({
     handleMarkReadUpTo,
   } = useWorkLibrary(id, user, work);
 
+  useEffect(() => {
+    setSynopsisExpanded(false);
+    const initialTab = tabFromHash(window.location.hash);
+    setActiveTab(initialTab ?? "chapters");
+  }, [id]);
+
+  useEffect(() => {
+    function handleHashChange() {
+      const next = tabFromHash(window.location.hash);
+      if (next) setActiveTab(next);
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
+  function selectTab(tab: WorkTab, updateHash = true) {
+    setActiveTab(tab);
+    if (updateHash && typeof window !== "undefined") {
+      const targetHash = TAB_HASH[tab];
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, "", targetHash);
+      }
+    }
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLElement>, tab: WorkTab) {
+    const idx = TAB_ORDER.indexOf(tab);
+    let nextTab: WorkTab | null = null;
+    if (event.key === "ArrowRight") {
+      nextTab = TAB_ORDER[(idx + 1) % TAB_ORDER.length];
+    } else if (event.key === "ArrowLeft") {
+      nextTab = TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+    } else if (event.key === "Home") {
+      nextTab = TAB_ORDER[0];
+    } else if (event.key === "End") {
+      nextTab = TAB_ORDER[TAB_ORDER.length - 1];
+    }
+    if (!nextTab) return;
+    event.preventDefault();
+    selectTab(nextTab);
+    document.getElementById(`tab-${nextTab}`)?.focus();
+  }
+
   async function handleShare() {
     if (!work) return;
     const shareUrl = window.location.href;
@@ -84,12 +150,27 @@ export function WorkDetail({
   }
 
   const chapterCount = work?.chapterCount ?? work?.chapters.length ?? 0;
+  const totalChapters = stats.result?.publishedChapters ?? chapterCount;
   const firstChapter = work?.chapters[0] ?? null;
   const currentCollectionStatus = library?.collection?.status ?? "";
   const typeLabel = work ? (WORK_TYPE_LABELS[work.type] ?? work.type) : "";
   const statusLabel = work?.status
     ? (WORK_STATUS_LABELS[work.status] ?? work.status)
     : "";
+  const hasLongSynopsis = Boolean(work?.synopsis && work.synopsis.length > 180);
+  const hasMetadata = Boolean(
+    work &&
+    (work.author ||
+      work.artist ||
+      work.demography ||
+      work.category ||
+      work.contentRating ||
+      work.releaseYear != null ||
+      (work.aliases && work.aliases.length > 0)),
+  );
+  const isStaff = Boolean(
+    user?.roles?.some((role) => role === "ADMIN" || role === "PUBLISHER"),
+  );
 
   return (
     <>
@@ -134,8 +215,8 @@ export function WorkDetail({
                 className="work-portrait"
                 alt={"Portada de " + work.title}
               />
-              <div className="lib-detail-body">
-                <div className="lib-badges flex flex-wrap gap-2 mb-1.5">
+              <div className="work-hero-meta">
+                <div className="lib-badges flex flex-wrap gap-1.5">
                   <span className="lib-badge">{typeLabel}</span>
                   {work.demography && (
                     <span className="lib-badge lib-badge-demography">
@@ -154,15 +235,18 @@ export function WorkDetail({
                   )}
                 </div>
                 <h1>{work.title}</h1>
+                {work.author && (
+                  <p className="work-hero-author">{work.author}</p>
+                )}
                 <div className="work-metrics">
                   <span>
-                    <LibraryBig size={16} />
-                    {chapterCount}{" "}
-                    {chapterCount === 1 ? "capítulo" : "capítulos"}
+                    <LibraryBig size={15} aria-hidden="true" />
+                    {totalChapters}{" "}
+                    {totalChapters === 1 ? "capítulo" : "capítulos"}
                   </span>
                   {stats.result && (
                     <span>
-                      <UsersRound size={16} />
+                      <UsersRound size={15} aria-hidden="true" />
                       {stats.result.followers}{" "}
                       {stats.result.followers === 1 ? "seguidor" : "seguidores"}
                     </span>
@@ -172,7 +256,7 @@ export function WorkDetail({
                     stats.result.ratingAverage != null && (
                       <span>
                         <Star
-                          size={16}
+                          size={15}
                           className="fill-amber-300 text-amber-300"
                           aria-hidden="true"
                         />
@@ -181,17 +265,20 @@ export function WorkDetail({
                       </span>
                     )}
                 </div>
+              </div>
+
+              <div className="work-hero-details">
                 <div className="actions">
                   {progressChapter ? (
                     <a className="primary" href={"/leer/" + progressChapter.id}>
-                      <BookOpen />
+                      <BookOpen size={17} aria-hidden="true" />
                       Continuar Cap. {progressChapter.number}
                     </a>
                   ) : (
                     firstChapter && (
                       <a className="primary" href={"/leer/" + firstChapter.id}>
-                        <BookOpen />
-                        Empezar a leer
+                        <BookOpen size={17} aria-hidden="true" />
+                        Empezar Cap. {firstChapter.number}
                       </a>
                     )
                   )}
@@ -208,7 +295,7 @@ export function WorkDetail({
                         <option value="">
                           {currentCollectionStatus
                             ? "Quitar de mi lista"
-                            : "Guardar en mi lista"}
+                            : "Seguir / Guardar"}
                         </option>
                         {COLLECTION_STATUS_OPTIONS.map((option) => (
                           <option key={option.value} value={option.value}>
@@ -219,7 +306,7 @@ export function WorkDetail({
                     </div>
                   ) : (
                     <a className="secondary" href="/ingresar">
-                      Inicia sesión para seguir
+                      Seguir obra
                     </a>
                   )}
                   <button
@@ -231,37 +318,50 @@ export function WorkDetail({
                     <Share2 size={16} aria-hidden="true" />
                     Compartir
                   </button>
-                  {user?.roles?.some(
-                    (role) => role === "ADMIN" || role === "PUBLISHER",
-                  ) && (
+                  {isStaff && (
                     <>
                       <a
                         className="secondary"
                         href={"/estudio#estudio/" + work.id + "/nuevo-capitulo"}
                       >
-                        <Upload size={16} />
+                        <Upload size={16} aria-hidden="true" />
                         Subir capítulo
                       </a>
                       <a
                         className="secondary"
                         href={"/estudio#estudio/" + work.id}
                       >
-                        <Settings size={16} />
+                        <Settings size={16} aria-hidden="true" />
                         Editar obra
                       </a>
                     </>
                   )}
                 </div>
-                {work.aliases && work.aliases.length > 0 && (
-                  <details className="lib-aliases group mt-1">
-                    <summary className="cursor-pointer select-none text-xs font-medium text-[#b8b2cc] hover:text-white">
-                      Títulos alternativos ({work.aliases.length})
-                    </summary>
-                    <p className="mt-1.5 text-xs text-[#cfc9e0]">
-                      {work.aliases.join(" · ")}
+
+                {work.synopsis && (
+                  <div id="ficha-sinopsis" className="work-summary">
+                    <p
+                      className={
+                        hasLongSynopsis && !synopsisExpanded
+                          ? "line-clamp-3"
+                          : undefined
+                      }
+                    >
+                      {work.synopsis}
                     </p>
-                  </details>
+                    {hasLongSynopsis && (
+                      <button
+                        type="button"
+                        className="work-summary-toggle"
+                        aria-expanded={synopsisExpanded}
+                        onClick={() => setSynopsisExpanded((prev) => !prev)}
+                      >
+                        {synopsisExpanded ? "Ver menos" : "Ver más"}
+                      </button>
+                    )}
+                  </div>
                 )}
+
                 {work.genres.length > 0 && (
                   <div className="lib-genres" aria-label="Géneros">
                     {work.genres.map((genre) => (
@@ -275,18 +375,119 @@ export function WorkDetail({
                     ))}
                   </div>
                 )}
-                {work.synopsis && (
-                  <div id="ficha-sinopsis" className="work-summary">
-                    <p>{work.synopsis}</p>
+
+                {collectionMessage && (
+                  <p className="lib-hint" role="status">
+                    {collectionMessage}
+                  </p>
+                )}
+                {libraryError && (
+                  <div className="lib-alert" role="alert">
+                    <span>{libraryError}</span>
+                    <button
+                      type="button"
+                      className="lib-inline-btn"
+                      onClick={() => void loadLibrary(work.id)}
+                    >
+                      Reintentar
+                    </button>
                   </div>
                 )}
-                {(work.author ||
-                  work.artist ||
-                  work.demography ||
-                  work.category ||
-                  work.contentRating ||
-                  work.releaseYear != null) && (
-                  <dl id="ficha-informacion" className="lib-meta-grid">
+                {collectionError && (
+                  <div className="lib-alert" role="alert">
+                    <span>{collectionError}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <div
+            role="tablist"
+            aria-label="Secciones de la ficha"
+            className="work-tabs"
+          >
+            <a
+              id="tab-chapters"
+              href="#ficha-capitulos"
+              role="tab"
+              aria-selected={activeTab === "chapters"}
+              aria-controls="panel-chapters"
+              tabIndex={activeTab === "chapters" ? 0 : -1}
+              className={`work-tab ${activeTab === "chapters" ? "work-tab-active" : ""}`}
+              onClick={(e) => {
+                e.preventDefault();
+                selectTab("chapters", true);
+              }}
+              onKeyDown={(e) => handleTabKeyDown(e, "chapters")}
+            >
+              <LibraryBig size={16} aria-hidden="true" />
+              <span>Capítulos</span>
+              <span className="work-tab-badge">{totalChapters}</span>
+            </a>
+
+            <button
+              id="tab-info"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "info"}
+              aria-controls="panel-info"
+              tabIndex={activeTab === "info" ? 0 : -1}
+              className={`work-tab ${activeTab === "info" ? "work-tab-active" : ""}`}
+              onClick={() => selectTab("info", true)}
+              onKeyDown={(e) => handleTabKeyDown(e, "info")}
+            >
+              <Info size={16} aria-hidden="true" />
+              <span>{user ? "Información y listas" : "Información"}</span>
+            </button>
+
+            <button
+              id="tab-related"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "related"}
+              aria-controls="panel-related"
+              tabIndex={activeTab === "related" ? 0 : -1}
+              className={`work-tab ${activeTab === "related" ? "work-tab-active" : ""}`}
+              onClick={() => selectTab("related", true)}
+              onKeyDown={(e) => handleTabKeyDown(e, "related")}
+            >
+              <Sparkles size={16} aria-hidden="true" />
+              <span>Similares</span>
+            </button>
+          </div>
+
+          <div
+            id="panel-chapters"
+            role="tabpanel"
+            aria-labelledby="tab-chapters"
+            hidden={activeTab !== "chapters"}
+          >
+            <WorkChapters
+              work={work}
+              totalChapters={totalChapters}
+              readSet={readSet}
+              lastReadChapterId={library?.progress?.chapterId ?? null}
+              togglingChapterIds={togglingChapterIds}
+              canReadActions={Boolean(user)}
+              onToggleRead={(chapterId, currentlyRead) =>
+                void handleToggleRead(chapterId, currentlyRead)
+              }
+              onMarkReadUpTo={(chapterId) => void handleMarkReadUpTo(chapterId)}
+            />
+          </div>
+
+          <div
+            id="panel-info"
+            role="tabpanel"
+            aria-labelledby="tab-info"
+            hidden={activeTab !== "info"}
+          >
+            <div id="ficha-informacion" className="work-info-panel">
+              {hasMetadata ? (
+                <section className="work-info-card">
+                  <h2>Ficha técnica</h2>
+                  <dl className="lib-meta-grid">
                     {work.author && (
                       <div className="lib-meta-item">
                         <dt className="lib-meta-label">Autoría</dt>
@@ -324,97 +525,41 @@ export function WorkDetail({
                       </div>
                     )}
                   </dl>
-                )}
-                {collectionMessage && (
-                  <p className="lib-hint" role="status">
-                    {collectionMessage}
+                  {work.aliases && work.aliases.length > 0 && (
+                    <div className="work-info-aliases">
+                      <span className="lib-meta-label">
+                        Títulos alternativos ({work.aliases.length})
+                      </span>
+                      <p>{work.aliases.join(" · ")}</p>
+                    </div>
+                  )}
+                </section>
+              ) : (
+                !user && (
+                  <p className="lib-hint">
+                    No hay metadatos adicionales registrados para esta obra.
                   </p>
-                )}
-                {libraryError && (
-                  <div className="lib-alert" role="alert">
-                    <span>{libraryError}</span>
-                    <button
-                      type="button"
-                      className="lib-inline-btn"
-                      onClick={() => void loadLibrary(work.id)}
-                    >
-                      Reintentar
-                    </button>
-                  </div>
-                )}
-                {collectionError && (
-                  <div className="lib-alert" role="alert">
-                    <span>{collectionError}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
+                )
+              )}
 
-          <nav
-            aria-label="Secciones de la ficha"
-            className="work-section-links"
+              {user && (
+                <WorkOrganizer
+                  workId={work.id}
+                  onRatingChange={() => stats.reload()}
+                />
+              )}
+            </div>
+          </div>
+
+          <div
+            id="panel-related"
+            role="tabpanel"
+            aria-labelledby="tab-related"
+            hidden={activeTab !== "related"}
           >
-            {work.synopsis && (
-              <a
-                href="#ficha-sinopsis"
-                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
-              >
-                Sinopsis
-              </a>
-            )}
-            <a
-              href="#ficha-capitulos"
-              className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
-            >
-              Capítulos
-            </a>
-            {(work.author ||
-              work.artist ||
-              work.demography ||
-              work.category ||
-              work.contentRating ||
-              work.releaseYear != null) && (
-              <a
-                href="#ficha-informacion"
-                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
-              >
-                Información
-              </a>
-            )}
-            {work.genres.length > 0 && (
-              <a
-                href="#ficha-similares"
-                className="rounded-lg px-3 py-2 text-[#cbc5dc] hover:bg-white/5 hover:text-white"
-              >
-                Similares
-              </a>
-            )}
-          </nav>
-
-          {user && (
-            <div className="mb-6">
-              <WorkOrganizer
-                workId={work.id}
-                onRatingChange={() => stats.reload()}
-              />
+            <div id="ficha-similares">
+              <RelatedWorks work={work} />
             </div>
-          )}
-
-          <WorkChapters
-            work={work}
-            totalChapters={stats.result?.publishedChapters ?? chapterCount}
-            readSet={readSet}
-            lastReadChapterId={library?.progress?.chapterId ?? null}
-            togglingChapterIds={togglingChapterIds}
-            canReadActions={Boolean(user)}
-            onToggleRead={(chapterId, currentlyRead) =>
-              void handleToggleRead(chapterId, currentlyRead)
-            }
-            onMarkReadUpTo={(chapterId) => void handleMarkReadUpTo(chapterId)}
-          />
-          <div id="ficha-similares">
-            <RelatedWorks work={work} />
           </div>
         </>
       )}

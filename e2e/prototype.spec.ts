@@ -365,8 +365,10 @@ for (const width of [360, 768, 1440]) {
     await page.getByRole("link", { name: "Ver ficha" }).click();
     await expect(page.getByText("12 seguidores")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Empezar a leer" }),
+      page.getByRole("link", { name: /^Empezar (a leer|Cap\.)/ }),
     ).toHaveAttribute("href", "/leer/first");
+    const tabs = page.getByRole("tablist", { name: "Secciones de la ficha" });
+    await tabs.getByRole("tab", { name: /Similares/ }).click();
     const similar = page.getByRole("region", { name: "Obras similares" });
     await expect(
       similar.getByRole("link", { name: /Luna de invierno/ }),
@@ -375,10 +377,7 @@ for (const width of [360, 768, 1440]) {
       similar.getByRole("link", { name: /Otra historia/ }),
     ).toHaveCount(0);
     const rows = page.locator(".lib-chapter-link");
-    await page
-      .getByRole("navigation", { name: "Secciones de la ficha" })
-      .getByRole("link", { name: "Capítulos" })
-      .press("Enter");
+    await tabs.getByRole("tab", { name: /Capítulos/ }).press("Enter");
     await expect(page).toHaveURL(/\/obra\/sol#ficha-capitulos$/);
     await expect(page.locator("#ficha-capitulos")).toBeInViewport();
     await expect(rows).toHaveCount(1);

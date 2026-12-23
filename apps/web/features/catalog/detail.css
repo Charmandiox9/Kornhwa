@@ -1,10 +1,10 @@
 .work-intro {
-  @apply relative isolate mb-9 overflow-hidden rounded-3xl border border-line bg-surface;
+  @apply relative isolate mb-4 overflow-hidden rounded-3xl border border-line bg-surface;
 }
 .work-panorama {
   position: absolute;
   inset: 0 0 auto;
-  height: 340px;
+  height: 280px;
   background-size: cover;
   background-position: 50% 32%;
   z-index: -1;
@@ -14,70 +14,207 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(0deg, var(--color-surface) 2%, transparent 88%),
-    linear-gradient(90deg, #15131e33, #12111ae8 42%, #101018c4);
+    linear-gradient(0deg, var(--color-surface) 4%, transparent 88%),
+    linear-gradient(90deg, #15131e38, #12111ae8 42%, #101018c8);
 }
 .work-layout {
   display: grid;
-  grid-template-columns: minmax(160px, 23%) minmax(0, 1fr);
-  gap: clamp(24px, 4vw, 64px);
-  padding: clamp(24px, 4vw, 58px);
+  grid-template-columns: minmax(156px, 210px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "portrait meta"
+    "portrait details";
+  column-gap: clamp(20px, 3vw, 44px);
+  row-gap: 12px;
+  padding: clamp(20px, 3vw, 38px);
   align-items: start;
 }
 .work-portrait {
+  grid-area: portrait;
   width: 100%;
   aspect-ratio: 0.72;
   object-fit: cover;
-  border-radius: 16px;
-  box-shadow: 0 16px 40px #0007;
-  border: 1px solid #ffffff30;
+  border-radius: 14px;
+  box-shadow: 0 14px 36px #0007;
+  border: 1px solid #ffffff2e;
+}
+.work-hero-meta {
+  grid-area: meta;
+  min-width: 0;
+}
+.work-hero-details {
+  grid-area: details;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .work-intro h1 {
-  margin: 14px 0;
-  font-size: clamp(32px, 4vw, 54px);
+  margin: 8px 0 4px;
+  font-size: clamp(26px, 3.4vw, 44px);
+  line-height: 1.1;
   text-wrap: balance;
+}
+.work-hero-author {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: #cbc5dc;
 }
 .work-metrics,
 .work-metrics span {
-  @apply flex flex-wrap items-center gap-2 text-sm font-semibold;
+  @apply flex flex-wrap items-center gap-1.5 text-xs font-semibold sm:text-sm;
 }
 .work-metrics {
-  @apply mb-4 gap-x-6 text-[#d9c8ff];
+  @apply gap-x-4 gap-y-1 text-[#d9c8ff];
 }
-.work-intro .lib-genre-chip {
-  @apply min-h-11 border-white/15 bg-white/5 px-3 text-sm hover:border-accent hover:text-white;
+.work-intro .actions {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
-.work-section-links {
-  @apply mb-6 flex flex-wrap gap-1 rounded-2xl border border-line bg-surface p-1 text-sm font-semibold;
-}
-.work-section-links a {
-  @apply min-h-11 flex-1 justify-center focus-visible:bg-surface-raised;
-}
-[id^="ficha-"] {
-  scroll-margin-top: 16px;
-}
-.work-intro .lib-aliases summary {
-  @apply min-h-11 py-3;
-}
-.work-summary p {
-  max-width: 66ch;
-  white-space: pre-line;
+.work-intro .actions .primary,
+.work-intro .actions .secondary,
+.work-intro .lib-collection-control select {
+  min-height: 42px;
 }
 .work-summary {
-  max-height: 15rem;
-  overflow: auto;
-  margin-block: 16px;
+  margin: 0;
 }
 .work-summary p {
   margin: 0;
+  max-width: 68ch;
+  white-space: pre-line;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: #d7d2e6;
 }
-.work-intro .actions {
-  margin: 20px 0;
+.work-summary-toggle {
+  margin-top: 6px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease;
 }
-.work-intro .lib-meta-grid {
-  @apply mt-6 border-0 border-t border-solid border-line bg-transparent p-0 pt-5;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+.work-summary-toggle:hover {
+  color: #f0e8ff;
 }
+.work-summary-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.work-intro .lib-genres {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.work-intro .lib-genre-chip {
+  @apply min-h-8 border-white/15 bg-white/5 px-2.5 py-1 text-xs hover:border-accent hover:text-white;
+}
+
+/* Pestañas principales estilo ManhwaWeb */
+.work-tabs {
+  @apply mb-5 flex items-stretch gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1 text-sm font-semibold;
+  scrollbar-width: none;
+}
+.work-tabs::-webkit-scrollbar {
+  display: none;
+}
+.work-tab {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #b8b2cc;
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+.work-tab:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.05);
+}
+.work-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.work-tab-active {
+  background: rgba(168, 127, 255, 0.16);
+  color: #f4eeff;
+  box-shadow: inset 0 -2px 0 var(--color-accent);
+}
+.work-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.25rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #dfd9f0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.work-tab-active .work-tab-badge {
+  background: rgba(168, 127, 255, 0.3);
+  color: #fff;
+}
+
+.work-info-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.work-info-card {
+  @apply rounded-2xl border border-line bg-surface p-5;
+}
+.work-info-card h2 {
+  margin: 0 0 14px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.work-info-card .lib-meta-grid {
+  @apply m-0 border-0 bg-transparent p-0;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.work-info-aliases {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+}
+.work-info-aliases p {
+  margin: 6px 0 0;
+  font-size: 0.875rem;
+  color: #cfc9e0;
+  line-height: 1.5;
+}
+
+[id^="ficha-"] {
+  scroll-margin-top: 16px;
+}
+
 .work-chapters .lib-chapter-list {
   @apply overflow-hidden rounded-2xl border border-line bg-surface;
 }
@@ -100,7 +237,7 @@
   width: 42px;
 }
 .work-chapters .lib-chapters-head {
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 .work-chapters .chapter-count {
   @apply rounded-lg bg-surface-raised px-2.5 py-1 text-sm tracking-normal text-accent;
@@ -108,48 +245,67 @@
 .work-chapters label:focus-within {
   outline: 2px solid var(--color-accent);
 }
+
 @media (max-width: 700px) {
-  .work-layout {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 20px;
-    gap: 20px;
-  }
-  .work-portrait {
-    width: 140px;
-    margin: auto;
+  .work-intro {
+    border-radius: 20px;
+    margin-bottom: 12px;
   }
   .work-panorama {
-    height: 260px;
+    height: 190px;
   }
   .work-panorama:after {
-    background: linear-gradient(0deg, var(--color-surface) 3%, #17132255);
+    background: linear-gradient(0deg, var(--color-surface) 4%, #17132266);
   }
-  .work-intro .lib-badges,
-  .work-metrics {
-    justify-content: center;
+  .work-layout {
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "portrait meta"
+      "details details";
+    padding: 16px;
+    gap: 14px;
+  }
+  .work-portrait {
+    width: 112px;
+    border-radius: 12px;
+  }
+  .work-hero-meta {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
   }
   .work-intro h1 {
-    text-align: center;
-    font-size: 28px;
+    margin: 0;
+    font-size: 1.3rem;
+    line-height: 1.18;
+    text-align: left;
   }
-  .work-section-links {
-    @apply grid grid-cols-2;
+  .work-hero-author {
+    margin: 0;
+    font-size: 0.8125rem;
+  }
+  .work-metrics {
+    justify-content: flex-start;
+    gap: 4px 10px;
+  }
+  .work-intro .lib-badges {
+    justify-content: flex-start;
   }
   .work-intro .actions {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
   }
   .work-intro .actions .primary,
   .work-intro .actions a[href^="/estudio"] {
     grid-column: 1 / -1;
   }
   .work-intro .actions button[aria-label="Compartir obra"] {
-    @apply size-12 justify-center gap-0 p-0 text-[0px];
+    @apply size-11 justify-center gap-0 p-0 text-[0px];
   }
   .work-intro .actions .secondary {
-    justify-content: center;
-  }
-  .work-intro .lib-genres {
     justify-content: center;
   }
   .work-intro .lib-collection-control {
@@ -158,10 +314,27 @@
   .work-intro select {
     width: 100%;
   }
+  .work-intro .lib-genres {
+    justify-content: flex-start;
+  }
+  .work-tabs {
+    margin-bottom: 14px;
+    border-radius: 16px;
+    gap: 2px;
+  }
+  .work-tab {
+    padding: 8px 10px;
+    font-size: 0.8125rem;
+    gap: 5px;
+    flex: 1 0 auto;
+  }
+  .work-info-card {
+    padding: 16px;
+  }
   .work-chapters .lib-chapters-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
+    gap: 10px;
   }
   .work-chapters .lib-chapters-head > div {
     width: 100%;
