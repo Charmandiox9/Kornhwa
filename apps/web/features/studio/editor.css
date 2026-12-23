@@ -100,7 +100,7 @@
 .pub-title,
 .pub-pages-head,
 .pub-footer,
-.pub-modal > div {
+.pub-modal > div:not(.pub-form-scroll) {
   @apply flex-wrap;
 }
 .pub-primary,
@@ -646,7 +646,7 @@
   margin-left: auto;
 }
 .pub-modal.pub-modal-work > .pub-form-scroll {
-  @apply flex flex-col gap-4 mt-0 overflow-y-auto pr-2;
+  @apply flex flex-col flex-nowrap gap-4 mt-0 overflow-y-auto overflow-x-hidden pr-2;
   flex: 1 1 auto;
   min-height: 0;
   -webkit-overflow-scrolling: touch;

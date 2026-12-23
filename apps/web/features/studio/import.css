@@ -22,14 +22,18 @@
 .pub-import-scroll {
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   gap: 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
 }
 .pub-import-scroll > * {
   flex: 0 0 auto;
+  min-width: 0;
 }
 
 .pub-import-search {
