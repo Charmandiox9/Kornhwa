@@ -4,6 +4,11 @@ export type Page = {
   originalName?: string;
   warning?: string;
 };
+export type PageWarning = {
+  id: string;
+  position: number;
+  warning: string;
+};
 export type Job = {
   id: string;
   status: string;
@@ -25,6 +30,7 @@ export type Chapter = {
   scheduledTimezone?: string | null;
   pageCount?: number;
   pages: Page[];
+  pageWarnings?: PageWarning[];
   job: Job;
 };
 export type Work = {

@@ -51,6 +51,11 @@ export const workLightInclude = {
           scheduledAt: true,
           scheduledTimezone: true,
           _count: { select: { pages: true } },
+          pages: {
+            where: { warning: { not: null } },
+            orderBy: { position: "asc" as const },
+            select: { id: true, position: true, warning: true },
+          },
         },
       },
     },
@@ -64,6 +69,12 @@ export type StudioWorkRow = Prisma.WorkGetPayload<{
 export type StudioLightWorkRow = Prisma.WorkGetPayload<{
   include: typeof workLightInclude;
 }>;
+
+export type StudioPageWarningDto = {
+  id: string;
+  position: number;
+  warning: string;
+};
 
 export type StudioJobDto = {
   id: string;
@@ -133,6 +144,20 @@ export function chapterDto(
         ...(p.warning ? { warning: p.warning } : {}),
       }),
     ),
+    pageWarnings: (r?.pages ?? [])
+      .filter(
+        (p: {
+          id: string;
+          position: number;
+          warning: string | null;
+        }): p is StudioPageWarningDto =>
+          typeof p.warning === "string" && p.warning.length > 0,
+      )
+      .map((p) => ({
+        id: p.id,
+        position: p.position,
+        warning: p.warning,
+      })),
     job,
   };
 }
@@ -156,6 +181,20 @@ export function lightChapterDto(
     scheduledAt: r?.scheduledAt ? r.scheduledAt.toISOString() : null,
     scheduledTimezone: r?.scheduledTimezone ?? null,
     pages: [],
+    pageWarnings: (r?.pages ?? [])
+      .filter(
+        (p: {
+          id: string;
+          position: number;
+          warning: string | null;
+        }): p is StudioPageWarningDto =>
+          typeof p.warning === "string" && p.warning.length > 0,
+      )
+      .map((p) => ({
+        id: p.id,
+        position: p.position,
+        warning: p.warning,
+      })),
     job,
   };
 }

@@ -126,12 +126,60 @@ describe("studio light queries", () => {
       id: "chapter-1",
       pageCount: 12,
       pages: [],
+      pageWarnings: [],
       job: {
         id: "job-1",
         status: "SUCCEEDED",
         errorCode: null,
         progress: null,
       },
+    });
+  });
+
+  it("includes pageWarnings in light mode while keeping pages empty", async () => {
+    const work = buildLightWork(12);
+    const warnings = [
+      { id: "page-3", position: 3, warning: "No se pudo descargar la imagen" },
+      { id: "page-7", position: 7, warning: "Formato no soportado" },
+    ];
+    Object.assign(work.chapters[0].revisions[0], {
+      pages: [
+        warnings[0],
+        { id: "page-5", position: 5, warning: null },
+        { id: "page-6", position: 6, warning: "" },
+        warnings[1],
+      ],
+    });
+    const tx = {
+      work: {
+        findMany: jest.fn().mockResolvedValue([work]),
+      },
+      job: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const db = {
+      $transaction: jest.fn((read) => read(tx)),
+    };
+    const access = {
+      user: jest.fn().mockResolvedValue({ id: "user-1", admin: false }),
+    };
+
+    const result = await new WorksService(db as never, access as never).works(
+      req,
+      true,
+    );
+
+    expect(workLightInclude.chapters.include.revisions.select.pages).toEqual({
+      where: { warning: { not: null } },
+      orderBy: { position: "asc" },
+      select: { id: true, position: true, warning: true },
+    });
+    expect(result[0].chapters[0]).toMatchObject({
+      id: "chapter-1",
+      pageCount: 12,
+      pages: [],
+      pageWarnings: warnings,
     });
   });
 
