@@ -247,11 +247,17 @@ export type DownloadedRemoteImage = {
   bytes: number;
 };
 
+const IMAGE_RETRY_DELAYS_MS = [600, 1500];
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function downloadManhwaWebChapter(
   slug: string,
   tempDir: string,
   fetchImpl: typeof fetch = fetch,
-  concurrency = 6,
+  concurrency = 4,
 ): Promise<DownloadedRemoteImage[]> {
   const urls = await fetchManhwaWebChapterImages(slug, fetchImpl);
   const downloaded = new Array<DownloadedRemoteImage>(urls.length);
@@ -260,7 +266,7 @@ export async function downloadManhwaWebChapter(
     Math.min(
       Number.isFinite(concurrency) && concurrency > 0
         ? Math.floor(concurrency)
-        : 6,
+        : 4,
       urls.length,
     ),
   );
@@ -268,12 +274,13 @@ export async function downloadManhwaWebChapter(
   let totalBytes = 0;
   let aborted = false;
 
-  const downloadOne = async (index: number): Promise<void> => {
+  const downloadAttempt = async (index: number): Promise<void> => {
+    const pageLabel = index + 1;
     const url = urls[index]!;
     if (!isAllowedManhwaWebImageUrl(url)) {
       throw new SourceImportError(
         "INVALID",
-        "El capítulo contiene una URL de imagen no permitida.",
+        `La página ${pageLabel} contiene una URL de imagen no permitida.`,
       );
     }
     let response: Response;
@@ -290,19 +297,19 @@ export async function downloadManhwaWebChapter(
     } catch {
       throw new SourceImportError(
         "UPSTREAM",
-        "No se pudo descargar una imagen del capítulo.",
+        `No se pudo descargar la imagen ${pageLabel} del capítulo.`,
       );
     }
     if (!response.ok) {
       if (isTerminalHttpStatus(response.status)) {
         throw new SourceImportError(
           "INVALID",
-          `La imagen respondió ${response.status}.`,
+          `La imagen ${pageLabel} respondió ${response.status}.`,
         );
       }
       throw new SourceImportError(
         "UPSTREAM",
-        `La imagen respondió ${response.status}.`,
+        `La imagen ${pageLabel} respondió ${response.status}.`,
       );
     }
     const contentType = (response.headers.get("content-type") ?? "")
@@ -312,12 +319,15 @@ export async function downloadManhwaWebChapter(
     if (!contentType.startsWith("image/")) {
       throw new SourceImportError(
         "INVALID",
-        "La respuesta de la imagen no es válida.",
+        `La respuesta de la imagen ${pageLabel} no es válida.`,
       );
     }
     const declaredLength = Number(response.headers.get("content-length"));
     if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
-      throw new SourceImportError("LIMIT", "Una imagen supera 15 MB.");
+      throw new SourceImportError(
+        "LIMIT",
+        `La imagen ${pageLabel} supera 15 MB.`,
+      );
     }
     let bytes: Buffer;
     try {
@@ -325,14 +335,20 @@ export async function downloadManhwaWebChapter(
     } catch {
       throw new SourceImportError(
         "UPSTREAM",
-        "La descarga de la imagen se interrumpió.",
+        `La descarga de la imagen ${pageLabel} se interrumpió.`,
       );
     }
     if (!bytes.length) {
-      throw new SourceImportError("INVALID", "La imagen está vacía.");
+      throw new SourceImportError(
+        "INVALID",
+        `La imagen ${pageLabel} está vacía.`,
+      );
     }
     if (bytes.length > MAX_IMAGE_BYTES) {
-      throw new SourceImportError("LIMIT", "Una imagen supera 15 MB.");
+      throw new SourceImportError(
+        "LIMIT",
+        `La imagen ${pageLabel} supera 15 MB.`,
+      );
     }
     if (aborted) return;
     if (totalBytes + bytes.length > MAX_TOTAL_BYTES) {
@@ -340,13 +356,35 @@ export async function downloadManhwaWebChapter(
     }
     totalBytes += bytes.length;
     const ext = extensionFor(url, contentType);
-    const name = `${String(index + 1).padStart(4, "0")}${ext}`;
+    const name = `${String(pageLabel).padStart(4, "0")}${ext}`;
     const target = path.join(
       tempDir,
       `${String(index).padStart(4, "0")}.input`,
     );
     await writeFile(target, bytes, { flag: "wx" });
     downloaded[index] = { name, path: target, bytes: bytes.length };
+  };
+
+  const downloadOne = async (index: number): Promise<void> => {
+    for (
+      let attempt = 0;
+      attempt <= IMAGE_RETRY_DELAYS_MS.length;
+      attempt += 1
+    ) {
+      if (aborted) return;
+      try {
+        await downloadAttempt(index);
+        return;
+      } catch (error) {
+        const isTransient =
+          error instanceof SourceImportError && error.code === "UPSTREAM";
+        const delayMs = IMAGE_RETRY_DELAYS_MS[attempt];
+        if (!isTransient || delayMs === undefined || aborted) {
+          throw error;
+        }
+        await sleep(delayMs);
+      }
+    }
   };
 
   await Promise.all(
