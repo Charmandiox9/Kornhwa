@@ -25,9 +25,47 @@ test("buildReferencedKeySet protege portadas de capítulo y todas las variantes"
   assert.equal(referenced.has("covers/chapter-1.webp"), true);
   assert.equal(referenced.has("pages/ch-1/001.webp"), true);
   assert.equal(referenced.has("pages/ch-1/001.webp.thumb.webp"), true);
-  assert.equal(referenced.has("pages/ch-1/001.webp.thumb-sm.webp"), true);
+  assert.equal(referenced.has("pages/ch-1/001.webp.thumb-sm.webp"), false);
   assert.equal(referenced.has("uploads/job-1/raw.png"), true);
-  assert.equal(referenced.size, 6);
+  assert.equal(referenced.size, 5);
+});
+
+test("classifyOrphans clasifica .thumb-sm.webp como huérfano recuperable", () => {
+  const graceCutoff = new Date("2026-12-20T00:00:00.000Z");
+  const referenced = buildReferencedKeySet({
+    pages: [{ objectKey: "pages/ch-1/001.webp" }],
+  });
+
+  const objects = [
+    {
+      Key: "pages/ch-1/001.webp",
+      Size: 1000,
+      LastModified: new Date("2026-12-01T00:00:00.000Z"),
+    },
+    {
+      Key: "pages/ch-1/001.webp.thumb.webp",
+      Size: 300,
+      LastModified: new Date("2026-12-01T00:00:00.000Z"),
+    },
+    {
+      Key: "pages/ch-1/001.webp.thumb-sm.webp",
+      Size: 120,
+      LastModified: new Date("2026-12-01T00:00:00.000Z"),
+    },
+  ];
+
+  const result = classifyOrphans(objects, referenced, { graceCutoff });
+
+  assert.equal(result.totalObjects, 3);
+  assert.equal(result.totalBytes, 1420);
+  assert.equal(result.orphanBytes, 120);
+  assert.deepEqual(result.orphans, [
+    {
+      key: "pages/ch-1/001.webp.thumb-sm.webp",
+      size: 120,
+      lastModified: "2026-12-01T00:00:00.000Z",
+    },
+  ]);
 });
 
 test("classifyOrphans nunca marca chapter.coverObjectKey como huérfano", () => {

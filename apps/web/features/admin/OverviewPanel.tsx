@@ -1,6 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  HardDrive,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
 
@@ -30,6 +37,21 @@ type OverviewData = {
 type DependenciesData = {
   queue: "ok" | "degraded";
   storage: "ok" | "degraded";
+};
+
+type StorageOrphansReport = {
+  bucket: string;
+  graceHours: number;
+  graceCutoff: string;
+  prefix: string;
+  totalObjects: number;
+  totalBytes: number;
+  referencedCount: number;
+  orphanCount: number;
+  orphanBytes: number;
+  sample: Array<{ key: string; size: number; lastModified: string }>;
+  deletedCount?: number;
+  failedCount?: number;
 };
 
 type JobRow = {
@@ -67,7 +89,7 @@ const JOB_STATUS_LABELS: Record<string, string> = {
 
 const PAGE_SIZE = 10;
 
-function formatBytes(raw: string): string {
+function formatBytes(raw: string | number): string {
   const bytes = Number(raw);
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -97,6 +119,14 @@ export function OverviewPanel() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [retryingId, setRetryingId] = useState<string | null>(null);
+  const [graceHours, setGraceHours] = useState<number>(24);
+  const [orphanPrefix, setOrphanPrefix] = useState<string>("");
+  const [orphansReport, setOrphansReport] =
+    useState<StorageOrphansReport | null>(null);
+  const [orphansLoading, setOrphansLoading] = useState(false);
+  const [orphansCleaning, setOrphansCleaning] = useState(false);
+  const [orphansError, setOrphansError] = useState("");
+  const [confirmCleanup, setConfirmCleanup] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,6 +196,78 @@ export function OverviewPanel() {
       sileo.error({ title: msg });
     } finally {
       setRetryingId(null);
+    }
+  }
+
+  async function auditOrphans() {
+    setOrphansLoading(true);
+    setOrphansError("");
+    setConfirmCleanup(false);
+    try {
+      const params = new URLSearchParams({
+        graceHours: String(graceHours),
+        prefix: orphanPrefix,
+      });
+      const report = await fetchJson<StorageOrphansReport>(
+        `/api/admin/storage/orphans?${params.toString()}`,
+      );
+      setOrphansReport(report);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudo auditar el almacenamiento S3.";
+      setOrphansError(msg);
+      sileo.error({ title: msg });
+    } finally {
+      setOrphansLoading(false);
+    }
+  }
+
+  async function cleanupOrphans() {
+    if (!orphansReport) return;
+    setOrphansCleaning(true);
+    setOrphansError("");
+    const targetGraceHours = orphansReport.graceHours;
+    const targetPrefix = orphansReport.prefix;
+    const estimatedBytes = orphansReport.orphanBytes;
+    try {
+      const result = await fetchJson<StorageOrphansReport>(
+        "/api/admin/storage/orphans/cleanup",
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-kornhwa": "admin",
+          },
+          body: JSON.stringify({
+            confirm: "DELETE_ORPHANS",
+            graceHours: targetGraceHours,
+            prefix: targetPrefix,
+          }),
+        },
+      );
+      setOrphansReport(result);
+      setConfirmCleanup(false);
+      const deleted = result.deletedCount ?? 0;
+      const failed = result.failedCount ?? 0;
+      const recovered = formatBytes(
+        Math.max(0, estimatedBytes - result.orphanBytes),
+      );
+      sileo.success({
+        title: `Limpieza completada: ${deleted} eliminados (${recovered} recuperados)${
+          failed > 0 ? ` · ${failed} con fallo` : ""
+        }`,
+      });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "No se pudieron eliminar los objetos huérfanos.";
+      setOrphansError(msg);
+      sileo.error({ title: msg });
+    } finally {
+      setOrphansCleaning(false);
     }
   }
 
@@ -325,6 +427,225 @@ export function OverviewPanel() {
             </span>
           </div>
         </section>
+
+        <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-4 grid gap-3.5 min-w-0">
+          <div className="grid gap-1">
+            <div className="flex items-center gap-2">
+              <HardDrive size={16} className="shrink-0 text-[#b497ff]" />
+              <strong className="text-[14px] text-[#f4f1fc]">
+                Almacenamiento S3 y huérfanos
+              </strong>
+            </div>
+            <p className="m-0 text-[13px] leading-[1.5] text-[#a7a1b8]">
+              Detecta archivos en S3 que ya no están referenciados (subidas
+              antiguas en <code className="text-[#d9c7ff]">originals/</code>,
+              miniaturas obsoletas o revisiones descartadas). Nunca toca obras,
+              capítulos ni trabajos en curso.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3 min-w-0">
+            <label className="admin-field">
+              Margen de seguridad
+              <select
+                value={graceHours}
+                disabled={orphansLoading || orphansCleaning}
+                onChange={(e) => {
+                  setGraceHours(Number(e.target.value));
+                  setConfirmCleanup(false);
+                }}
+              >
+                <option value={24}>24 h (recomendado)</option>
+                <option value={72}>72 h</option>
+                <option value={1}>1 h</option>
+                <option value={0}>Sin espera (0 h)</option>
+              </select>
+            </label>
+
+            <label className="admin-field">
+              Alcance
+              <select
+                value={orphanPrefix}
+                disabled={orphansLoading || orphansCleaning}
+                onChange={(e) => {
+                  setOrphanPrefix(e.target.value);
+                  setConfirmCleanup(false);
+                }}
+              >
+                <option value="">Todo el bucket</option>
+                <option value="originals/">Solo originals/</option>
+                <option value="revisions/">Solo revisions/</option>
+                <option value="covers/">Solo covers/</option>
+              </select>
+            </label>
+
+            <button
+              type="button"
+              className="admin-btn-secondary inline-flex items-center justify-center gap-1.5 max-[641px]:w-full"
+              disabled={orphansLoading || orphansCleaning}
+              onClick={() => void auditOrphans()}
+            >
+              <RefreshCw
+                size={14}
+                className={orphansLoading ? "animate-spin" : undefined}
+              />
+              {orphansLoading ? "Auditando…" : "Auditar huérfanos"}
+            </button>
+          </div>
+
+          {orphansError && (
+            <p className="admin-alert m-0" role="alert">
+              {orphansError}
+            </p>
+          )}
+
+          {orphansReport && (
+            <div className="grid gap-3 pt-1">
+              {orphansReport.deletedCount !== undefined && (
+                <p className="admin-success m-0" role="status">
+                  Limpieza finalizada: {orphansReport.deletedCount} objetos
+                  eliminados
+                  {(orphansReport.failedCount ?? 0) > 0
+                    ? `, ${orphansReport.failedCount} con error`
+                    : "."}
+                </p>
+              )}
+
+              <div className="grid grid-cols-3 gap-2.5 max-[641px]:grid-cols-1">
+                <div className="rounded-[10px] border border-white/10 bg-[#171622] p-3">
+                  <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                    Total en S3
+                  </span>
+                  <strong className="mt-1 block text-[18px] text-[#f4f1fc]">
+                    {orphansReport.totalObjects}
+                  </strong>
+                  <span className="text-[12px] text-[#a7a1b8]">
+                    {formatBytes(orphansReport.totalBytes)}
+                  </span>
+                </div>
+                <div className="rounded-[10px] border border-white/10 bg-[#171622] p-3">
+                  <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                    Referenciados
+                  </span>
+                  <strong className="mt-1 block text-[18px] text-[#f4f1fc]">
+                    {orphansReport.referencedCount}
+                  </strong>
+                  <span className="text-[12px] text-[#a7a1b8]">
+                    En uso por el catálogo
+                  </span>
+                </div>
+                <div
+                  className={`rounded-[10px] border p-3 ${
+                    orphansReport.orphanCount > 0
+                      ? "border-amber-400/30 bg-amber-500/10"
+                      : "border-emerald-400/30 bg-emerald-500/10"
+                  }`}
+                >
+                  <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
+                    Huérfanos recuperables
+                  </span>
+                  <strong
+                    className={`mt-1 block text-[18px] ${
+                      orphansReport.orphanCount > 0
+                        ? "text-amber-200"
+                        : "text-emerald-200"
+                    }`}
+                  >
+                    {orphansReport.orphanCount}
+                  </strong>
+                  <span className="text-[12px] text-[#d4cfe3]">
+                    {formatBytes(orphansReport.orphanBytes)}
+                  </span>
+                </div>
+              </div>
+
+              {orphansReport.orphanCount === 0 ? (
+                <p className="admin-success m-0" role="status">
+                  No se encontraron objetos huérfanos con este filtro.
+                </p>
+              ) : (
+                <div className="grid gap-3">
+                  {orphansReport.sample.length > 0 && (
+                    <details className="rounded-[10px] border border-white/10 bg-[#171622] px-3 py-2.5">
+                      <summary className="cursor-pointer text-[13px] font-semibold text-[#e9e6f0]">
+                        Ver ejemplos más pesados ({orphansReport.sample.length})
+                      </summary>
+                      <ul className="m-0 mt-2.5 grid list-none gap-2 p-0">
+                        {orphansReport.sample.map((item) => (
+                          <li
+                            key={item.key}
+                            className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-white/10 pt-2 text-[12px]"
+                          >
+                            <code className="min-w-0 flex-1 break-all text-[#d9c7ff]">
+                              {item.key}
+                            </code>
+                            <span className="shrink-0 text-[#b4aec4]">
+                              {formatBytes(item.size)} ·{" "}
+                              {new Date(item.lastModified).toLocaleString("es")}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+
+                  {!confirmCleanup ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="admin-btn-danger inline-flex items-center justify-center gap-1.5 max-[641px]:w-full"
+                        disabled={orphansLoading || orphansCleaning}
+                        onClick={() => setConfirmCleanup(true)}
+                      >
+                        <Trash2 size={14} />
+                        Eliminar {orphansReport.orphanCount} huérfanos (
+                        {formatBytes(orphansReport.orphanBytes)})
+                      </button>
+                    </div>
+                  ) : (
+                    <div
+                      className="rounded-[10px] border border-rose-400/35 bg-[#2a1720] p-3.5 grid gap-3"
+                      role="region"
+                      aria-label="Confirmar limpieza de objetos huérfanos"
+                    >
+                      <p className="m-0 text-[13px] leading-[1.5] text-[#ffdce4]">
+                        Se eliminarán permanentemente{" "}
+                        <strong>{orphansReport.orphanCount} objetos</strong> de
+                        S3 (
+                        <strong>
+                          {formatBytes(orphansReport.orphanBytes)}
+                        </strong>
+                        ). Los trabajos en cola y el catálogo publicado no se
+                        ven afectados.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="admin-btn-danger inline-flex items-center justify-center gap-1.5 max-[641px]:w-full"
+                          disabled={orphansCleaning}
+                          onClick={() => void cleanupOrphans()}
+                        >
+                          <Trash2 size={14} />
+                          {orphansCleaning
+                            ? "Eliminando…"
+                            : "Confirmar eliminación"}
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn-secondary max-[641px]:w-full"
+                          disabled={orphansCleaning}
+                          onClick={() => setConfirmCleanup(false)}
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">

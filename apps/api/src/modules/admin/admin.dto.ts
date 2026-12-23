@@ -78,3 +78,30 @@ export type UpdateAdminNoteDto =
       status?: unknown;
     }
   | undefined;
+
+export type AdminStorageOrphanSampleDto = {
+  key: string;
+  size: number;
+  lastModified: string;
+};
+
+export type AdminStorageOrphansReportDto = {
+  bucket: string;
+  graceHours: number;
+  graceCutoff: string;
+  prefix: string;
+  totalObjects: number;
+  totalBytes: number;
+  referencedCount: number;
+  orphanCount: number;
+  orphanBytes: number;
+  sample: AdminStorageOrphanSampleDto[];
+  deletedCount?: number;
+  failedCount?: number;
+};
+
+export type CleanupStorageOrphansDto = {
+  confirm?: unknown;
+  graceHours?: unknown;
+  prefix?: unknown;
+};

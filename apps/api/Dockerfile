@@ -41,6 +41,8 @@ COPY --from=builder --chown=node:node /app/apps/api/package.json ./apps/api/
 COPY --from=builder --chown=node:node /app/apps/api/dist ./apps/api/dist
 COPY --from=builder --chown=node:node /app/apps/api/node_modules ./apps/api/node_modules
 COPY --chown=node:node scripts/bootstrap-admin.mjs ./scripts/bootstrap-admin.mjs
+COPY --chown=node:node scripts/orphans-lib.mjs ./scripts/orphans-lib.mjs
+COPY --chown=node:node scripts/inventory-orphans.mjs ./scripts/inventory-orphans.mjs
 
 USER node
 EXPOSE 4000

@@ -12,9 +12,17 @@ import {
   AssignWorkDto,
   CreateAdminNoteDto,
   UpdateAdminNoteDto,
+  AdminStorageOrphanSampleDto,
+  AdminStorageOrphansReportDto,
+  CleanupStorageOrphansDto,
 } from "./admin.dto";
+import { DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import Redis from "ioredis";
-import { checkBucket } from "../../infrastructure/storage/object-storage";
+import {
+  Bucket,
+  checkBucket,
+  storage,
+} from "../../infrastructure/storage/object-storage";
 import {
   Injectable,
   BadRequestException,
@@ -37,6 +45,43 @@ const NOTE_EFFECTIVE_STATUSES = new Set<AdminNoteEffectiveStatus>([
   "DONE",
   "IMPORTED",
 ]);
+const ALLOWED_ORPHAN_PREFIXES = new Set([
+  "",
+  "originals/",
+  "revisions/",
+  "covers/",
+]);
+const ORPHAN_SAMPLE_LIMIT = 30;
+const DELETE_ORPHANS_BATCH_SIZE = 1000;
+
+function normalizeGraceHours(value: unknown): number {
+  if (value === undefined || value === null || value === "") {
+    return 24;
+  }
+  const parsed =
+    typeof value === "string" ? Number(value.trim()) : Number(value);
+  if (
+    (typeof value === "string" && value.trim() === "") ||
+    !Number.isFinite(parsed) ||
+    parsed < 0 ||
+    parsed > 720
+  ) {
+    throw new BadRequestException(
+      "graceHours debe ser un número entre 0 y 720.",
+    );
+  }
+  return parsed;
+}
+
+function normalizeOrphanPrefix(value: unknown): string {
+  if (value === undefined || value === null || value === "") {
+    return "";
+  }
+  if (typeof value !== "string" || !ALLOWED_ORPHAN_PREFIXES.has(value)) {
+    throw new BadRequestException("Prefijo no permitido.");
+  }
+  return value;
+}
 
 function normalizeNoteUrl(
   value: unknown,
@@ -1154,5 +1199,191 @@ export class AdminService {
 
     await this.db.adminNote.delete({ where: { id } });
     return { deleted: true, id };
+  }
+
+  private async scanStorageOrphans(graceHours: number, prefix: string) {
+    const graceCutoff = new Date(Date.now() - graceHours * 3_600_000);
+    const s3 = storage();
+    const bucketName = Bucket ?? "";
+
+    const [works, chapters, pages, activeJobs] = await Promise.all([
+      this.db.work.findMany({
+        where: { coverObjectKey: { not: null } },
+        select: { coverObjectKey: true },
+      }),
+      this.db.chapter.findMany({
+        where: { coverObjectKey: { not: null } },
+        select: { coverObjectKey: true },
+      }),
+      this.db.page.findMany({
+        select: { objectKey: true },
+      }),
+      this.db.job.findMany({
+        where: { status: { in: ["QUEUED", "RUNNING"] } },
+        select: { payload: true },
+      }),
+    ]);
+
+    const referenced = new Set<string>();
+    for (const work of works) {
+      if (work.coverObjectKey) {
+        referenced.add(work.coverObjectKey);
+      }
+    }
+    for (const chapter of chapters) {
+      if (chapter.coverObjectKey) {
+        referenced.add(chapter.coverObjectKey);
+      }
+    }
+    for (const page of pages) {
+      if (page.objectKey) {
+        referenced.add(page.objectKey);
+        referenced.add(`${page.objectKey}.thumb.webp`);
+      }
+    }
+    for (const job of activeJobs) {
+      const payload = job.payload as { files?: unknown } | null;
+      if (Array.isArray(payload?.files)) {
+        for (const file of payload.files) {
+          const key = (file as { key?: unknown } | null)?.key;
+          if (typeof key === "string" && key) {
+            referenced.add(key);
+          }
+        }
+      }
+    }
+
+    const orphans: AdminStorageOrphanSampleDto[] = [];
+    let totalObjects = 0;
+    let totalBytes = 0;
+    let orphanBytes = 0;
+    let continuationToken: string | undefined;
+
+    do {
+      const response = await s3.send(
+        new ListObjectsV2Command({
+          Bucket: bucketName,
+          Prefix: prefix || undefined,
+          ContinuationToken: continuationToken,
+        }),
+      );
+
+      for (const obj of response.Contents ?? []) {
+        const key = obj.Key;
+        const size = Number(obj.Size ?? 0);
+        totalObjects += 1;
+        totalBytes += size;
+
+        if (!key || referenced.has(key)) continue;
+        if (prefix && !key.startsWith(prefix)) continue;
+
+        const lastModified =
+          obj.LastModified instanceof Date
+            ? obj.LastModified
+            : obj.LastModified
+              ? new Date(obj.LastModified)
+              : new Date();
+
+        if (lastModified > graceCutoff) continue;
+
+        orphanBytes += size;
+        orphans.push({
+          key,
+          size,
+          lastModified: lastModified.toISOString(),
+        });
+      }
+
+      continuationToken = response.IsTruncated
+        ? response.NextContinuationToken
+        : undefined;
+    } while (continuationToken);
+
+    orphans.sort((a, b) => b.size - a.size);
+
+    const report: AdminStorageOrphansReportDto = {
+      bucket: bucketName,
+      graceHours,
+      graceCutoff: graceCutoff.toISOString(),
+      prefix,
+      totalObjects,
+      totalBytes,
+      referencedCount: referenced.size,
+      orphanCount: orphans.length,
+      orphanBytes,
+      sample: orphans.slice(0, ORPHAN_SAMPLE_LIMIT),
+    };
+
+    return { s3, orphans, report };
+  }
+
+  async auditStorageOrphans(
+    headers: Record<string, string | string[] | undefined>,
+    graceHoursRaw?: string,
+    prefixRaw?: string,
+  ): Promise<AdminStorageOrphansReportDto> {
+    await this.requireAdmin(headers, false);
+    const graceHours = normalizeGraceHours(graceHoursRaw);
+    const prefix = normalizeOrphanPrefix(prefixRaw);
+    const { report } = await this.scanStorageOrphans(graceHours, prefix);
+    return report;
+  }
+
+  async cleanupStorageOrphans(
+    headers: Record<string, string | string[] | undefined>,
+    body?: CleanupStorageOrphansDto,
+  ): Promise<AdminStorageOrphansReportDto> {
+    const adminId = await this.requireAdmin(headers, true);
+    if (body?.confirm !== "DELETE_ORPHANS") {
+      throw new BadRequestException("Confirmación inválida.");
+    }
+    const graceHours = normalizeGraceHours(body.graceHours);
+    const prefix = normalizeOrphanPrefix(body.prefix);
+    const { s3, orphans, report } = await this.scanStorageOrphans(
+      graceHours,
+      prefix,
+    );
+
+    let deletedCount = 0;
+    let failedCount = 0;
+
+    for (let i = 0; i < orphans.length; i += DELETE_ORPHANS_BATCH_SIZE) {
+      const batch = orphans.slice(i, i + DELETE_ORPHANS_BATCH_SIZE);
+      const response = await s3.send(
+        new DeleteObjectsCommand({
+          Bucket: report.bucket,
+          Delete: {
+            Objects: batch.map((item) => ({ Key: item.key })),
+            Quiet: true,
+          },
+        }),
+      );
+      const errors = response?.Errors?.length ?? 0;
+      failedCount += errors;
+      deletedCount += batch.length - errors;
+    }
+
+    await this.db.auditEvent.create({
+      data: {
+        actorId: adminId,
+        action: "STORAGE_ORPHANS_CLEANED",
+        subjectType: "Storage",
+        subjectId: report.bucket,
+        metadata: {
+          graceHours,
+          prefix,
+          orphanCount: report.orphanCount,
+          orphanBytes: report.orphanBytes,
+          deletedCount,
+          failedCount,
+        },
+      },
+    });
+
+    return {
+      ...report,
+      deletedCount,
+      failedCount,
+    };
   }
 }

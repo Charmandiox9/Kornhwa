@@ -30,7 +30,6 @@ export function buildReferencedKeySet({
     if (page && typeof page.objectKey === "string" && page.objectKey) {
       referenced.add(page.objectKey);
       referenced.add(`${page.objectKey}.thumb.webp`);
-      referenced.add(`${page.objectKey}.thumb-sm.webp`);
     }
   }
 

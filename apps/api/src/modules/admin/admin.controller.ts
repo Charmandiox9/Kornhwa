@@ -8,6 +8,8 @@ import {
   AssignWorkDto,
   CreateAdminNoteDto,
   UpdateAdminNoteDto,
+  AdminStorageOrphansReportDto,
+  CleanupStorageOrphansDto,
 } from "./admin.dto";
 import {
   Body,
@@ -175,5 +177,24 @@ export class AdminController {
     @Param("id") id: string,
   ): Promise<{ deleted: true; id: string }> {
     return this.service.deleteNote(headers, id);
+  }
+
+  @Get("storage/orphans")
+  @Header("Cache-Control", "no-store")
+  async auditStorageOrphans(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Query("graceHours") graceHours?: string,
+    @Query("prefix") prefix?: string,
+  ): Promise<AdminStorageOrphansReportDto> {
+    return this.service.auditStorageOrphans(headers, graceHours, prefix);
+  }
+
+  @Post("storage/orphans/cleanup")
+  @Header("Cache-Control", "no-store")
+  async cleanupStorageOrphans(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Body() body?: CleanupStorageOrphansDto,
+  ): Promise<AdminStorageOrphansReportDto> {
+    return this.service.cleanupStorageOrphans(headers, body);
   }
 }
