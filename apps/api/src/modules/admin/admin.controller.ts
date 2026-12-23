@@ -3,8 +3,11 @@ import {
   AdminUserDto,
   AdminWorkDto,
   AdminAuditDto,
+  AdminNoteDto,
   GrantRoleDto,
   AssignWorkDto,
+  CreateAdminNoteDto,
+  UpdateAdminNoteDto,
 } from "./admin.dto";
 import {
   Body,
@@ -134,5 +137,43 @@ export class AdminController {
     @Query("limit") limit?: string,
   ): Promise<AdminAuditDto[]> {
     return this.service.listAudit(headers, action, limit);
+  }
+
+  @Get("notes")
+  @Header("Cache-Control", "no-store")
+  async listNotes(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Query("kind") kind?: string,
+    @Query("status") status?: string,
+  ): Promise<AdminNoteDto[]> {
+    return this.service.listNotes(headers, kind, status);
+  }
+
+  @Post("notes")
+  @Header("Cache-Control", "no-store")
+  async createNote(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Body() body: CreateAdminNoteDto,
+  ): Promise<AdminNoteDto> {
+    return this.service.createNote(headers, body);
+  }
+
+  @Patch("notes/:id")
+  @Header("Cache-Control", "no-store")
+  async updateNote(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("id") id: string,
+    @Body() body: UpdateAdminNoteDto,
+  ): Promise<AdminNoteDto> {
+    return this.service.updateNote(headers, id, body);
+  }
+
+  @Delete("notes/:id")
+  @Header("Cache-Control", "no-store")
+  async deleteNote(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("id") id: string,
+  ): Promise<{ deleted: true; id: string }> {
+    return this.service.deleteNote(headers, id);
   }
 }

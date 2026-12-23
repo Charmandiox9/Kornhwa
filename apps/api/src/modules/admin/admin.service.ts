@@ -4,8 +4,14 @@ import {
   AdminUserDto,
   AdminWorkDto,
   AdminAuditDto,
+  AdminNoteDto,
+  AdminNoteEffectiveStatus,
+  AdminNoteKind,
+  AdminNoteStatus,
   GrantRoleDto,
   AssignWorkDto,
+  CreateAdminNoteDto,
+  UpdateAdminNoteDto,
 } from "./admin.dto";
 import Redis from "ioredis";
 import { checkBucket } from "../../infrastructure/storage/object-storage";
@@ -24,6 +30,170 @@ import { CacheService } from "../../infrastructure/cache/cache.service";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 const ASSIGNABLE_ROLES = new Set<AdminAssignableRole>(["PUBLISHER", "ADMIN"]);
+const NOTE_KINDS = new Set<AdminNoteKind>(["NOTE", "PENDING_IMPORT"]);
+const NOTE_STATUSES = new Set<AdminNoteStatus>(["PENDING", "DONE"]);
+const NOTE_EFFECTIVE_STATUSES = new Set<AdminNoteEffectiveStatus>([
+  "PENDING",
+  "DONE",
+  "IMPORTED",
+]);
+
+function normalizeNoteUrl(
+  value: unknown,
+  field: "linkUrl" | "coverUrl",
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new BadRequestException("El enlace no es válido.");
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.length > 2000) {
+    throw new BadRequestException(
+      "El enlace no puede superar los 2000 caracteres.",
+    );
+  }
+  if (
+    field === "coverUrl" &&
+    trimmed.startsWith("/api/") &&
+    !trimmed.startsWith("//")
+  ) {
+    return trimmed;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new BadRequestException(
+      "El enlace debe comenzar por http:// o https://.",
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new BadRequestException(
+      "El enlace debe comenzar por http:// o https://.",
+    );
+  }
+  return trimmed;
+}
+
+function normalizeNoteKind(value: unknown): AdminNoteKind {
+  if (value === undefined || value === null || value === "") {
+    return "NOTE";
+  }
+  if (typeof value !== "string" || !NOTE_KINDS.has(value as AdminNoteKind)) {
+    throw new BadRequestException(
+      "Tipo de nota no válido. Usa NOTE o PENDING_IMPORT.",
+    );
+  }
+  return value as AdminNoteKind;
+}
+
+function normalizeNoteStatus(value: unknown): AdminNoteStatus {
+  if (
+    typeof value !== "string" ||
+    !NOTE_STATUSES.has(value as AdminNoteStatus)
+  ) {
+    throw new BadRequestException("Estado no válido. Usa PENDING o DONE.");
+  }
+  return value as AdminNoteStatus;
+}
+
+function normalizeNoteTitle(value: unknown): string {
+  if (typeof value !== "string") {
+    throw new BadRequestException("El título es obligatorio.");
+  }
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > 200) {
+    throw new BadRequestException(
+      "El título debe tener entre 1 y 200 caracteres.",
+    );
+  }
+  return trimmed;
+}
+
+function normalizeNoteContent(value: unknown): string {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  if (typeof value !== "string") {
+    throw new BadRequestException("El contenido debe ser texto.");
+  }
+  const trimmed = value.trim();
+  if (trimmed.length > 2000) {
+    throw new BadRequestException(
+      "El contenido no puede superar los 2000 caracteres.",
+    );
+  }
+  return trimmed;
+}
+
+function normalizeOptionalNoteField(
+  value: unknown,
+  maxLength: number,
+  label: string,
+): string | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== "string") {
+    throw new BadRequestException(`${label} no es válido.`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (trimmed.length > maxLength) {
+    throw new BadRequestException(
+      `${label} no puede superar los ${maxLength} caracteres.`,
+    );
+  }
+  return trimmed;
+}
+
+function mapAdminNote(
+  note: {
+    id: string;
+    kind: AdminNoteKind;
+    status: AdminNoteStatus;
+    title: string;
+    content: string;
+    linkUrl: string | null;
+    source: string | null;
+    sourceId: string | null;
+    coverUrl: string | null;
+    workType: string | null;
+    author: { name: string | null; email: string } | null;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  importedWork: { id: string; title: string } | null,
+  statusOverride?: AdminNoteStatus,
+): AdminNoteDto {
+  const status = statusOverride ?? note.status;
+  const effectiveStatus: AdminNoteEffectiveStatus =
+    note.kind === "PENDING_IMPORT" && importedWork ? "IMPORTED" : status;
+  return {
+    id: note.id,
+    kind: note.kind,
+    status,
+    effectiveStatus,
+    title: note.title,
+    content: note.content,
+    linkUrl: note.linkUrl,
+    source: note.source,
+    sourceId: note.sourceId,
+    coverUrl: note.coverUrl,
+    workType: note.workType,
+    importedWork,
+    authorName: note.author?.name ?? note.author?.email ?? null,
+    createdAt: note.createdAt.toISOString(),
+    updatedAt: note.updatedAt.toISOString(),
+  };
+}
 
 function assertValidOrigin(
   headers: Record<string, string | string[] | undefined>,
@@ -706,5 +876,283 @@ export class AdminService {
           }
         : null,
     }));
+  }
+
+  async listNotes(
+    headers: Record<string, string | string[] | undefined>,
+    kind?: string,
+    status?: string,
+  ): Promise<AdminNoteDto[]> {
+    await this.requireAdmin(headers);
+
+    let filterKind: AdminNoteKind | undefined;
+    if (kind !== undefined && kind !== "") {
+      if (!NOTE_KINDS.has(kind as AdminNoteKind)) {
+        throw new BadRequestException(
+          "Tipo de nota no válido. Usa NOTE o PENDING_IMPORT.",
+        );
+      }
+      filterKind = kind as AdminNoteKind;
+    }
+
+    let filterStatus: AdminNoteEffectiveStatus | undefined;
+    if (status !== undefined && status !== "") {
+      if (!NOTE_EFFECTIVE_STATUSES.has(status as AdminNoteEffectiveStatus)) {
+        throw new BadRequestException(
+          "Estado no válido. Usa PENDING, DONE o IMPORTED.",
+        );
+      }
+      filterStatus = status as AdminNoteEffectiveStatus;
+    }
+
+    const notes = await this.db.adminNote.findMany({
+      where: filterKind ? { kind: filterKind } : undefined,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      include: {
+        author: {
+          select: {
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    const sourceIds = Array.from(
+      new Set(
+        notes
+          .filter(
+            (note) =>
+              note.source === "manhwaweb" &&
+              typeof note.sourceId === "string" &&
+              note.sourceId.length > 0,
+          )
+          .map((note) => note.sourceId as string),
+      ),
+    );
+
+    const importedBySourceId = new Map<string, { id: string; title: string }>();
+    if (sourceIds.length > 0) {
+      const works = await this.db.work.findMany({
+        where: {
+          source: "manhwaweb",
+          sourceId: { in: sourceIds },
+        },
+        select: {
+          id: true,
+          title: true,
+          sourceId: true,
+        },
+      });
+      for (const work of works) {
+        if (work.sourceId) {
+          importedBySourceId.set(work.sourceId, {
+            id: work.id,
+            title: work.title,
+          });
+        }
+      }
+    }
+
+    const idsToSync = notes
+      .filter(
+        (note) =>
+          note.kind === "PENDING_IMPORT" &&
+          note.status === "PENDING" &&
+          note.source === "manhwaweb" &&
+          note.sourceId !== null &&
+          importedBySourceId.has(note.sourceId),
+      )
+      .map((note) => note.id);
+
+    if (idsToSync.length > 0) {
+      await this.db.adminNote.updateMany({
+        where: { id: { in: idsToSync } },
+        data: { status: "DONE" },
+      });
+    }
+    const idsToSyncSet = new Set(idsToSync);
+
+    const mapped = notes.map((note) => {
+      const importedWork =
+        note.source === "manhwaweb" && note.sourceId
+          ? (importedBySourceId.get(note.sourceId) ?? null)
+          : null;
+      return mapAdminNote(
+        note,
+        importedWork,
+        idsToSyncSet.has(note.id) ? "DONE" : undefined,
+      );
+    });
+
+    if (filterStatus) {
+      return mapped.filter((item) => item.effectiveStatus === filterStatus);
+    }
+    return mapped;
+  }
+
+  async createNote(
+    headers: Record<string, string | string[] | undefined>,
+    body: CreateAdminNoteDto,
+  ): Promise<AdminNoteDto> {
+    const actorId = await this.requireAdmin(headers, true);
+    const kind = normalizeNoteKind(body?.kind);
+    const title = normalizeNoteTitle(body?.title);
+    const content = normalizeNoteContent(body?.content);
+    const linkUrl = normalizeNoteUrl(body?.linkUrl, "linkUrl");
+    const source = normalizeOptionalNoteField(body?.source, 64, "La fuente");
+    const sourceId = normalizeOptionalNoteField(
+      body?.sourceId,
+      200,
+      "El identificador de origen",
+    );
+    const coverUrl = normalizeNoteUrl(body?.coverUrl, "coverUrl");
+    const workType = normalizeOptionalNoteField(
+      body?.workType,
+      64,
+      "El tipo de obra",
+    );
+
+    if (kind === "PENDING_IMPORT" && source && sourceId) {
+      const existingWork = await this.db.work.findFirst({
+        where: { source, sourceId },
+        select: { id: true },
+      });
+      if (existingWork) {
+        throw new ConflictException(
+          "Esta obra ya fue importada en el catálogo.",
+        );
+      }
+
+      const existingNote = await this.db.adminNote.findFirst({
+        where: {
+          kind: "PENDING_IMPORT",
+          status: "PENDING",
+          source,
+          sourceId,
+        },
+        select: { id: true },
+      });
+      if (existingNote) {
+        throw new ConflictException(
+          "Esta obra ya está en la lista de pendientes por importar.",
+        );
+      }
+    }
+
+    const created = await this.db.adminNote.create({
+      data: {
+        kind,
+        status: "PENDING",
+        title,
+        content,
+        linkUrl,
+        source,
+        sourceId,
+        coverUrl,
+        workType,
+        authorId: actorId,
+      },
+      include: {
+        author: {
+          select: {
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    return mapAdminNote(created, null);
+  }
+
+  async updateNote(
+    headers: Record<string, string | string[] | undefined>,
+    id: string,
+    body: UpdateAdminNoteDto,
+  ): Promise<AdminNoteDto> {
+    await this.requireAdmin(headers, true);
+    if (!idPattern.test(id)) {
+      throw new BadRequestException("Identificador de nota no válido.");
+    }
+
+    const existing = await this.db.adminNote.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Nota no encontrada.");
+    }
+
+    const data: {
+      title?: string;
+      content?: string;
+      linkUrl?: string | null;
+      status?: AdminNoteStatus;
+    } = {};
+
+    if (body?.title !== undefined) {
+      data.title = normalizeNoteTitle(body.title);
+    }
+    if (body?.content !== undefined) {
+      data.content = normalizeNoteContent(body.content);
+    }
+    if (body?.linkUrl !== undefined) {
+      data.linkUrl = normalizeNoteUrl(body.linkUrl, "linkUrl");
+    }
+    if (body?.status !== undefined) {
+      data.status = normalizeNoteStatus(body.status);
+    }
+
+    if (Object.keys(data).length === 0) {
+      throw new BadRequestException("No hay campos para actualizar.");
+    }
+
+    const updated = await this.db.adminNote.update({
+      where: { id },
+      data,
+      include: {
+        author: {
+          select: {
+            name: true,
+            email: true,
+          },
+        },
+      },
+    });
+
+    let importedWork: { id: string; title: string } | null = null;
+    if (updated.source === "manhwaweb" && updated.sourceId) {
+      const work = await this.db.work.findFirst({
+        where: { source: "manhwaweb", sourceId: updated.sourceId },
+        select: { id: true, title: true },
+      });
+      if (work) {
+        importedWork = { id: work.id, title: work.title };
+      }
+    }
+
+    return mapAdminNote(updated, importedWork);
+  }
+
+  async deleteNote(
+    headers: Record<string, string | string[] | undefined>,
+    id: string,
+  ): Promise<{ deleted: true; id: string }> {
+    await this.requireAdmin(headers, true);
+    if (!idPattern.test(id)) {
+      throw new BadRequestException("Identificador de nota no válido.");
+    }
+
+    const existing = await this.db.adminNote.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new NotFoundException("Nota no encontrada.");
+    }
+
+    await this.db.adminNote.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

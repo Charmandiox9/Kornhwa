@@ -34,3 +34,47 @@ export type AdminAuditDto = {
 export type GrantRoleDto = { role?: unknown } | undefined;
 
 export type AssignWorkDto = { userId?: unknown } | undefined;
+
+export type AdminNoteKind = "NOTE" | "PENDING_IMPORT";
+export type AdminNoteStatus = "PENDING" | "DONE";
+export type AdminNoteEffectiveStatus = AdminNoteStatus | "IMPORTED";
+
+export type AdminNoteDto = {
+  id: string;
+  kind: AdminNoteKind;
+  status: AdminNoteStatus;
+  effectiveStatus: AdminNoteEffectiveStatus;
+  title: string;
+  content: string;
+  linkUrl: string | null;
+  source: string | null;
+  sourceId: string | null;
+  coverUrl: string | null;
+  workType: string | null;
+  importedWork: { id: string; title: string } | null;
+  authorName: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateAdminNoteDto =
+  | {
+      kind?: unknown;
+      title?: unknown;
+      content?: unknown;
+      linkUrl?: unknown;
+      source?: unknown;
+      sourceId?: unknown;
+      coverUrl?: unknown;
+      workType?: unknown;
+    }
+  | undefined;
+
+export type UpdateAdminNoteDto =
+  | {
+      title?: unknown;
+      content?: unknown;
+      linkUrl?: unknown;
+      status?: unknown;
+    }
+  | undefined;
