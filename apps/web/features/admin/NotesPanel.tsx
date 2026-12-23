@@ -5,6 +5,7 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  Download,
   ExternalLink,
   Loader2,
   Pencil,
@@ -15,8 +16,10 @@ import {
 } from "lucide-react";
 import { sileo } from "sileo";
 import type {
+  ManhwaWebImportResult,
   ManhwaWebSearchItem,
   ManhwaWebSearchResponse,
+  ManhwaWebWorkPreview,
 } from "@/features/studio/types";
 import { adminRequest } from "./api";
 import { formatDate, WORK_TYPE_LABELS } from "./presentation";
@@ -38,6 +41,84 @@ function resolveCoverSrc(coverUrl: string | null): string | null {
 function formatWorkType(value: string | null): string {
   if (!value) return "Obra";
   return WORK_TYPE_LABELS[value.toUpperCase()] ?? value;
+}
+
+function extractApiMessage(payload: unknown, fallback: string): string {
+  if (
+    payload &&
+    typeof payload === "object" &&
+    "message" in payload &&
+    typeof payload.message === "string" &&
+    payload.message.trim()
+  ) {
+    return payload.message.trim();
+  }
+  return fallback;
+}
+
+async function importWorkFromManhwaWeb(
+  sourceId: string,
+): Promise<
+  | { alreadyImported: true }
+  | { alreadyImported: false; result: ManhwaWebImportResult }
+> {
+  const previewResponse = await fetch(
+    `/api/studio/imports/manhwaweb/works/${encodeURIComponent(sourceId)}`,
+    {
+      method: "GET",
+      credentials: "include",
+      headers: { "X-Kornhwa": "studio" },
+      cache: "no-store",
+    },
+  );
+  const previewPayload = (await previewResponse.json().catch(() => ({}))) as
+    ManhwaWebWorkPreview | { message?: string };
+  if (!previewResponse.ok) {
+    throw new Error(
+      extractApiMessage(
+        previewPayload,
+        "No se pudo consultar la obra en ManhwaWeb.",
+      ),
+    );
+  }
+
+  const preview = previewPayload as ManhwaWebWorkPreview;
+  if (preview.alreadyImported) {
+    return { alreadyImported: true };
+  }
+
+  const chapters = Array.isArray(preview.chapters) ? preview.chapters : [];
+  if (chapters.length === 0) {
+    throw new Error("La obra no tiene capítulos disponibles en ManhwaWeb.");
+  }
+
+  const importResponse = await fetch("/api/studio/imports/manhwaweb", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Kornhwa": "studio",
+    },
+    body: JSON.stringify({
+      sourceId,
+      chapterNumbers: chapters.map((chapter) => chapter.number),
+    }),
+  });
+  const importPayload = (await importResponse.json().catch(() => ({}))) as
+    ManhwaWebImportResult | { message?: string };
+  if (!importResponse.ok) {
+    throw new Error(
+      extractApiMessage(
+        importPayload,
+        "No se pudo iniciar la importación desde ManhwaWeb.",
+      ),
+    );
+  }
+
+  return {
+    alreadyImported: false,
+    result: importPayload as ManhwaWebImportResult,
+  };
 }
 
 function CoverThumb({ src, alt }: { src: string | null; alt: string }) {
@@ -77,6 +158,12 @@ export function NotesPanel() {
   const [mwResults, setMwResults] = useState<ManhwaWebSearchItem[]>([]);
   const [mwHasSearched, setMwHasSearched] = useState(false);
   const [mwAddingId, setMwAddingId] = useState("");
+  const [importingId, setImportingId] = useState("");
+  const [bulkImportProgress, setBulkImportProgress] = useState<{
+    current: number;
+    total: number;
+    title: string;
+  } | null>(null);
 
   // Filters
   const [pendingFilter, setPendingFilter] = useState<PendingFilter>("pending");
@@ -118,6 +205,19 @@ export function NotesPanel() {
     () => notes.filter((item) => item.kind === "PENDING_IMPORT"),
     [notes],
   );
+
+  const pendingImportableNotes = useMemo(
+    () =>
+      pendingImportNotes.filter(
+        (item) =>
+          item.effectiveStatus === "PENDING" &&
+          item.source === "manhwaweb" &&
+          Boolean(item.sourceId),
+      ),
+    [pendingImportNotes],
+  );
+
+  const isImportingAny = Boolean(importingId) || Boolean(bulkImportProgress);
 
   const generalNotes = useMemo(
     () => notes.filter((item) => item.kind === "NOTE"),
@@ -228,6 +328,106 @@ export function NotesPanel() {
     } finally {
       setMwAddingId("");
     }
+  }
+
+  async function handleImportPendingNote(note: AdminNote) {
+    if (!note.sourceId || isImportingAny) return;
+    setImportingId(note.id);
+    try {
+      const outcome = await importWorkFromManhwaWeb(note.sourceId);
+      await loadNotes();
+      if (outcome.alreadyImported) {
+        sileo.info({
+          title: "Obra ya importada",
+          description: `«${note.title}» ya estaba en el catálogo y su estado se actualizó.`,
+        });
+      } else {
+        const count = outcome.result.chaptersQueued;
+        const chapterWord = count === 1 ? "capítulo" : "capítulos";
+        sileo.success({
+          title: "Obra importada",
+          description: `«${outcome.result.title}»: ${count} ${chapterWord} en cola de procesamiento.`,
+        });
+      }
+    } catch (caught) {
+      sileo.error({
+        title: "No se pudo importar la obra",
+        description:
+          caught instanceof Error
+            ? caught.message
+            : "Error inesperado al importar desde ManhwaWeb.",
+      });
+    } finally {
+      setImportingId("");
+    }
+  }
+
+  async function handleImportAllPending() {
+    if (pendingImportableNotes.length === 0 || isImportingAny) return;
+    const queue = [...pendingImportableNotes];
+    let importedCount = 0;
+    let alreadyCount = 0;
+    const failures: string[] = [];
+
+    try {
+      for (let index = 0; index < queue.length; index += 1) {
+        const note = queue[index];
+        if (!note || !note.sourceId) continue;
+
+        setImportingId(note.id);
+        setBulkImportProgress({
+          current: index + 1,
+          total: queue.length,
+          title: note.title,
+        });
+
+        try {
+          const outcome = await importWorkFromManhwaWeb(note.sourceId);
+          if (outcome.alreadyImported) {
+            alreadyCount += 1;
+          } else {
+            importedCount += 1;
+          }
+        } catch {
+          failures.push(note.title);
+        }
+      }
+    } finally {
+      setImportingId("");
+      setBulkImportProgress(null);
+    }
+
+    await loadNotes();
+
+    if (failures.length === 0) {
+      if (importedCount > 0 && alreadyCount === 0) {
+        sileo.success({
+          title: "Importación completada",
+          description: `${importedCount} ${importedCount === 1 ? "obra enviada" : "obras enviadas"} a la cola de procesamiento.`,
+        });
+      } else if (importedCount === 0 && alreadyCount > 0) {
+        sileo.info({
+          title: "Obras ya importadas",
+          description: `${alreadyCount} ${alreadyCount === 1 ? "obra ya estaba" : "obras ya estaban"} en el catálogo.`,
+        });
+      } else {
+        sileo.success({
+          title: "Importación completada",
+          description: `${importedCount} importadas y ${alreadyCount} ya estaban en el catálogo.`,
+        });
+      }
+      return;
+    }
+
+    const parts: string[] = [];
+    if (importedCount > 0) parts.push(`${importedCount} importadas`);
+    if (alreadyCount > 0) parts.push(`${alreadyCount} ya existentes`);
+    parts.push(`${failures.length} con error`);
+    const failedNames = failures.map((title) => `«${title}»`).join(", ");
+    sileo.warning({
+      title: "Importación finalizada con errores",
+      description: `${parts.join(", ")}. Fallidas: ${failedNames}.`,
+    });
   }
 
   async function handleSaveInlineNote(note: AdminNote) {
@@ -560,30 +760,65 @@ export function NotesPanel() {
 
           <div className="admin-notes-subhead">
             <h3>Obras pendientes por importar</h3>
-            <div
-              className="admin-filter-group"
-              role="group"
-              aria-label="Filtrar obras pendientes por importar"
-            >
-              {(
-                [
-                  { id: "pending", label: "Pendientes" },
-                  { id: "imported", label: "Importadas" },
-                  { id: "all", label: "Todas" },
-                ] as const
-              ).map((option) => (
+            <div className="admin-pending-head-actions">
+              {pendingImportableNotes.length >= 1 && (
                 <button
-                  key={option.id}
                   type="button"
-                  className="admin-filter-chip"
-                  aria-pressed={pendingFilter === option.id}
-                  onClick={() => setPendingFilter(option.id)}
+                  className="admin-btn-primary admin-icon-btn"
+                  disabled={isImportingAny || loading}
+                  onClick={() => void handleImportAllPending()}
                 >
-                  {option.label}
+                  {bulkImportProgress ? (
+                    <Loader2
+                      size={15}
+                      className="animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Download size={15} aria-hidden="true" />
+                  )}
+                  {`Importar todos (${pendingImportableNotes.length})`}
                 </button>
-              ))}
+              )}
+              <div
+                className="admin-filter-group"
+                role="group"
+                aria-label="Filtrar obras pendientes por importar"
+              >
+                {(
+                  [
+                    { id: "pending", label: "Pendientes" },
+                    { id: "imported", label: "Importadas" },
+                    { id: "all", label: "Todas" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className="admin-filter-chip"
+                    aria-pressed={pendingFilter === option.id}
+                    onClick={() => setPendingFilter(option.id)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
+
+          {bulkImportProgress && (
+            <div
+              className="admin-import-progress"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+              <span>
+                Importando {bulkImportProgress.current} de{" "}
+                {bulkImportProgress.total}: {bulkImportProgress.title}…
+              </span>
+            </div>
+          )}
 
           {loading && notes.length === 0 ? (
             <p className="admin-state">Cargando obras pendientes...</p>
@@ -601,6 +836,11 @@ export function NotesPanel() {
                 const isImported =
                   note.effectiveStatus === "IMPORTED" ||
                   Boolean(note.importedWork);
+                const canDirectImport =
+                  note.effectiveStatus === "PENDING" &&
+                  note.source === "manhwaweb" &&
+                  Boolean(note.sourceId);
+                const isImportingThis = importingId === note.id;
                 const isBusy = busyId === note.id;
                 const isEditing = editingNoteId === note.id;
                 const studioHref = note.importedWork
@@ -700,6 +940,26 @@ export function NotesPanel() {
                     </div>
 
                     <div className="admin-note-actions">
+                      {canDirectImport && (
+                        <button
+                          type="button"
+                          className="admin-btn-primary admin-icon-btn"
+                          disabled={isImportingAny || isBusy}
+                          onClick={() => void handleImportPendingNote(note)}
+                          aria-label={`Importar ${note.title}`}
+                        >
+                          {isImportingThis ? (
+                            <Loader2
+                              size={15}
+                              className="animate-spin"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Download size={15} aria-hidden="true" />
+                          )}
+                          {isImportingThis ? "Importando..." : "Importar"}
+                        </button>
+                      )}
                       <a
                         href={studioHref}
                         className="admin-btn-secondary admin-icon-btn"
@@ -710,7 +970,7 @@ export function NotesPanel() {
                         <button
                           type="button"
                           className="admin-btn-secondary admin-icon-btn"
-                          disabled={isBusy}
+                          disabled={isBusy || isImportingThis}
                           onClick={() => {
                             setEditingNoteId(note.id);
                             setEditingContent(note.content ?? "");
@@ -724,7 +984,7 @@ export function NotesPanel() {
                       <button
                         type="button"
                         className="admin-btn-danger admin-icon-btn"
-                        disabled={isBusy}
+                        disabled={isBusy || isImportingThis}
                         onClick={() => void handleDeleteNote(note)}
                         aria-label={`Eliminar pendiente ${note.title}`}
                       >
