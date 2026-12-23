@@ -219,6 +219,18 @@
   @apply flex items-center gap-3.5 p-3.5 mb-4 rounded-[12px];
   border: 1px solid var(--pub-line);
   background: #17151e;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease,
+    background 0.16s ease;
+}
+.pub-chapter-cover-card.is-drag-over {
+  border-style: dashed;
+  border-color: #9f78ff;
+  background: #241e33;
+  box-shadow:
+    0 0 0 3px rgba(159, 120, 255, 0.22),
+    0 0 24px rgba(134, 80, 252, 0.28);
 }
 .pub-chapter-cover-thumb {
   @apply w-16 flex-none rounded-[8px] overflow-hidden grid;

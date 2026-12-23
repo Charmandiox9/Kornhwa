@@ -1,4 +1,6 @@
+import { useState } from "react";
 import {
+  ClipboardPaste,
   Image as ImageIcon,
   ImagePlus,
   LoaderCircle,
@@ -7,6 +9,11 @@ import {
   Send,
   Upload,
 } from "lucide-react";
+import { sileo } from "sileo";
+import {
+  extractImageFromDataTransfer,
+  readImageFromClipboard,
+} from "./clipboardCover";
 import {
   stateLabel,
   workTypeLabel,
@@ -44,8 +51,26 @@ export function WorkOverview({
     workCoverSrc,
     coverBust,
   } = model;
+  const [pastingCover, setPastingCover] = useState(false);
   if (!work) return null;
+  const coverDisabled = work.status === "WITHDRAWN" || uploadingCover;
   const readyCount = getReadyChaptersForBulkPublish(work).length;
+
+  async function handlePasteWorkCover() {
+    if (coverDisabled || pastingCover) return;
+    setPastingCover(true);
+    try {
+      const { file, error } = await readImageFromClipboard();
+      if (file) {
+        void handleUpdateWorkCover(file);
+      } else if (error) {
+        sileo.warning({ title: error });
+      }
+    } finally {
+      setPastingCover(false);
+    }
+  }
+
   return (
     <div className="pub-work-overview grid gap-6">
       <div className="pub-work-hero">
@@ -53,9 +78,10 @@ export function WorkOverview({
           className={`pub-cover-drop pub-cover-panel${
             workCoverDrag ? " is-drag-over" : ""
           }${work.status === "WITHDRAWN" ? " is-disabled" : ""}`}
+          tabIndex={0}
           onDragOver={(e) => {
             e.preventDefault();
-            if (work.status !== "WITHDRAWN" && !uploadingCover) {
+            if (!coverDisabled) {
               setWorkCoverDrag(true);
             }
           }}
@@ -67,9 +93,23 @@ export function WorkOverview({
           onDrop={(e) => {
             e.preventDefault();
             setWorkCoverDrag(false);
-            if (work.status === "WITHDRAWN" || uploadingCover) return;
-            const droppedFile = e.dataTransfer.files?.[0] ?? null;
-            if (droppedFile) void handleUpdateWorkCover(droppedFile);
+            if (coverDisabled) return;
+            const droppedFile = extractImageFromDataTransfer(e.dataTransfer);
+            if (droppedFile) {
+              void handleUpdateWorkCover(droppedFile);
+            } else {
+              sileo.warning({
+                title: "Arrastra una imagen JPG, PNG o WebP para la portada.",
+              });
+            }
+          }}
+          onPaste={(e) => {
+            if (coverDisabled) return;
+            const pastedFile = extractImageFromDataTransfer(e.clipboardData);
+            if (pastedFile) {
+              e.preventDefault();
+              void handleUpdateWorkCover(pastedFile);
+            }
           }}
         >
           <div className="pub-cover-thumb">
@@ -87,26 +127,37 @@ export function WorkOverview({
             <p>
               {workCoverDrag
                 ? "Suelta la imagen para actualizar la portada."
-                : "Arrastra una imagen aquí o selecciona un archivo (JPG, PNG, WebP)."}
+                : "Arrastra, pega (Ctrl+V) o selecciona una imagen (JPG, PNG, WebP)."}
             </p>
-            <button
-              type="button"
-              className="pub-secondary"
-              disabled={work.status === "WITHDRAWN" || uploadingCover}
-              onClick={() => workCoverInput.current?.click()}
-            >
-              {uploadingCover ? (
-                <>
-                  <LoaderCircle size={16} className="pub-spin" />
-                  Subiendo portada…
-                </>
-              ) : (
-                <>
-                  <ImagePlus size={16} />
-                  {workCoverSrc ? "Actualizar portada" : "Subir portada"}
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                className="pub-secondary"
+                disabled={coverDisabled}
+                onClick={() => workCoverInput.current?.click()}
+              >
+                {uploadingCover ? (
+                  <>
+                    <LoaderCircle size={16} className="pub-spin" />
+                    Subiendo portada…
+                  </>
+                ) : (
+                  <>
+                    <ImagePlus size={16} />
+                    {workCoverSrc ? "Actualizar portada" : "Subir portada"}
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="pub-secondary"
+                disabled={coverDisabled || pastingCover}
+                onClick={() => void handlePasteWorkCover()}
+              >
+                <ClipboardPaste size={15} aria-hidden="true" />
+                Pegar
+              </button>
+            </div>
             <input
               ref={workCoverInput}
               hidden

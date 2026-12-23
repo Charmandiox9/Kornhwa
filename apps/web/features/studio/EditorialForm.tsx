@@ -1,4 +1,17 @@
-import { ImagePlus, LoaderCircle, Trash2, Upload, X } from "lucide-react";
+import { useState } from "react";
+import {
+  ClipboardPaste,
+  ImagePlus,
+  LoaderCircle,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { sileo } from "sileo";
+import {
+  extractImageFromDataTransfer,
+  readImageFromClipboard,
+} from "./clipboardCover";
 import {
   stateLabel,
   EDITABLE_WORK_STATUS_OPTIONS,
@@ -24,7 +37,24 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
     createChapter,
     modalDisplayedCover,
   } = model;
+  const [pastingCover, setPastingCover] = useState(false);
   if (!form) return null;
+
+  async function handlePasteModalCover() {
+    if (pastingCover) return;
+    setPastingCover(true);
+    try {
+      const { file, error } = await readImageFromClipboard();
+      if (file) {
+        selectModalCover(file);
+      } else if (error) {
+        sileo.warning({ title: error });
+      }
+    } finally {
+      setPastingCover(false);
+    }
+  }
+
   return (
     <div className="pub-modal-backdrop">
       <form
@@ -74,6 +104,7 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
               className={`pub-cover-drop${
                 modalCoverDrag ? " is-drag-over" : ""
               }`}
+              tabIndex={0}
               onDragOver={(e) => {
                 e.preventDefault();
                 setModalCoverDrag(true);
@@ -86,8 +117,15 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
               onDrop={(e) => {
                 e.preventDefault();
                 setModalCoverDrag(false);
-                const file = e.dataTransfer.files?.[0] ?? null;
+                const file = extractImageFromDataTransfer(e.dataTransfer);
                 if (file) selectModalCover(file);
+              }}
+              onPaste={(e) => {
+                const file = extractImageFromDataTransfer(e.clipboardData);
+                if (file) {
+                  e.preventDefault();
+                  selectModalCover(file);
+                }
               }}
             >
               <div className="pub-cover-thumb pub-cover-thumb-sm">
@@ -122,6 +160,15 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
                   >
                     <Upload size={15} />
                     {modalDisplayedCover ? "Cambiar portada" : "Elegir portada"}
+                  </button>
+                  <button
+                    type="button"
+                    className="pub-secondary"
+                    disabled={pastingCover}
+                    onClick={() => void handlePasteModalCover()}
+                  >
+                    <ClipboardPaste size={15} aria-hidden="true" />
+                    Pegar
                   </button>
                   {modalCoverPreview && (
                     <button
