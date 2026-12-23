@@ -1317,6 +1317,11 @@ export function useStudio({
           title: "Error al subir páginas",
           message: msg,
         });
+        if (xhr.status === 409) {
+          void request<Chapter>(`/chapters/${chapter.id}`)
+            .then(updateChapter)
+            .catch(() => {});
+        }
         return;
       }
       setNotice("");

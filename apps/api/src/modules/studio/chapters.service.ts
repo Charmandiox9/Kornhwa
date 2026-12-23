@@ -617,36 +617,57 @@ export class ChaptersService {
     const u = await this.access.user(req, true);
     const c = await this.chapter(id, u.id, u.admin);
     const r = c.revisions[0];
-    if (!r || r.pages.length || !["DRAFT", "FAILED"].includes(r.status))
-      throw new ConflictException(
-        "La última revisión no está vacía y disponible para importar.",
-      );
+    if (r && r.status === "PROCESSING") {
+      throw new ConflictException("Ya hay una importación en curso.");
+    }
     const active = await this.db.job.findFirst({
-      where: { revisionId: r.id, status: { in: ["QUEUED", "RUNNING"] } },
+      where: { chapterId: id, status: { in: ["QUEUED", "RUNNING"] } },
     });
     if (active) throw new ConflictException("Ya hay una importación en curso.");
+    const reuseLatest = Boolean(
+      r && !r.pages.length && ["DRAFT", "FAILED"].includes(r.status),
+    );
     const accepted = await receiveFiles(req);
     if (!accepted.files.length)
       throw new BadRequestException("Selecciona archivos para importar.");
     try {
       return await this.db.$transaction(async (tx) => {
         await this.access.authorizeWrite(tx, c.workId, u.id);
-        const changed = await tx.chapterRevision.updateMany({
-          where: { id: r.id, status: r.status, version: r.version },
-          data: { status: "PROCESSING" },
-        });
-        if (changed.count !== 1)
-          throw new ConflictException(
-            "La revisión cambió. Recarga e inténtalo otra vez.",
-          );
+        let targetRevisionId: string;
+        if (reuseLatest && r) {
+          const changed = await tx.chapterRevision.updateMany({
+            where: { id: r.id, status: r.status, version: r.version },
+            data: { status: "PROCESSING" },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException(
+              "La revisión cambió. Recarga e inténtalo otra vez.",
+            );
+          targetRevisionId = r.id;
+        } else {
+          const latest = await tx.chapterRevision.findFirst({
+            where: { chapterId: id },
+            orderBy: { revision: "desc" },
+            select: { revision: true },
+          });
+          const created = await tx.chapterRevision.create({
+            data: {
+              chapterId: id,
+              revision: (latest?.revision ?? 0) + 1,
+              status: "PROCESSING",
+              createdById: u.id,
+            },
+          });
+          targetRevisionId = created.id;
+        }
         const job = await tx.job.create({
           data: {
             type: "IMPORT_PROCESSING",
-            idempotencyKey: `${r.id}:${Date.now()}`,
+            idempotencyKey: `${targetRevisionId}:${Date.now()}`,
             ownerId: u.id,
             workId: c.workId,
             chapterId: id,
-            revisionId: r.id,
+            revisionId: targetRevisionId,
             payload: { files: accepted.files, kind: accepted.kind },
           },
         });
@@ -661,7 +682,7 @@ export class ChaptersService {
             action: "IMPORT_QUEUED",
             subjectType: "Chapter",
             subjectId: id,
-            metadata: { jobId: job.id },
+            metadata: { jobId: job.id, revisionId: targetRevisionId },
           },
         });
         return { id: job.id };
