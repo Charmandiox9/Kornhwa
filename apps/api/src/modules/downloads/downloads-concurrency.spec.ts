@@ -162,18 +162,75 @@ function makeChapter(overrides?: Partial<ChapterRecord>): ChapterRecord {
   };
 }
 
+type WorkRecord = {
+  id: string;
+  slug: string;
+  status: string;
+  downloadsEnabled: boolean;
+  chapters: Array<{
+    id: string;
+    number: { toString(): string };
+    currentRevision: {
+      id: string;
+      chapterId: string;
+      status: string;
+      pageCount: number;
+      pages: Array<{ objectKey: string }>;
+    } | null;
+  }>;
+};
+
+function makeWork(overrides?: Partial<WorkRecord>): WorkRecord {
+  return {
+    id: "work-1",
+    slug: "mi-obra",
+    status: "ONGOING",
+    downloadsEnabled: true,
+    chapters: [
+      {
+        id: "ch-1",
+        number: { toString: () => "1" },
+        currentRevision: {
+          id: "rev-1",
+          chapterId: "ch-1",
+          status: "PUBLISHED",
+          pageCount: 1,
+          pages: [{ objectKey: "pages/ch1-001.webp" }],
+        },
+      },
+      {
+        id: "ch-2",
+        number: { toString: () => "2" },
+        currentRevision: {
+          id: "rev-2",
+          chapterId: "ch-2",
+          status: "PUBLISHED",
+          pageCount: 1,
+          pages: [{ objectKey: "pages/ch2-001.webp" }],
+        },
+      },
+    ],
+    ...overrides,
+  };
+}
+
 function createService(options?: {
   sessionUserId?: string | null;
   chapter?: ChapterRecord | null;
+  work?: WorkRecord | null;
 }) {
   const sessionUserId =
     options && "sessionUserId" in options ? options.sessionUserId : "user-1";
   const chapter =
     options && "chapter" in options ? options.chapter : makeChapter();
+  const work = options && "work" in options ? options.work : makeWork();
 
   const db = {
     chapter: {
       findUnique: jest.fn().mockResolvedValue(chapter),
+    },
+    work: {
+      findUnique: jest.fn().mockResolvedValue(work),
     },
     auditEvent: {
       create: jest.fn().mockResolvedValue({ id: "audit-1" }),
@@ -405,5 +462,74 @@ describe("DownloadsService concurrency and authorization", () => {
     expect(resOk1.writableEnded).toBe(true);
     expect(resOk2.writableEnded).toBe(true);
     expect(db.auditEvent.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("downloadWork rejects with 401 when there is no session", async () => {
+    const { service, db } = createService({ sessionUserId: null });
+    const res = createMockResponse();
+
+    await expect(service.downloadWork({}, "work-1", res)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(db.work.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("downloadWork rejects with 403 when downloadsEnabled is false", async () => {
+    const { service } = createService({
+      work: makeWork({ downloadsEnabled: false }),
+    });
+    const res = createMockResponse();
+
+    await expect(service.downloadWork({}, "work-1", res)).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it("downloadWork streams a complete work ZIP with chapter folders and logs WORK_DOWNLOADED", async () => {
+    const stream1 = new PassThrough();
+    const stream2 = new PassThrough();
+    mockedOpenPage
+      .mockResolvedValueOnce(new StreamableFile(stream1))
+      .mockResolvedValueOnce(new StreamableFile(stream2));
+
+    const { service, db } = createService();
+    const res = createMockResponse();
+
+    const dl = service.downloadWork({}, "work-1", res);
+    await flushAsync();
+
+    stream1.end(Buffer.from("ch1-page1"));
+    await flushAsync();
+    stream2.end(Buffer.from("ch2-page1"));
+    await dl;
+
+    expect(res.statusCode).toBe(200);
+    expect(res.writableEnded).toBe(true);
+    expect(res.headers.get("content-type")).toBe("application/zip");
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="mi-obra-completa.zip"',
+    );
+
+    const zipBuffer = Buffer.concat(res.chunks);
+    expect(zipBuffer.includes(Buffer.from("cap-1/001.webp", "utf8"))).toBe(
+      true,
+    );
+    expect(zipBuffer.includes(Buffer.from("cap-2/001.webp", "utf8"))).toBe(
+      true,
+    );
+
+    expect(db.auditEvent.create).toHaveBeenCalledTimes(1);
+    expect(db.auditEvent.create).toHaveBeenCalledWith({
+      data: {
+        actorId: "user-1",
+        action: "WORK_DOWNLOADED",
+        subjectType: "Work",
+        subjectId: "work-1",
+        metadata: {
+          chapterCount: 2,
+          pageCount: 2,
+        },
+      },
+    });
   });
 });

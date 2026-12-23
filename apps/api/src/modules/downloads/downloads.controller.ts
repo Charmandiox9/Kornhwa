@@ -14,4 +14,13 @@ export class DownloadsController {
   ): Promise<void> {
     return this.service.downloadChapter(headers, chapterId, res);
   }
+
+  @Get("works/:workId")
+  async downloadWork(
+    @Headers() headers: Record<string, string | string[] | undefined>,
+    @Param("workId") workId: string,
+    @Res() res: ServerResponse,
+  ): Promise<void> {
+    return this.service.downloadWork(headers, workId, res);
+  }
 }

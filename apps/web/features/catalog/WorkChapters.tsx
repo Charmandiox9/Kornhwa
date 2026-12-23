@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Download,
   LoaderCircle,
+  Lock,
   RotateCcw,
   Search,
 } from "lucide-react";
@@ -227,36 +228,71 @@ export function WorkChapters({
         </div>
       )}
 
-      {canReadActions && work.downloadsEnabled && items.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#171620] px-3 py-2 text-xs">
-          <button
-            type="button"
-            className="lib-read-toggle"
-            onClick={() =>
-              setSelectedIds(
-                selectedIds.length === items.length
-                  ? []
-                  : items.map((c) => c.id),
-              )
-            }
-          >
-            {selectedIds.length === items.length
-              ? "Limpiar selección"
-              : "Seleccionar visibles"}
-          </button>
-          {selectedIds.length > 0 && (
-            <button
-              type="button"
-              className="primary min-h-9 px-3 text-xs"
-              disabled={downloadingBatch}
-              onClick={() => void downloadSelected()}
+      {work.downloadsEnabled &&
+        items.length > 0 &&
+        (canReadActions ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#171620] px-3 py-2 text-xs">
+            <a
+              className="lib-read-toggle"
+              href={`/api/downloads/works/${encodeURIComponent(work.id)}`}
+              aria-label="Descargar obra completa en ZIP"
             >
               <Download size={14} aria-hidden="true" />
-              Descargar {selectedIds.length} ZIP
+              Descargar obra completa (ZIP)
+            </a>
+            <button
+              type="button"
+              className="lib-read-toggle"
+              onClick={() =>
+                setSelectedIds(
+                  selectedIds.length === items.length
+                    ? []
+                    : items.map((c) => c.id),
+                )
+              }
+            >
+              {selectedIds.length === items.length
+                ? "Limpiar selección"
+                : "Seleccionar visibles"}
             </button>
-          )}
-        </div>
-      )}
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                className="primary min-h-9 px-3 text-xs"
+                disabled={downloadingBatch}
+                onClick={() => void downloadSelected()}
+              >
+                <Download size={14} aria-hidden="true" />
+                Descargar {selectedIds.length} ZIP
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-[#171620] px-3.5 py-2.5 text-xs">
+            <div className="flex min-w-0 items-center gap-2 text-[#d6d2e4]">
+              <Lock
+                size={14}
+                className="shrink-0 text-accent"
+                aria-hidden="true"
+              />
+              <span>
+                Inicia sesión para descargar capítulos individuales o la obra
+                completa.
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <a
+                className="primary min-h-9 px-3 text-xs"
+                href={`/ingresar?next=${encodeURIComponent(`/obra/${work.id}`)}`}
+              >
+                Iniciar sesión
+              </a>
+              <a className="lib-read-toggle" href="/registro">
+                Crear cuenta
+              </a>
+            </div>
+          </div>
+        ))}
 
       {loading ? (
         <p

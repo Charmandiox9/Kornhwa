@@ -138,8 +138,149 @@ export class DownloadsService {
       );
     }
 
-    const releaseSlot = this.acquireSlot(session.user.id);
     const filename = `${sanitizeSlug(chapter.work.slug)}-cap-${sanitizeNumber(chapter.number.toString())}.zip`;
+    const pages = chapter.currentRevision.pages.map((page, index) => ({
+      name: `${String(index + 1).padStart(3, "0")}.webp`,
+      objectKey: page.objectKey,
+    }));
+
+    await this.streamZip(res, session.user.id, filename, pages, (pageCount) =>
+      this.db.auditEvent.create({
+        data: {
+          actorId: session.user.id,
+          action: "CHAPTER_DOWNLOADED",
+          subjectType: "CHAPTER",
+          subjectId: chapterId,
+          metadata: {
+            workId: chapter.work.id,
+            pageCount,
+          },
+        },
+      }),
+    );
+  }
+
+  async downloadWork(
+    headers: Record<string, string | string[] | undefined>,
+    workId: string,
+    res: ServerResponse,
+  ): Promise<void> {
+    const session = await this.auth.getSession(headers);
+    if (!session) {
+      throw new UnauthorizedException(
+        "Inicia sesión para descargar esta obra.",
+      );
+    }
+
+    if (!idPattern.test(workId)) {
+      throw new NotFoundException(
+        "Esta obra no está disponible para descarga.",
+      );
+    }
+
+    const work = await this.db.work.findUnique({
+      where: { id: workId },
+      select: {
+        id: true,
+        slug: true,
+        status: true,
+        downloadsEnabled: true,
+        chapters: {
+          where: { status: "PUBLISHED" },
+          orderBy: [{ editorialOrder: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            number: true,
+            currentRevision: {
+              select: {
+                id: true,
+                chapterId: true,
+                status: true,
+                pageCount: true,
+                pages: {
+                  orderBy: { position: "asc" },
+                  select: { objectKey: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const validChapters = (work?.chapters ?? []).filter(
+      (c) =>
+        c.currentRevision &&
+        c.currentRevision.status === "PUBLISHED" &&
+        c.currentRevision.chapterId === c.id &&
+        c.currentRevision.pageCount > 0 &&
+        c.currentRevision.pages.length > 0,
+    );
+
+    if (
+      !work ||
+      work.status === "DRAFT" ||
+      work.status === "WITHDRAWN" ||
+      validChapters.length === 0
+    ) {
+      throw new NotFoundException(
+        "Esta obra no está disponible para descarga.",
+      );
+    }
+
+    if (work.downloadsEnabled !== true) {
+      throw new ForbiddenException(
+        "Las descargas están deshabilitadas para esta obra.",
+      );
+    }
+
+    const filename = `${sanitizeSlug(work.slug)}-completa.zip`;
+    const pages: Array<{ name: string; objectKey: string }> = [];
+    for (const chapter of validChapters) {
+      const chapterFolder = `cap-${sanitizeNumber(chapter.number.toString())}`;
+      for (const [
+        pageIndex,
+        page,
+      ] of chapter.currentRevision!.pages.entries()) {
+        pages.push({
+          name: `${chapterFolder}/${String(pageIndex + 1).padStart(3, "0")}.webp`,
+          objectKey: page.objectKey,
+        });
+      }
+    }
+
+    await this.streamZip(
+      res,
+      session.user.id,
+      filename,
+      pages,
+      async (pageCount) => {
+        await this.db.auditEvent
+          .create({
+            data: {
+              actorId: session.user.id,
+              action: "WORK_DOWNLOADED",
+              subjectType: "Work",
+              subjectId: work.id,
+              metadata: {
+                chapterCount: validChapters.length,
+                pageCount,
+              },
+            },
+          })
+          .catch(() => undefined);
+      },
+    );
+  }
+
+  private async streamZip(
+    res: ServerResponse,
+    userId: string,
+    filename: string,
+    pages: Array<{ name: string; objectKey: string }>,
+    onComplete: (pageCount: number) => Promise<unknown>,
+  ): Promise<void> {
+    const releaseSlot = this.acquireSlot(userId);
     const { dosTime, dosDate } = dosTimestamp(new Date());
     const entries: ZipEntryMeta[] = [];
     let offset = 0;
@@ -157,7 +298,7 @@ export class DownloadsService {
     res.once("close", onClientClose);
 
     try {
-      for (const [index, page] of chapter.currentRevision.pages.entries()) {
+      for (const page of pages) {
         if (aborted || res.destroyed || res.writableEnded) {
           throw new Error("El cliente cerró la conexión.");
         }
@@ -176,8 +317,7 @@ export class DownloadsService {
           res.setHeader("X-Content-Type-Options", "nosniff");
         }
 
-        const name = `${String(index + 1).padStart(3, "0")}.webp`;
-        const nameBytes = Buffer.from(name, "utf8");
+        const nameBytes = Buffer.from(page.name, "utf8");
         const localHeader = buildLocalHeader(
           nameBytes,
           0,
@@ -206,7 +346,7 @@ export class DownloadsService {
         const descriptor = buildDataDescriptor(crc, size);
         await writeChunk(res, descriptor);
 
-        entries.push({ name, crc, size, offset });
+        entries.push({ name: page.name, crc, size, offset });
         offset += localHeader.length + size + descriptor.length;
       }
 
@@ -229,18 +369,7 @@ export class DownloadsService {
       );
       await writeChunk(res, endOfCentralDir);
 
-      await this.db.auditEvent.create({
-        data: {
-          actorId: session.user.id,
-          action: "CHAPTER_DOWNLOADED",
-          subjectType: "CHAPTER",
-          subjectId: chapterId,
-          metadata: {
-            workId: chapter.work.id,
-            pageCount: entries.length,
-          },
-        },
-      });
+      await onComplete(entries.length);
 
       if (!res.writableEnded) {
         res.end();
