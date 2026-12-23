@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -19,7 +20,9 @@ import {
   getWorkJobSummary,
   formatPublishedChaptersSummary,
 } from "./presentation";
-import { type PublisherModel } from "./useStudio";
+import { type PublisherModel, type StudioWorkSort } from "./useStudio";
+
+const PAGE_STEP = 24;
 
 export function Dashboard({ model }: { model: PublisherModel }) {
   const {
@@ -34,6 +37,8 @@ export function Dashboard({ model }: { model: PublisherModel }) {
     setFilterDemography,
     filterStatus,
     setFilterStatus,
+    workSort,
+    setWorkSort,
     viewMode,
     setViewMode,
     demographyFilterOptions,
@@ -45,6 +50,35 @@ export function Dashboard({ model }: { model: PublisherModel }) {
     openEditWorkModal,
     openImportModal,
   } = model;
+
+  const [visibleCount, setVisibleCount] = useState(PAGE_STEP);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setVisibleCount(PAGE_STEP);
+  }, [searchQuery, filterFormat, filterDemography, filterStatus, workSort]);
+
+  const visibleWorks = filteredWorks.slice(0, visibleCount);
+  const hasMore = visibleWorks.length < filteredWorks.length;
+  const remainingCount = filteredWorks.length - visibleWorks.length;
+
+  useEffect(() => {
+    if (!hasMore) return;
+    const el = loadMoreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) =>
+            Math.min(prev + PAGE_STEP, filteredWorks.length),
+          );
+        }
+      },
+      { rootMargin: "320px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, filteredWorks.length, viewMode]);
   return (
     <div className="pub-dashboard grid gap-4 min-w-0">
       {works.length === 0 ? (
@@ -128,6 +162,20 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                   </option>
                 ))}
               </select>
+
+              <select
+                aria-label="Ordenar obras"
+                value={workSort}
+                onChange={(e) => setWorkSort(e.target.value as StudioWorkSort)}
+              >
+                <option value="recent">Actividad reciente</option>
+                <option value="title-asc">Nombre (A–Z)</option>
+                <option value="title-desc">Nombre (Z–A)</option>
+                <option value="year-desc">Año (más reciente)</option>
+                <option value="year-asc">Año (más antiguo)</option>
+                <option value="chapters-desc">Más capítulos</option>
+                <option value="chapters-asc">Menos capítulos</option>
+              </select>
             </div>
 
             <div
@@ -158,8 +206,13 @@ export function Dashboard({ model }: { model: PublisherModel }) {
 
           <div className="pub-results-bar">
             <span>
-              Mostrando {filteredWorks.length} de {works.length}{" "}
-              {works.length === 1 ? "obra" : "obras"}
+              {hasMore
+                ? `Mostrando ${visibleWorks.length} de ${filteredWorks.length} ${
+                    filteredWorks.length === 1 ? "obra" : "obras"
+                  }${hasActiveFilters ? ` (${works.length} en total)` : ""}`
+                : `Mostrando ${filteredWorks.length} de ${works.length} ${
+                    works.length === 1 ? "obra" : "obras"
+                  }`}
             </span>
             {hasActiveFilters && (
               <button
@@ -187,7 +240,7 @@ export function Dashboard({ model }: { model: PublisherModel }) {
             </div>
           ) : viewMode === "grid" ? (
             <div className="pub-works-grid">
-              {filteredWorks.map((w) => {
+              {visibleWorks.map((w) => {
                 const coverSrc = w.coverUrl
                   ? appendCacheBust(w.coverUrl, coverBust[w.id])
                   : null;
@@ -311,7 +364,7 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredWorks.map((w) => {
+                  {visibleWorks.map((w) => {
                     const coverSrc = w.coverUrl
                       ? appendCacheBust(w.coverUrl, coverBust[w.id])
                       : null;
@@ -431,6 +484,23 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {filteredWorks.length > 0 && hasMore && (
+            <div ref={loadMoreRef} className="flex justify-center py-4">
+              <button
+                type="button"
+                className="pub-secondary"
+                onClick={() =>
+                  setVisibleCount((prev) =>
+                    Math.min(prev + PAGE_STEP, filteredWorks.length),
+                  )
+                }
+              >
+                Mostrar más obras ({remainingCount}{" "}
+                {remainingCount === 1 ? "restante" : "restantes"})
+              </button>
             </div>
           )}
         </>

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Image as ImageIcon,
   Info,
+  Link2,
   LoaderCircle,
   Search,
   X,
@@ -50,6 +51,49 @@ function ImportCover({
   );
 }
 
+const DIRECT_SLUG_PATTERN = /^[a-zA-Z0-9._-]{2,200}$/;
+
+function isValidSourceId(candidate: string): boolean {
+  return (
+    candidate.length >= 2 &&
+    candidate.length <= 200 &&
+    !/\s/.test(candidate) &&
+    !candidate.includes("/") &&
+    !candidate.includes("..")
+  );
+}
+
+export function extractManhwaWebSourceId(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host !== "manhwaweb.com" && !host.endsWith(".manhwaweb.com")) {
+      return null;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const last = segments.at(-1);
+    if (!last) return null;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(last).trim();
+    } catch {
+      return null;
+    }
+    return isValidSourceId(decoded) ? decoded : null;
+  }
+
+  if (!DIRECT_SLUG_PATTERN.test(trimmed)) return null;
+  return isValidSourceId(trimmed) ? trimmed : null;
+}
+
 type Props = {
   onClose: () => void;
   onImported: (result: ManhwaWebImportResult) => Promise<void> | void;
@@ -65,6 +109,9 @@ export function ImportWorkModal({
 }: Props) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
+  const [directInput, setDirectInput] = useState("");
+  const [loadingDirect, setLoadingDirect] = useState(false);
+  const [directError, setDirectError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [searched, setSearched] = useState(false);
   const [results, setResults] = useState<ManhwaWebSearchItem[]>([]);
@@ -125,6 +172,7 @@ export function ImportWorkModal({
       setResults([]);
       setPreview(null);
       setPreviewError("");
+      setDirectError("");
       setFailedPreviewItem(null);
       setSubmitError("");
     }
@@ -165,9 +213,46 @@ export function ImportWorkModal({
     void loadResults(query, 0, false);
   }
 
-  async function selectWork(item: ManhwaWebSearchItem) {
-    if (loadingPreviewId) return;
+  async function submitDirectLink(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loadingDirect || loadingPreviewId || submitting) return;
+    const sourceId = extractManhwaWebSourceId(directInput);
+    if (!sourceId) {
+      setDirectError(
+        "Pega un enlace válido de manhwaweb.com (por ejemplo, https://manhwaweb.com/manhwa/...) o su identificador.",
+      );
+      return;
+    }
+    setDirectError("");
     setPreviewError("");
+    setFailedPreviewItem(null);
+    setSubmitError("");
+    setLoadingDirect(true);
+    try {
+      const data = await request<ManhwaWebWorkPreview>(
+        `/imports/manhwaweb/works/${encodeURIComponent(sourceId)}`,
+      );
+      setPreview(data);
+      setSelectedChapters(
+        new Set(data.chapters.map((chapter) => chapter.number)),
+      );
+    } catch (error) {
+      const message = (error as Error).message;
+      setDirectError(message);
+      onNotify({
+        kind: "error",
+        title: "No se pudo cargar la obra",
+        message,
+      });
+    } finally {
+      setLoadingDirect(false);
+    }
+  }
+
+  async function selectWork(item: ManhwaWebSearchItem) {
+    if (loadingPreviewId || loadingDirect) return;
+    setPreviewError("");
+    setDirectError("");
     setFailedPreviewItem(null);
     setSubmitError("");
     setLoadingPreviewId(item.sourceId);
@@ -333,6 +418,75 @@ export function ImportWorkModal({
                 </button>
               </form>
 
+              <form
+                className="pub-import-direct"
+                onSubmit={(event) => void submitDirectLink(event)}
+              >
+                <label
+                  htmlFor="pub-import-direct-input"
+                  className="pub-import-direct-label"
+                >
+                  O pega un enlace directo de ManhwaWeb
+                </label>
+                <div className="pub-import-direct-row">
+                  <div className="pub-search-field">
+                    <Link2 size={16} className="shrink-0" aria-hidden="true" />
+                    <input
+                      id="pub-import-direct-input"
+                      type="text"
+                      value={directInput}
+                      maxLength={300}
+                      onChange={(event) => {
+                        setDirectInput(event.target.value);
+                        if (directError) setDirectError("");
+                      }}
+                      placeholder="https://manhwaweb.com/manhwa/... o slug"
+                      aria-label="Enlace directo de obra en ManhwaWeb"
+                      disabled={submitting || loadingDirect}
+                    />
+                    {directInput.length > 0 && (
+                      <button
+                        type="button"
+                        className="pub-search-clear"
+                        aria-label="Limpiar enlace directo"
+                        disabled={submitting || loadingDirect}
+                        onClick={() => {
+                          setDirectInput("");
+                          setDirectError("");
+                        }}
+                      >
+                        <X size={15} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    className="pub-secondary"
+                    disabled={
+                      loadingDirect ||
+                      loadingPreviewId !== null ||
+                      directInput.trim().length === 0
+                    }
+                  >
+                    {loadingDirect ? (
+                      <LoaderCircle
+                        size={16}
+                        className="pub-spin"
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <Link2 size={16} aria-hidden="true" />
+                    )}
+                    {loadingDirect ? "Abriendo…" : "Abrir enlace"}
+                  </button>
+                </div>
+                {directError && (
+                  <p className="pub-form-error" role="alert">
+                    {directError}
+                  </p>
+                )}
+              </form>
+
               {searchError && (
                 <div className="pub-import-error-row" role="alert">
                   <p className="pub-form-error">{searchError}</p>
@@ -463,7 +617,9 @@ export function ImportWorkModal({
                           <button
                             type="button"
                             className="pub-primary pub-btn-sm"
-                            disabled={loadingPreviewId !== null}
+                            disabled={
+                              loadingPreviewId !== null || loadingDirect
+                            }
                             onClick={() => void selectWork(item)}
                           >
                             {loadingPreviewId === item.sourceId

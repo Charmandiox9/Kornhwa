@@ -21,6 +21,35 @@ import {
 } from "./presentation";
 import { request } from "./api";
 
+export type StudioWorkSort =
+  | "recent"
+  | "title-asc"
+  | "title-desc"
+  | "year-desc"
+  | "year-asc"
+  | "chapters-desc"
+  | "chapters-asc";
+
+const WORK_SORT_STORAGE_KEY = "kornhwa.studio.workSort";
+const VALID_WORK_SORTS: readonly StudioWorkSort[] = [
+  "recent",
+  "title-asc",
+  "title-desc",
+  "year-desc",
+  "year-asc",
+  "chapters-desc",
+  "chapters-asc",
+];
+
+function hasProcessingChapters(w: Work): boolean {
+  return w.chapters.some(
+    (c) =>
+      c.job?.status === "QUEUED" ||
+      c.job?.status === "RUNNING" ||
+      c.revisionStatus === "PROCESSING",
+  );
+}
+
 function parseStudioPath(pathname: string): {
   workId: string;
   chapterId: string;
@@ -109,7 +138,28 @@ export function useStudio({
   const [filterFormat, setFilterFormat] = useState("");
   const [filterDemography, setFilterDemography] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
+  const [workSort, setWorkSortState] = useState<StudioWorkSort>("recent");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(WORK_SORT_STORAGE_KEY);
+      if (stored && (VALID_WORK_SORTS as readonly string[]).includes(stored)) {
+        setWorkSortState(stored as StudioWorkSort);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  const setWorkSort = useCallback((next: StudioWorkSort) => {
+    setWorkSortState(next);
+    try {
+      window.localStorage.setItem(WORK_SORT_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const appliedInitialRef = useRef(false);
   const fromPopStateRef = useRef(false);
@@ -407,7 +457,7 @@ export function useStudio({
 
   const filteredWorks = useMemo(() => {
     const q = normalizeSearch(searchQuery);
-    return works.filter((w) => {
+    const filtered = works.filter((w) => {
       if (filterFormat && w.type !== filterFormat) return false;
       if (filterDemography && (w.demography ?? "") !== filterDemography)
         return false;
@@ -422,7 +472,74 @@ export function useStudio({
       }
       return true;
     });
-  }, [works, searchQuery, filterFormat, filterDemography, filterStatus]);
+
+    const compareTitle = (a: Work, b: Work) =>
+      a.title.localeCompare(b.title, "es", {
+        sensitivity: "base",
+        numeric: true,
+      });
+
+    return filtered
+      .map((item, index) => ({
+        item,
+        index,
+        processing: hasProcessingChapters(item) ? 1 : 0,
+      }))
+      .sort((a, b) => {
+        if (a.processing !== b.processing) {
+          return b.processing - a.processing;
+        }
+        switch (workSort) {
+          case "title-asc":
+            return compareTitle(a.item, b.item);
+          case "title-desc":
+            return compareTitle(b.item, a.item);
+          case "year-desc": {
+            const aHas = a.item.releaseYear != null;
+            const bHas = b.item.releaseYear != null;
+            if (aHas !== bHas) return aHas ? -1 : 1;
+            if (aHas && bHas && a.item.releaseYear !== b.item.releaseYear) {
+              return (
+                (b.item.releaseYear as number) - (a.item.releaseYear as number)
+              );
+            }
+            return compareTitle(a.item, b.item);
+          }
+          case "year-asc": {
+            const aHas = a.item.releaseYear != null;
+            const bHas = b.item.releaseYear != null;
+            if (aHas !== bHas) return aHas ? -1 : 1;
+            if (aHas && bHas && a.item.releaseYear !== b.item.releaseYear) {
+              return (
+                (a.item.releaseYear as number) - (b.item.releaseYear as number)
+              );
+            }
+            return compareTitle(a.item, b.item);
+          }
+          case "chapters-desc":
+            if (a.item.chapters.length !== b.item.chapters.length) {
+              return b.item.chapters.length - a.item.chapters.length;
+            }
+            return compareTitle(a.item, b.item);
+          case "chapters-asc":
+            if (a.item.chapters.length !== b.item.chapters.length) {
+              return a.item.chapters.length - b.item.chapters.length;
+            }
+            return compareTitle(a.item, b.item);
+          case "recent":
+          default:
+            return a.index - b.index;
+        }
+      })
+      .map((entry) => entry.item);
+  }, [
+    works,
+    searchQuery,
+    filterFormat,
+    filterDemography,
+    filterStatus,
+    workSort,
+  ]);
 
   const hasActiveFilters = Boolean(
     searchQuery.trim() || filterFormat || filterDemography || filterStatus,
@@ -1425,6 +1542,8 @@ export function useStudio({
     setFilterDemography,
     filterStatus,
     setFilterStatus,
+    workSort,
+    setWorkSort,
     viewMode,
     setViewMode,
     drag,
