@@ -47,6 +47,7 @@ import cl.didg.kornhwa.ui.screens.CatalogScreen
 import cl.didg.kornhwa.ui.screens.DownloadsScreen
 import cl.didg.kornhwa.ui.screens.HomeScreen
 import cl.didg.kornhwa.ui.screens.LibraryScreen
+import cl.didg.kornhwa.ui.screens.NotificationsScreen
 import cl.didg.kornhwa.ui.screens.ProfileScreen
 import cl.didg.kornhwa.ui.screens.ReaderScreen
 import cl.didg.kornhwa.ui.screens.WorkDetailScreen
@@ -165,6 +166,16 @@ fun KornhwaApp(
                         refreshKey = refreshKey,
                         onWorkClick = { workId -> navController.navigate("work/$workId") },
                         onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
+                        isAuthenticated = currentUser != null,
+                        onOpenNotifications = { navController.navigate("notifications") },
+                    )
+                }
+                composable("notifications") {
+                    NotificationsScreen(
+                        apiClient = apiClient,
+                        baseUrl = baseUrl,
+                        onBack = { navController.popBackStack() },
+                        onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
                     )
                 }
                 composable("catalog") {
@@ -251,6 +262,7 @@ fun KornhwaApp(
                                 restoreState = true
                             }
                         },
+                        onWorkClick = { relatedId -> navController.navigate("work/$relatedId") },
                     )
                 }
                 composable(

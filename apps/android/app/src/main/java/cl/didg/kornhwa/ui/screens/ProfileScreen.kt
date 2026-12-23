@@ -63,6 +63,7 @@ import cl.didg.kornhwa.ui.theme.Ink
 import cl.didg.kornhwa.ui.theme.Line
 import cl.didg.kornhwa.ui.theme.Muted
 import cl.didg.kornhwa.ui.theme.Primary
+import cl.didg.kornhwa.ui.theme.Success
 import cl.didg.kornhwa.ui.theme.Surface
 import cl.didg.kornhwa.ui.theme.SurfaceRaised
 import kotlinx.coroutines.launch
@@ -80,6 +81,8 @@ fun ProfileScreen(
 ) {
     val scope = rememberCoroutineScope()
 
+    var isSignUpMode by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -89,6 +92,7 @@ fun ProfileScreen(
     var isUpdatingAdult by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var isSuccessStatus by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -124,7 +128,7 @@ fun ProfileScreen(
         }
 
         if (currentUser == null) {
-            // Sign-in form
+            // Sign-in / Sign-up form
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -134,16 +138,71 @@ fun ProfileScreen(
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SurfaceRaised)
+                        .border(1.dp, Line, RoundedCornerShape(10.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(false to "Iniciar sesión", true to "Crear cuenta").forEach { (signUp, label) ->
+                        val active = isSignUpMode == signUp
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Primary else SurfaceRaised)
+                                .clickable {
+                                    isSignUpMode = signUp
+                                    errorMessage = null
+                                    statusMessage = null
+                                    isSuccessStatus = false
+                                }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                color = if (active) Ink else Muted,
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    text = "Inicia sesión en Kornhwa",
+                    text = if (isSignUpMode) "Crea tu cuenta en Kornhwa" else "Inicia sesión en Kornhwa",
                     style = MaterialTheme.typography.titleLarge,
                     color = Ink,
                 )
                 Text(
-                    text = "Accede a tu biblioteca, historial y preferencias de contenido.",
+                    text = if (isSignUpMode) {
+                        "Guarda tu biblioteca, historial y progreso de lectura en todos tus dispositivos."
+                    } else {
+                        "Accede a tu biblioteca, historial y preferencias de contenido."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = Muted,
                 )
+
+                if (isSignUpMode) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            errorMessage = null
+                        },
+                        label = { Text("Nombre") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = profileFieldColors(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 OutlinedTextField(
                     value = email,
@@ -165,7 +224,7 @@ fun ProfileScreen(
                         password = it
                         errorMessage = null
                     },
-                    label = { Text("Contraseña") },
+                    label = { Text(if (isSignUpMode) "Contraseña (mín. 8 caracteres)" else "Contraseña") },
                     singleLine = true,
                     visualTransformation = if (showPassword) {
                         VisualTransformation.None
@@ -281,33 +340,70 @@ fun ProfileScreen(
                     Text(
                         text = statusMessage.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Accent,
+                        color = if (isSuccessStatus) Success else Accent,
                     )
                 }
 
                 Button(
                     onClick = {
-                        if (email.isBlank() || password.isBlank()) {
-                            errorMessage = "Completa tu correo y contraseña."
-                            return@Button
-                        }
-                        scope.launch {
-                            isSubmitting = true
-                            errorMessage = null
-                            statusMessage = null
-                            runCatching {
-                                if (serverInput.trim() != baseUrl) {
-                                    onBaseUrlChanged(serverInput)
-                                }
-                                apiClient.signIn(email, password)
-                                apiClient.api().me()
-                            }.onSuccess { me ->
-                                password = ""
-                                onSignedIn(me)
-                            }.onFailure { err ->
-                                errorMessage = err.localizedMessage ?: "No se pudo iniciar sesión."
+                        if (isSignUpMode) {
+                            if (name.isBlank() || email.isBlank() || password.length < 8) {
+                                errorMessage = "Completa nombre, correo y una contraseña de al menos 8 caracteres."
+                                return@Button
                             }
-                            isSubmitting = false
+                            scope.launch {
+                                isSubmitting = true
+                                errorMessage = null
+                                statusMessage = null
+                                isSuccessStatus = false
+                                runCatching {
+                                    if (serverInput.trim() != baseUrl) {
+                                        onBaseUrlChanged(serverInput)
+                                    }
+                                    val result = apiClient.signUp(name, email, password)
+                                    if (!result.token.isNullOrBlank()) {
+                                        apiClient.api().me()
+                                    } else {
+                                        null
+                                    }
+                                }.onSuccess { me ->
+                                    password = ""
+                                    if (me != null) {
+                                        onSignedIn(me)
+                                    } else {
+                                        statusMessage = "Cuenta creada. Revisa tu correo electrónico para verificarla antes de iniciar sesión."
+                                        isSuccessStatus = true
+                                        isSignUpMode = false
+                                    }
+                                }.onFailure { err ->
+                                    errorMessage = err.localizedMessage ?: "No se pudo crear la cuenta."
+                                }
+                                isSubmitting = false
+                            }
+                        } else {
+                            if (email.isBlank() || password.isBlank()) {
+                                errorMessage = "Completa tu correo y contraseña."
+                                return@Button
+                            }
+                            scope.launch {
+                                isSubmitting = true
+                                errorMessage = null
+                                statusMessage = null
+                                isSuccessStatus = false
+                                runCatching {
+                                    if (serverInput.trim() != baseUrl) {
+                                        onBaseUrlChanged(serverInput)
+                                    }
+                                    apiClient.signIn(email, password)
+                                    apiClient.api().me()
+                                }.onSuccess { me ->
+                                    password = ""
+                                    onSignedIn(me)
+                                }.onFailure { err ->
+                                    errorMessage = err.localizedMessage ?: "No se pudo iniciar sesión."
+                                }
+                                isSubmitting = false
+                            }
                         }
                     },
                     enabled = !isSubmitting,
@@ -326,7 +422,12 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                     }
                     Text(
-                        text = if (isSubmitting) "Ingresando…" else "Iniciar sesión",
+                        text = when {
+                            isSubmitting && isSignUpMode -> "Creando cuenta…"
+                            isSubmitting -> "Ingresando…"
+                            isSignUpMode -> "Crear cuenta"
+                            else -> "Iniciar sesión"
+                        },
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

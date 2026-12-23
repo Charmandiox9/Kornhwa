@@ -45,7 +45,10 @@ class ApiClient(
             }
 
             val response = chain.proceed(updatedRequest)
-            if (request.url.encodedPath.endsWith("/api/auth/sign-in/email") && response.isSuccessful) {
+            val path = request.url.encodedPath
+            if ((path.endsWith("/api/auth/sign-in/email") || path.endsWith("/api/auth/sign-up/email")) &&
+                response.isSuccessful
+            ) {
                 response.header("set-auth-token")?.takeIf { it.isNotBlank() }?.let { headerToken ->
                     capturedSignInToken = headerToken
                     currentToken = headerToken
@@ -94,6 +97,34 @@ class ApiClient(
                 401 -> "Correo o contraseña incorrectos."
                 403 -> "No fue posible iniciar sesión con esta cuenta."
                 else -> "Error al iniciar sesión (${response.code()})."
+            }
+            throw IllegalStateException(message)
+        }
+        val body = response.body() ?: SignInResponse()
+        val token = capturedSignInToken
+            ?: response.headers()["set-auth-token"]?.takeIf { it.isNotBlank() }
+            ?: body.token?.takeIf { it.isNotBlank() }
+        if (token != null) {
+            currentToken = token
+            sessionStore.saveToken(token)
+        }
+        return body.copy(token = token)
+    }
+
+    suspend fun signUp(name: String, email: String, password: String): SignInResponse {
+        capturedSignInToken = null
+        val response = apiInstance.signUp(
+            SignUpRequest(
+                name = name.trim(),
+                email = email.trim(),
+                password = password,
+            ),
+        )
+        if (!response.isSuccessful) {
+            val message = when (response.code()) {
+                409, 422 -> "Ya existe una cuenta con este correo o los datos no son válidos."
+                400 -> "Revisa los datos ingresados (la contraseña debe tener al menos 8 caracteres)."
+                else -> "Error al crear la cuenta (${response.code()})."
             }
             throw IllegalStateException(message)
         }

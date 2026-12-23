@@ -18,7 +18,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cl.didg.kornhwa.data.remote.ApiClient
+import cl.didg.kornhwa.data.remote.HistoryItemDto
 import cl.didg.kornhwa.data.remote.LatestChapterDto
 import cl.didg.kornhwa.data.remote.WorkCardDto
 import cl.didg.kornhwa.ui.components.EmptyState
@@ -45,6 +49,7 @@ import cl.didg.kornhwa.ui.components.WorkCoverImage
 import cl.didg.kornhwa.ui.components.WorkPosterCard
 import cl.didg.kornhwa.ui.components.formatWorkType
 import cl.didg.kornhwa.ui.theme.Accent
+import cl.didg.kornhwa.ui.theme.Danger
 import cl.didg.kornhwa.ui.theme.Ink
 import cl.didg.kornhwa.ui.theme.Line
 import cl.didg.kornhwa.ui.theme.Muted
@@ -59,6 +64,9 @@ private data class HomeUiState(
     val featured: List<WorkCardDto> = emptyList(),
     val latest: List<LatestChapterDto> = emptyList(),
     val recent: List<WorkCardDto> = emptyList(),
+    val continueReading: List<HistoryItemDto> = emptyList(),
+    val recommendations: List<WorkCardDto> = emptyList(),
+    val unreadNotifications: Int = 0,
 )
 
 @Composable
@@ -68,6 +76,8 @@ fun HomeScreen(
     refreshKey: Int,
     onWorkClick: (String) -> Unit,
     onOpenChapter: (String) -> Unit,
+    isAuthenticated: Boolean = false,
+    onOpenNotifications: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(HomeUiState()) }
@@ -85,11 +95,44 @@ fun HomeScreen(
                 val recentDeferred = async {
                     apiClient.api().catalogSummary(sort = "new", limit = 12)
                 }
+                val historyDeferred = if (isAuthenticated) {
+                    async {
+                        runCatching { apiClient.api().libraryHistory(limit = 24).items }
+                            .getOrElse { emptyList() }
+                    }
+                } else {
+                    null
+                }
+                val recommendationsDeferred = if (isAuthenticated) {
+                    async {
+                        runCatching { apiClient.api().libraryRecommendations(limit = 8).items }
+                            .getOrElse { emptyList() }
+                    }
+                } else {
+                    null
+                }
+                val unreadDeferred = if (isAuthenticated) {
+                    async {
+                        runCatching { apiClient.api().libraryNotifications(limit = 1).unread }
+                            .getOrDefault(0)
+                    }
+                } else {
+                    null
+                }
+
+                val dedupedHistory = historyDeferred?.await()
+                    ?.distinctBy { it.work.id }
+                    ?.take(6)
+                    .orEmpty()
+
                 HomeUiState(
                     isLoading = false,
                     featured = featuredDeferred.await().items,
                     latest = latestDeferred.await().items,
                     recent = recentDeferred.await().items,
+                    continueReading = dedupedHistory,
+                    recommendations = recommendationsDeferred?.await().orEmpty(),
+                    unreadNotifications = unreadDeferred?.await() ?: 0,
                 )
             }
         }.onSuccess { loaded ->
@@ -102,7 +145,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(baseUrl, refreshKey) {
+    LaunchedEffect(baseUrl, refreshKey, isAuthenticated) {
         loadHome()
     }
 
@@ -114,7 +157,7 @@ fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Kornhwa",
                     style = MaterialTheme.typography.headlineMedium,
@@ -126,12 +169,41 @@ fun HomeScreen(
                     color = Muted,
                 )
             }
-            IconButton(onClick = { scope.launch { loadHome() } }) {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = "Actualizar inicio",
-                    tint = Muted,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isAuthenticated) {
+                    IconButton(onClick = onOpenNotifications) {
+                        BadgedBox(
+                            badge = {
+                                if (state.unreadNotifications > 0) {
+                                    Badge(
+                                        containerColor = Danger,
+                                        contentColor = Ink,
+                                    ) {
+                                        val label = if (state.unreadNotifications > 99) {
+                                            "99+"
+                                        } else {
+                                            state.unreadNotifications.toString()
+                                        }
+                                        Text(text = label)
+                                    }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Notifications,
+                                contentDescription = "Notificaciones",
+                                tint = Ink,
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = { scope.launch { loadHome() } }) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Actualizar inicio",
+                        tint = Muted,
+                    )
+                }
             }
         }
 
@@ -152,6 +224,25 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
+                if (state.continueReading.isNotEmpty()) {
+                    item {
+                        SectionHeader(title = "Continuar leyendo")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.continueReading, key = { "history-${it.work.id}" }) { item ->
+                                ContinueReadingCard(
+                                    baseUrl = baseUrl,
+                                    item = item,
+                                    onClick = { onOpenChapter(item.chapterId) },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (state.featured.isNotEmpty()) {
                     item {
                         SectionHeader(title = "Destacados")
@@ -170,6 +261,30 @@ fun HomeScreen(
                                     contentRating = work.contentRating,
                                     onClick = { onWorkClick(work.id) },
                                     modifier = Modifier.width(136.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.recommendations.isNotEmpty()) {
+                    item {
+                        SectionHeader(title = "Recomendados para ti")
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.recommendations, key = { "rec-${it.id}" }) { work ->
+                                WorkPosterCard(
+                                    baseUrl = baseUrl,
+                                    title = work.title,
+                                    coverPath = work.coverUrl,
+                                    type = work.type,
+                                    subtitle = "${work.chapterCount} cap.",
+                                    contentRating = work.contentRating,
+                                    onClick = { onWorkClick(work.id) },
+                                    modifier = Modifier.width(132.dp),
                                 )
                             }
                         }
@@ -237,6 +352,56 @@ private fun SectionHeader(title: String) {
         color = Ink,
         modifier = Modifier.padding(horizontal = 16.dp),
     )
+}
+
+@Composable
+private fun ContinueReadingCard(
+    baseUrl: String,
+    item: HistoryItemDto,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .width(232.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface)
+            .border(1.dp, Line, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WorkCoverImage(
+            baseUrl = baseUrl,
+            coverPath = item.work.coverUrl,
+            contentDescription = item.work.title,
+            modifier = Modifier
+                .width(50.dp)
+                .height(68.dp),
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.work.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Cap. ${item.chapter.number}",
+                style = MaterialTheme.typography.labelLarge,
+                color = Accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = formatWorkType(item.work.type),
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+            )
+        }
+    }
 }
 
 @Composable

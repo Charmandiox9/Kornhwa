@@ -9,6 +9,13 @@ data class SignInRequest(
 )
 
 @Serializable
+data class SignUpRequest(
+    val name: String,
+    val email: String,
+    val password: String,
+)
+
+@Serializable
 data class AuthUserDto(
     val id: String? = null,
     val email: String? = null,
@@ -196,9 +203,24 @@ data class ReadingProgressDto(
 )
 
 @Serializable
+data class SavedChapterRefDto(
+    val id: String,
+    val number: String,
+)
+
+@Serializable
+data class WorkCollectionStateDto(
+    val status: String,
+    val updatedAt: String? = null,
+)
+
+@Serializable
 data class WorkReadingStateDto(
+    val collection: WorkCollectionStateDto? = null,
     val progress: ReadingProgressDto? = null,
     val readChapterIds: List<String> = emptyList(),
+    val savedChapter: SavedChapterRefDto? = null,
+    val nextUnreadChapter: SavedChapterRefDto? = null,
 )
 
 @Serializable
@@ -207,4 +229,89 @@ data class UpdateProgressRequest(
     val pageId: String,
     val position: Double,
     val version: Int,
+)
+
+@Serializable
+data class UpsertCollectionRequest(
+    val status: String,
+)
+
+@Serializable
+data class UpsertRatingRequest(
+    val score: Int,
+)
+
+@Serializable
+data class OrganizerResponse(
+    val favorite: Boolean = false,
+    val rating: Int? = null,
+)
+
+@Serializable
+data class FavoriteResponse(
+    val favorite: Boolean = false,
+)
+
+@Serializable
+data class RatingResponse(
+    val workId: String? = null,
+    val score: Int? = null,
+)
+
+@Serializable
+data class HistoryChapterDto(
+    val id: String,
+    val number: String,
+    val title: String? = null,
+)
+
+@Serializable
+data class HistoryWorkDto(
+    val id: String,
+    val slug: String? = null,
+    val title: String,
+    val type: String,
+    val coverUrl: String? = null,
+)
+
+@Serializable
+data class HistoryItemDto(
+    val chapterId: String,
+    val readAt: String? = null,
+    val chapter: HistoryChapterDto,
+    val work: HistoryWorkDto,
+)
+
+@Serializable
+data class HistoryResponse(
+    val items: List<HistoryItemDto> = emptyList(),
+)
+
+@Serializable
+data class RecommendationsResponse(
+    val basedOnGenres: List<String> = emptyList(),
+    val items: List<WorkCardDto> = emptyList(),
+)
+
+@Serializable
+data class RelatedWorksResponse(
+    val items: List<WorkCardDto> = emptyList(),
+    val total: Int = 0,
+)
+
+@Serializable
+data class NotificationItemDto(
+    val id: String,
+    val workTitle: String,
+    val number: String,
+    val title: String? = null,
+    val publishedAt: String? = null,
+    val read: Boolean = false,
+)
+
+@Serializable
+data class NotificationsResponse(
+    val unread: Int = 0,
+    val total: Int = 0,
+    val items: List<NotificationItemDto> = emptyList(),
 )
