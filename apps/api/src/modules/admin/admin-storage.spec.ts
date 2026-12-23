@@ -1,5 +1,9 @@
 import { BadRequestException } from "@nestjs/common";
-import { DeleteObjectsCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import {
+  DeleteObjectCommand,
+  DeleteObjectsCommand,
+  ListObjectsV2Command,
+} from "@aws-sdk/client-s3";
 import type { AuthService } from "../auth/auth.service";
 import type { DatabaseService } from "../../infrastructure/database/database.service";
 import { AdminService } from "./admin.service";
@@ -127,6 +131,75 @@ describe("AdminService storage orphan audit & cleanup", () => {
       "originals/stale/old.png",
       "revisions/r1/001.webp.thumb-sm.webp",
     ]);
+    expect(report.nextCursor).toBeNull();
+    expect(report.hasMore).toBe(false);
+    expect(report.scannedPages).toBe(2);
+  });
+
+  it("auditStorageOrphans paginates with maxPages and cursor and reuses cached referenced keys", async () => {
+    const { db, service } = buildMocks();
+    const oldDate = new Date(Date.now() - 48 * 3_600_000);
+
+    mockSend
+      .mockResolvedValueOnce({
+        Contents: [
+          {
+            Key: "revisions/r1/orphan-1.webp",
+            Size: 1000,
+            LastModified: oldDate,
+          },
+        ],
+        IsTruncated: true,
+        NextContinuationToken: "token-page-2",
+      })
+      .mockResolvedValueOnce({
+        Contents: [
+          {
+            Key: "revisions/r1/orphan-2.webp",
+            Size: 2000,
+            LastModified: oldDate,
+          },
+        ],
+        IsTruncated: false,
+      });
+
+    const first = await service.auditStorageOrphans(
+      {},
+      "24",
+      "revisions/",
+      undefined,
+      "1",
+    );
+
+    expect(first.hasMore).toBe(true);
+    expect(first.nextCursor).toBe("token-page-2");
+    expect(first.scannedPages).toBe(1);
+    expect(first.orphanCount).toBe(1);
+    expect(db.work.findMany).toHaveBeenCalledTimes(1);
+    expect(db.chapter.findMany).toHaveBeenCalledTimes(1);
+    expect(db.page.findMany).toHaveBeenCalledTimes(1);
+    expect(db.job.findMany).toHaveBeenCalledTimes(1);
+
+    const second = await service.auditStorageOrphans(
+      {},
+      "24",
+      "revisions/",
+      first.nextCursor ?? undefined,
+      "1",
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockSend.mock.calls[1][0].input.ContinuationToken).toBe(
+      "token-page-2",
+    );
+    expect(second.hasMore).toBe(false);
+    expect(second.nextCursor).toBeNull();
+    expect(second.scannedPages).toBe(1);
+    expect(second.orphanCount).toBe(1);
+    expect(db.work.findMany).toHaveBeenCalledTimes(1);
+    expect(db.chapter.findMany).toHaveBeenCalledTimes(1);
+    expect(db.page.findMany).toHaveBeenCalledTimes(1);
+    expect(db.job.findMany).toHaveBeenCalledTimes(1);
   });
 
   it("auditStorageOrphans rejects disallowed prefix and invalid graceHours", async () => {
@@ -214,6 +287,9 @@ describe("AdminService storage orphan audit & cleanup", () => {
     expect(result.orphanBytes).toBe(3000);
     expect(result.deletedCount).toBe(1);
     expect(result.failedCount).toBe(1);
+    expect(result.nextCursor).toBeNull();
+    expect(result.hasMore).toBe(false);
+    expect(result.scannedPages).toBe(1);
 
     expect(db.auditEvent.create).toHaveBeenCalledWith({
       data: {
@@ -231,5 +307,51 @@ describe("AdminService storage orphan audit & cleanup", () => {
         },
       },
     });
+  });
+
+  it("cleanupStorageOrphans falls back to DeleteObjectCommand when DeleteObjectsCommand fails", async () => {
+    const { db, service } = buildMocks();
+    const oldDate = new Date(Date.now() - 48 * 3_600_000);
+
+    mockSend
+      .mockResolvedValueOnce({
+        Contents: [
+          {
+            Key: "revisions/stale/a.webp",
+            Size: 1500,
+            LastModified: oldDate,
+          },
+          {
+            Key: "revisions/stale/b.webp",
+            Size: 1200,
+            LastModified: oldDate,
+          },
+        ],
+        IsTruncated: false,
+      })
+      .mockRejectedValueOnce(new Error("MissingContentMD5"))
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error("AccessDenied"));
+
+    const result = await service.cleanupStorageOrphans(
+      { "x-kornhwa": "admin" },
+      {
+        confirm: "DELETE_ORPHANS",
+        graceHours: 24,
+        prefix: "revisions/",
+        maxPages: 1,
+      },
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(4);
+    expect(mockSend.mock.calls[1][0]).toBeInstanceOf(DeleteObjectsCommand);
+    expect(mockSend.mock.calls[2][0]).toBeInstanceOf(DeleteObjectCommand);
+    expect(mockSend.mock.calls[3][0]).toBeInstanceOf(DeleteObjectCommand);
+    expect(result.deletedCount).toBe(1);
+    expect(result.failedCount).toBe(1);
+    expect(result.scannedPages).toBe(1);
+    expect(result.hasMore).toBe(false);
+    expect(result.nextCursor).toBeNull();
+    expect(db.auditEvent.create).toHaveBeenCalledTimes(1);
   });
 });

@@ -96,6 +96,9 @@ export type AdminStorageOrphansReportDto = {
   orphanCount: number;
   orphanBytes: number;
   sample: AdminStorageOrphanSampleDto[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  scannedPages: number;
   deletedCount?: number;
   failedCount?: number;
 };
@@ -104,4 +107,6 @@ export type CleanupStorageOrphansDto = {
   confirm?: unknown;
   graceHours?: unknown;
   prefix?: unknown;
+  cursor?: unknown;
+  maxPages?: unknown;
 };

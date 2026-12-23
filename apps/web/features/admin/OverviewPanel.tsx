@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -8,6 +8,7 @@ import {
   HardDrive,
   RefreshCw,
   RotateCcw,
+  Square,
   Trash2,
 } from "lucide-react";
 import { fetchJson } from "@/lib/http";
@@ -72,6 +73,9 @@ type StorageOrphansReport = {
   sample: Array<{ key: string; size: number; lastModified: string }>;
   deletedCount?: number;
   failedCount?: number;
+  nextCursor?: string | null;
+  hasMore?: boolean;
+  scannedPages?: number;
 };
 
 type JobRow = {
@@ -146,7 +150,15 @@ export function OverviewPanel() {
   const [orphansLoading, setOrphansLoading] = useState(false);
   const [orphansCleaning, setOrphansCleaning] = useState(false);
   const [orphansError, setOrphansError] = useState("");
+  const [orphansProgress, setOrphansProgress] = useState("");
   const [confirmCleanup, setConfirmCleanup] = useState(false);
+  const orphansAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      orphansAbortRef.current?.abort();
+    };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -219,74 +231,219 @@ export function OverviewPanel() {
     }
   }
 
+  function stopOrphansOperation() {
+    orphansAbortRef.current?.abort();
+  }
+
+  function mergeOrphanSamples(
+    existing: StorageOrphansReport["sample"],
+    incoming: StorageOrphansReport["sample"],
+  ): StorageOrphansReport["sample"] {
+    const byKey = new Map<string, StorageOrphansReport["sample"][number]>();
+    for (const item of existing) {
+      byKey.set(item.key, item);
+    }
+    for (const item of incoming) {
+      byKey.set(item.key, item);
+    }
+    return Array.from(byKey.values())
+      .sort((a, b) => b.size - a.size)
+      .slice(0, 30);
+  }
+
   async function auditOrphans() {
+    orphansAbortRef.current?.abort();
+    const controller = new AbortController();
+    orphansAbortRef.current = controller;
+
     setOrphansLoading(true);
     setOrphansError("");
+    setOrphansProgress("Iniciando auditoría…");
     setConfirmCleanup(false);
+
+    let cursor: string | null = null;
+    let accumulated: StorageOrphansReport | null = null;
+
     try {
-      const params = new URLSearchParams({
-        graceHours: String(graceHours),
-        prefix: orphanPrefix,
-      });
-      const report = await fetchJson<StorageOrphansReport>(
-        `/api/admin/storage/orphans?${params.toString()}`,
-      );
-      setOrphansReport(report);
+      do {
+        const params = new URLSearchParams({
+          graceHours: String(graceHours),
+          prefix: orphanPrefix,
+          maxPages: "12",
+        });
+        if (cursor) {
+          params.set("cursor", cursor);
+        }
+        const chunk = await fetchJson<StorageOrphansReport>(
+          `/api/admin/storage/orphans?${params.toString()}`,
+          {},
+          controller.signal,
+        );
+        if (!accumulated) {
+          accumulated = {
+            ...chunk,
+            sample: mergeOrphanSamples([], chunk.sample),
+          };
+        } else {
+          accumulated = {
+            ...chunk,
+            totalObjects: accumulated.totalObjects + chunk.totalObjects,
+            totalBytes: accumulated.totalBytes + chunk.totalBytes,
+            referencedCount: chunk.referencedCount,
+            orphanCount: accumulated.orphanCount + chunk.orphanCount,
+            orphanBytes: accumulated.orphanBytes + chunk.orphanBytes,
+            scannedPages:
+              (accumulated.scannedPages ?? 0) + (chunk.scannedPages ?? 0),
+            sample: mergeOrphanSamples(accumulated.sample, chunk.sample),
+          };
+        }
+        setOrphansReport(accumulated);
+        setOrphansProgress(
+          `Auditando… ${accumulated.totalObjects.toLocaleString("es")} objetos revisados`,
+        );
+        cursor = chunk.hasMore ? (chunk.nextCursor ?? null) : null;
+      } while (cursor);
+
+      setOrphansProgress("");
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "No se pudo auditar el almacenamiento S3.";
-      setOrphansError(msg);
-      sileo.error({ title: msg });
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === "AbortError")
+      ) {
+        const checked = accumulated?.totalObjects ?? 0;
+        setOrphansProgress(
+          `Auditoría detenida en ${checked.toLocaleString("es")} objetos.`,
+        );
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "No se pudo auditar el almacenamiento S3.";
+        setOrphansProgress("");
+        setOrphansError(msg);
+        sileo.error({ title: msg });
+      }
     } finally {
+      if (orphansAbortRef.current === controller) {
+        orphansAbortRef.current = null;
+      }
       setOrphansLoading(false);
     }
   }
 
   async function cleanupOrphans() {
     if (!orphansReport) return;
+    orphansAbortRef.current?.abort();
+    const controller = new AbortController();
+    orphansAbortRef.current = controller;
+
     setOrphansCleaning(true);
     setOrphansError("");
+    setOrphansProgress("Eliminando huérfanos…");
+
     const targetGraceHours = orphansReport.graceHours;
     const targetPrefix = orphansReport.prefix;
-    const estimatedBytes = orphansReport.orphanBytes;
+    let cursor: string | null = null;
+    let totalDeleted = 0;
+    let totalFailed = 0;
+    let totalFreedBytes = 0;
+    let scannedBytes = 0;
+    let lastChunk: StorageOrphansReport | null = null;
+
     try {
-      const result = await fetchJson<StorageOrphansReport>(
-        "/api/admin/storage/orphans/cleanup",
-        {
-          method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-kornhwa": "admin",
-          },
-          body: JSON.stringify({
-            confirm: "DELETE_ORPHANS",
-            graceHours: targetGraceHours,
-            prefix: targetPrefix,
-          }),
-        },
-      );
-      setOrphansReport(result);
+      do {
+        const body: Record<string, unknown> = {
+          confirm: "DELETE_ORPHANS",
+          graceHours: targetGraceHours,
+          prefix: targetPrefix,
+          maxPages: 12,
+          ...(cursor ? { cursor } : {}),
+        };
+        const chunk: StorageOrphansReport =
+          await fetchJson<StorageOrphansReport>(
+            "/api/admin/storage/orphans/cleanup",
+            {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-kornhwa": "admin",
+              },
+              body: JSON.stringify(body),
+            },
+            controller.signal,
+          );
+        lastChunk = chunk;
+        const chunkDeleted = chunk.deletedCount ?? 0;
+        const chunkFailed = chunk.failedCount ?? 0;
+        totalDeleted += chunkDeleted;
+        totalFailed += chunkFailed;
+        scannedBytes += chunk.totalBytes ?? 0;
+        if (chunkDeleted > 0) {
+          if (chunkFailed === 0) {
+            totalFreedBytes += chunk.orphanBytes;
+          } else {
+            const totalAttempted = chunkDeleted + chunkFailed;
+            totalFreedBytes += Math.round(
+              chunk.orphanBytes * (chunkDeleted / totalAttempted),
+            );
+          }
+        }
+        setOrphansProgress(
+          `Eliminando huérfanos… ${totalDeleted.toLocaleString("es")} eliminados (${formatBytes(scannedBytes)} revisados)…`,
+        );
+        cursor = chunk.hasMore ? (chunk.nextCursor ?? null) : null;
+      } while (cursor);
+
+      setOrphansReport({
+        ...(lastChunk ?? orphansReport),
+        orphanCount: totalFailed,
+        orphanBytes: totalFailed === 0 ? 0 : (lastChunk?.orphanBytes ?? 0),
+        deletedCount: totalDeleted,
+        failedCount: totalFailed,
+        sample: totalFailed === 0 ? [] : (lastChunk?.sample ?? []),
+        nextCursor: null,
+        hasMore: false,
+      });
       setConfirmCleanup(false);
-      const deleted = result.deletedCount ?? 0;
-      const failed = result.failedCount ?? 0;
-      const recovered = formatBytes(
-        Math.max(0, estimatedBytes - result.orphanBytes),
-      );
+      setOrphansProgress("");
+      const recovered = formatBytes(totalFreedBytes);
       sileo.success({
-        title: `Limpieza completada: ${deleted} eliminados (${recovered} recuperados)${
-          failed > 0 ? ` · ${failed} con fallo` : ""
+        title: `Limpieza completada: ${totalDeleted} eliminados (${recovered} recuperados)${
+          totalFailed > 0 ? ` · ${totalFailed} con fallo` : ""
         }`,
       });
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "No se pudieron eliminar los objetos huérfanos.";
-      setOrphansError(msg);
-      sileo.error({ title: msg });
+      if (
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === "AbortError")
+      ) {
+        if (totalDeleted > 0 || totalFailed > 0) {
+          setOrphansReport((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  deletedCount: totalDeleted,
+                  failedCount: totalFailed,
+                }
+              : prev,
+          );
+        }
+        setOrphansProgress(
+          `Limpieza detenida: ${totalDeleted.toLocaleString("es")} eliminados (${formatBytes(totalFreedBytes)} recuperados).`,
+        );
+      } else {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "No se pudieron eliminar los objetos huérfanos.";
+        setOrphansProgress("");
+        setOrphansError(msg);
+        sileo.error({ title: msg });
+      }
     } finally {
+      if (orphansAbortRef.current === controller) {
+        orphansAbortRef.current = null;
+      }
       setOrphansCleaning(false);
     }
   }
@@ -613,7 +770,27 @@ export function OverviewPanel() {
               />
               {orphansLoading ? "Auditando…" : "Auditar huérfanos"}
             </button>
+
+            {(orphansLoading || orphansCleaning) && (
+              <button
+                type="button"
+                className="admin-btn-secondary inline-flex items-center justify-center gap-1.5 max-[641px]:w-full"
+                onClick={stopOrphansOperation}
+              >
+                <Square size={12} />
+                Detener
+              </button>
+            )}
           </div>
+
+          {orphansProgress && (
+            <p
+              className="m-0 rounded-[10px] border border-white/10 bg-[#171622] px-3 py-2 text-[13px] text-[#d4cfe3]"
+              role="status"
+            >
+              {orphansProgress}
+            </p>
+          )}
 
           {orphansError && (
             <p className="admin-alert m-0" role="alert">

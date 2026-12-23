@@ -185,8 +185,16 @@ export class AdminController {
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Query("graceHours") graceHours?: string,
     @Query("prefix") prefix?: string,
+    @Query("cursor") cursor?: string,
+    @Query("maxPages") maxPages?: string,
   ): Promise<AdminStorageOrphansReportDto> {
-    return this.service.auditStorageOrphans(headers, graceHours, prefix);
+    return this.service.auditStorageOrphans(
+      headers,
+      graceHours,
+      prefix,
+      cursor,
+      maxPages,
+    );
   }
 
   @Post("storage/orphans/cleanup")
