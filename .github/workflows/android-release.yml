@@ -1,0 +1,169 @@
+name: Android Release APK
+
+on:
+  push:
+    tags:
+      - "android-v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión semántica (ej. 0.1.0) — creará el tag android-v<version>"
+        required: true
+        type: string
+      prerelease:
+        description: "Marcar como pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Compilar APK y publicar Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolver versión y tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            RAW="${{ github.event.inputs.version }}"
+            VERSION="${RAW#android-v}"
+            VERSION="${VERSION#v}"
+            TAG="android-v${VERSION}"
+            PRERELEASE="${{ github.event.inputs.prerelease }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#android-v}"
+            VERSION="${VERSION#v}"
+            PRERELEASE="false"
+            if [[ "$VERSION" == *-* ]]; then
+              PRERELEASE="true"
+            fi
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Versión no válida: ${VERSION}. Usa formato semántico como 0.1.0" >&2
+            exit 1
+          fi
+
+          CORE="${VERSION%%-*}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CORE"
+          VERSION_CODE=$(( 10#$MAJOR * 10000 + 10#$MINOR * 100 + 10#$PATCH ))
+          if (( VERSION_CODE < 1 )); then
+            VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Configurar JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Preparar firma Release (opcional)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "$KEYSTORE_B64" ]]; then
+            KEYSTORE_FILE="${RUNNER_TEMP}/kornhwa-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "keystore_path=${KEYSTORE_FILE}" >> "$GITHUB_OUTPUT"
+            echo "signed_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "signed_release=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compilar APK Release
+        working-directory: apps/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleRelease \
+            -PversionName="${{ steps.meta.outputs.version }}" \
+            -PversionCode="${{ steps.meta.outputs.version_code }}" \
+            --no-daemon
+
+      - name: Empaquetar APK y calcular SHA-256
+        id: package
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          SRC_APK="$(find apps/android/app/build/outputs/apk/release -maxdepth 2 -name '*.apk' | head -n 1)"
+          if [[ -z "$SRC_APK" || ! -f "$SRC_APK" ]]; then
+            echo "No se encontró ningún APK compilado en apps/android/app/build/outputs/apk/release" >&2
+            exit 1
+          fi
+          mkdir -p release-assets
+          OUT_APK="release-assets/Kornhwa-${TAG}.apk"
+          cp "$SRC_APK" "$OUT_APK"
+          (cd release-assets && sha256sum "Kornhwa-${TAG}.apk" > "Kornhwa-${TAG}.apk.sha256")
+          SHA="$(awk '{print $1}' "release-assets/Kornhwa-${TAG}.apk.sha256")"
+          SIZE="$(du -h "$OUT_APK" | awk '{print $1}')"
+          echo "apk_path=${OUT_APK}" >> "$GITHUB_OUTPUT"
+          echo "sha_path=release-assets/Kornhwa-${TAG}.apk.sha256" >> "$GITHUB_OUTPUT"
+          echo "sha256=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "size=${SIZE}" >> "$GITHUB_OUTPUT"
+
+      - name: Generar changelog automático
+        shell: bash
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          PREV_TAG="$(git tag --list 'android-v*' --sort=-v:refname | grep -Fxv "$TAG" | head -n 1 || true)"
+
+          {
+            echo "## Kornhwa para Android — ${TAG}"
+            echo ""
+            echo "### Descarga e instalación"
+            echo "1. Descarga **\`Kornhwa-${TAG}.apk\`** (${{ steps.package.outputs.size }}) desde los archivos adjuntos de esta release."
+            echo "2. Abre el archivo en tu teléfono Android (Android 8.0 o superior) y autoriza la instalación desde fuentes desconocidas si el sistema lo solicita."
+            echo ""
+            echo "- **SHA-256:** \`${{ steps.package.outputs.sha256 }}\`"
+            if [[ "${{ steps.signing.outputs.signed_release }}" == "true" ]]; then
+              echo "- **Firma:** Keystore oficial de release"
+            else
+              echo "- **Firma:** Firma temporal de prueba (configura los secrets \`ANDROID_KEYSTORE_*\` en GitHub para firma oficial estable entre actualizaciones)"
+            fi
+            echo ""
+            echo "### Cambios incluidos"
+            if [[ -n "$PREV_TAG" ]]; then
+              echo "_Desde \`${PREV_TAG}\` hasta \`${TAG}\`:_"
+              echo ""
+              git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s (\`%h\`)" -- apps/android apps/api/src/modules/auth apps/api/src/modules/downloads
+            else
+              git log -n 20 --no-merges --pretty=format:"- %s (\`%h\`)" -- apps/android
+            fi
+            echo ""
+          } > release-notes.md
+
+      - name: Publicar GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Kornhwa Android ${{ steps.meta.outputs.tag }}
+          body_path: release-notes.md
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          files: |
+            ${{ steps.package.outputs.apk_path }}
+            ${{ steps.package.outputs.sha_path }}
