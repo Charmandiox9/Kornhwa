@@ -9,9 +9,11 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.DownloadForOffline
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -35,10 +38,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cl.didg.kornhwa.BuildConfig
+import cl.didg.kornhwa.data.downloads.DownloadManager
+import cl.didg.kornhwa.data.local.OfflineStore
 import cl.didg.kornhwa.data.local.SessionStore
 import cl.didg.kornhwa.data.remote.ApiClient
 import cl.didg.kornhwa.data.remote.MeResponse
 import cl.didg.kornhwa.ui.screens.CatalogScreen
+import cl.didg.kornhwa.ui.screens.DownloadsScreen
 import cl.didg.kornhwa.ui.screens.HomeScreen
 import cl.didg.kornhwa.ui.screens.LibraryScreen
 import cl.didg.kornhwa.ui.screens.ProfileScreen
@@ -62,6 +68,7 @@ private val bottomTabs = listOf(
     BottomTab("home", "Inicio", Icons.Filled.Home, Icons.Outlined.Home),
     BottomTab("catalog", "Catálogo", Icons.Filled.GridView, Icons.Outlined.GridView),
     BottomTab("library", "Biblioteca", Icons.Filled.Bookmarks, Icons.Outlined.Bookmarks),
+    BottomTab("downloads", "Descargas", Icons.Rounded.DownloadForOffline, Icons.Outlined.DownloadForOffline),
     BottomTab("profile", "Perfil", Icons.Filled.Person, Icons.Outlined.Person),
 )
 
@@ -73,6 +80,10 @@ fun KornhwaApp(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    val appContext = LocalContext.current.applicationContext
+    val offlineStore = remember(appContext) { OfflineStore.getInstance(appContext) }
+    val downloadManager = remember(appContext) { DownloadManager(appContext) }
 
     var baseUrl by remember { mutableStateOf(BuildConfig.DEFAULT_API_URL) }
     var currentUser by remember { mutableStateOf<MeResponse?>(null) }
@@ -182,6 +193,15 @@ fun KornhwaApp(
                         },
                     )
                 }
+                composable("downloads") {
+                    DownloadsScreen(
+                        baseUrl = baseUrl,
+                        offlineStore = offlineStore,
+                        downloadManager = downloadManager,
+                        onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
+                        onWorkClick = { workId -> navController.navigate("work/$workId") },
+                    )
+                }
                 composable("profile") {
                     ProfileScreen(
                         apiClient = apiClient,
@@ -217,8 +237,20 @@ fun KornhwaApp(
                         apiClient = apiClient,
                         baseUrl = baseUrl,
                         workId = workId,
+                        isAuthenticated = currentUser != null,
+                        offlineStore = offlineStore,
+                        downloadManager = downloadManager,
                         onBack = { navController.popBackStack() },
                         onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
+                        onGoToLogin = {
+                            navController.navigate("profile") {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
                     )
                 }
                 composable(
@@ -229,6 +261,7 @@ fun KornhwaApp(
                     ReaderScreen(
                         apiClient = apiClient,
                         sessionStore = sessionStore,
+                        offlineStore = offlineStore,
                         baseUrl = baseUrl,
                         chapterId = chapterId,
                         onBack = { navController.popBackStack() },

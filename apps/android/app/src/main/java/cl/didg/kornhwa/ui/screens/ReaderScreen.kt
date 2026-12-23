@@ -86,10 +86,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cl.didg.kornhwa.data.local.OfflineStore
 import cl.didg.kornhwa.data.local.SessionStore
 import cl.didg.kornhwa.data.remote.ApiClient
 import cl.didg.kornhwa.data.remote.ChapterReadResponse
 import cl.didg.kornhwa.data.remote.ReaderPageDto
+import cl.didg.kornhwa.data.remote.ReaderWorkDto
 import cl.didg.kornhwa.data.remote.UpdateProgressRequest
 import cl.didg.kornhwa.ui.components.EmptyState
 import cl.didg.kornhwa.ui.components.ErrorState
@@ -99,6 +101,7 @@ import cl.didg.kornhwa.ui.theme.Ink
 import cl.didg.kornhwa.ui.theme.Line
 import cl.didg.kornhwa.ui.theme.Muted
 import cl.didg.kornhwa.ui.theme.Primary
+import cl.didg.kornhwa.ui.theme.Success
 import cl.didg.kornhwa.ui.theme.Surface
 import cl.didg.kornhwa.ui.theme.SurfaceRaised
 import coil3.compose.SubcomposeAsyncImage
@@ -106,6 +109,7 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.math.roundToInt
 
 private val ReaderBackground = Color(0xFF0A0A0E)
@@ -150,6 +154,7 @@ private fun clampPanOffset(
 fun ReaderScreen(
     apiClient: ApiClient,
     sessionStore: SessionStore,
+    offlineStore: OfflineStore,
     baseUrl: String,
     chapterId: String,
     onBack: () -> Unit,
@@ -161,6 +166,8 @@ fun ReaderScreen(
     var isLoading by remember(chapterId) { mutableStateOf(true) }
     var errorMessage by remember(chapterId) { mutableStateOf<String?>(null) }
     var chapter by remember(chapterId) { mutableStateOf<ChapterReadResponse?>(null) }
+    var isOfflineMode by remember(chapterId) { mutableStateOf(false) }
+    var offlineFilesByPageId by remember(chapterId) { mutableStateOf<Map<String, File>>(emptyMap()) }
 
     var readerMode by remember(chapterId) { mutableStateOf(ReaderMode.CONTINUOUS) }
     var dimLevel by remember { mutableFloatStateOf(0f) }
@@ -191,7 +198,42 @@ fun ReaderScreen(
         isLoading = true
         errorMessage = null
         runCatching {
-            val loadedChapter = apiClient.api().chapterRead(chapterId)
+            val offline = offlineStore.getChapter(chapterId)
+            val useOffline = offline != null && offlineStore.areChapterFilesPresent(offline)
+
+            val loadedChapter: ChapterReadResponse
+            if (useOffline && offline != null) {
+                loadedChapter = ChapterReadResponse(
+                    id = offline.chapterId,
+                    number = offline.chapterNumber,
+                    title = offline.chapterTitle,
+                    work = ReaderWorkDto(
+                        id = offline.workId,
+                        title = offline.workTitle,
+                        type = offline.workType,
+                        coverUrl = offline.workCoverUrl,
+                    ),
+                    prevChapterId = offline.prevChapterId,
+                    nextChapterId = offline.nextChapterId,
+                    pages = offline.pages.map { p ->
+                        ReaderPageDto(
+                            id = p.id,
+                            stableId = p.stableId,
+                            width = p.width,
+                            height = p.height,
+                        )
+                    },
+                )
+                offlineFilesByPageId = offline.pages.associate { p ->
+                    p.id to offlineStore.pageFile(chapterId, p.fileName)
+                }
+                isOfflineMode = true
+            } else {
+                loadedChapter = apiClient.api().chapterRead(chapterId)
+                offlineFilesByPageId = emptyMap()
+                isOfflineMode = false
+            }
+
             val savedMode = sessionStore.getReaderMode(loadedChapter.work.id)
             val savedDim = sessionStore.getReaderDim()
             val savedKeepScreenOn = sessionStore.getReaderKeepScreenOn()
@@ -471,6 +513,7 @@ fun ReaderScreen(
                                 ReaderPageImage(
                                     baseUrl = baseUrl,
                                     page = page,
+                                    localFile = offlineFilesByPageId[page.id],
                                     pageNumber = index + 1,
                                     retryCount = retryCount,
                                     contentScale = ContentScale.FillWidth,
@@ -577,6 +620,7 @@ fun ReaderScreen(
                                 ReaderPageImage(
                                     baseUrl = baseUrl,
                                     page = page,
+                                    localFile = offlineFilesByPageId[page.id],
                                     pageNumber = pageIndex + 1,
                                     retryCount = retryCount,
                                     contentScale = ContentScale.Fit,
@@ -624,13 +668,41 @@ fun ReaderScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text(
-                                text = "Cap. ${loaded.number} · Pág. ${currentPageIndex + 1} / ${pages.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = "Cap. ${loaded.number} · Pág. ${currentPageIndex + 1} / ${pages.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (isOfflineMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(
+                                                color = Success.copy(alpha = 0.18f),
+                                                shape = RoundedCornerShape(6.dp),
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                color = Success.copy(alpha = 0.45f),
+                                                shape = RoundedCornerShape(6.dp),
+                                            )
+                                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                                    ) {
+                                        Text(
+                                            text = "Offline",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = Success,
+                                        )
+                                    }
+                                }
+                            }
                         }
                         IconButton(onClick = { showSettingsSheet = true }) {
                             Icon(
@@ -899,6 +971,7 @@ private fun ReaderMinimalTopBar(
 private fun ReaderPageImage(
     baseUrl: String,
     page: ReaderPageDto,
+    localFile: File?,
     pageNumber: Int,
     retryCount: Int,
     contentScale: ContentScale,
@@ -906,12 +979,16 @@ private fun ReaderPageImage(
     onRetry: () -> Unit,
 ) {
     val context = LocalContext.current
-    val imageUrl = "${baseUrl.trimEnd('/')}/api/media/pages/${page.id}"
-    val request = remember(imageUrl, retryCount) {
+    val dataSource: Any = localFile ?: "${baseUrl.trimEnd('/')}/api/media/pages/${page.id}"
+    val request = remember(dataSource, retryCount) {
         ImageRequest.Builder(context)
-            .data(imageUrl)
-            .memoryCacheKey("${page.id}_$retryCount")
-            .diskCacheKey(page.id)
+            .data(dataSource)
+            .memoryCacheKey("${page.id}_${localFile != null}_$retryCount")
+            .apply {
+                if (localFile == null) {
+                    diskCacheKey(page.id)
+                }
+            }
             .crossfade(false)
             .build()
     }

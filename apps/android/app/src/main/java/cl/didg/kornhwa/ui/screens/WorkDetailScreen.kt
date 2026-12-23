@@ -1,5 +1,6 @@
 package cl.didg.kornhwa.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,13 +25,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -46,6 +54,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cl.didg.kornhwa.data.downloads.DownloadManager
+import cl.didg.kornhwa.data.downloads.DownloadState
+import cl.didg.kornhwa.data.downloads.DownloadTaskStatus
+import cl.didg.kornhwa.data.local.OfflineStore
 import cl.didg.kornhwa.data.remote.ApiClient
 import cl.didg.kornhwa.data.remote.ChapterSummaryDto
 import cl.didg.kornhwa.data.remote.WorkDetailDto
@@ -63,6 +76,7 @@ import cl.didg.kornhwa.ui.theme.Ink
 import cl.didg.kornhwa.ui.theme.Line
 import cl.didg.kornhwa.ui.theme.Muted
 import cl.didg.kornhwa.ui.theme.Primary
+import cl.didg.kornhwa.ui.theme.Success
 import cl.didg.kornhwa.ui.theme.Surface
 import cl.didg.kornhwa.ui.theme.SurfaceRaised
 import kotlinx.coroutines.async
@@ -82,11 +96,24 @@ fun WorkDetailScreen(
     apiClient: ApiClient,
     baseUrl: String,
     workId: String,
+    isAuthenticated: Boolean,
+    offlineStore: OfflineStore,
+    downloadManager: DownloadManager,
     onBack: () -> Unit,
     onOpenChapter: (String) -> Unit,
+    onGoToLogin: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(WorkDetailUiState()) }
+    var selectedOfflineChapter by remember { mutableStateOf<ChapterSummaryDto?>(null) }
+
+    val offlineIndex by offlineStore.index.collectAsStateWithLifecycle()
+    val offlineChapterIds = remember(offlineIndex) {
+        offlineIndex.chapters.map { it.chapterId }.toSet()
+    }
+    val activeDownloads by downloadManager.activeDownloads.collectAsStateWithLifecycle(
+        initialValue = emptyMap(),
+    )
 
     suspend fun loadWork() {
         state = state.copy(isLoading = true, error = null)
@@ -263,24 +290,110 @@ fun WorkDetailScreen(
                     if (state.chapters.isNotEmpty()) {
                         item {
                             val firstChapter = state.chapters.last()
-                            Button(
-                                onClick = { onOpenChapter(firstChapter.id) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Primary,
-                                    contentColor = Ink,
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MenuBook,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(text = "Leer capítulo ${firstChapter.number}")
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = { onOpenChapter(firstChapter.id) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Primary,
+                                        contentColor = Ink,
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MenuBook,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(text = "Leer capítulo ${firstChapter.number}")
+                                }
+
+                                if (detail.downloadsEnabled) {
+                                    if (isAuthenticated) {
+                                        val pendingChapterIds = state.chapters
+                                            .map { it.id }
+                                            .filterNot { it in offlineChapterIds }
+                                        val allDownloaded = pendingChapterIds.isEmpty()
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (!allDownloaded) {
+                                                    downloadManager.enqueueChapters(pendingChapterIds)
+                                                }
+                                            },
+                                            enabled = !allDownloaded,
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (allDownloaded) Success.copy(alpha = 0.5f) else Line,
+                                            ),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                contentColor = Ink,
+                                                disabledContentColor = Success,
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(46.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (allDownloaded) {
+                                                    Icons.Rounded.CheckCircle
+                                                } else {
+                                                    Icons.Rounded.Download
+                                                },
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (allDownloaded) {
+                                                    "Obra descargada"
+                                                } else {
+                                                    "Descargar obra (${pendingChapterIds.size})"
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Surface)
+                                                .border(1.dp, Line, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = null,
+                                                tint = Accent,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Text(
+                                                text = "Inicia sesión para descargar capítulos o la obra completa.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Muted,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            TextButton(
+                                                onClick = onGoToLogin,
+                                                colors = ButtonDefaults.textButtonColors(contentColor = Accent),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                            ) {
+                                                Text(
+                                                    text = "Iniciar sesión",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -313,15 +426,69 @@ fun WorkDetailScreen(
                         }
                     } else {
                         items(state.chapters, key = { it.id }) { chapter ->
+                            val isDownloaded = chapter.id in offlineChapterIds
+                            val taskStatus = activeDownloads[chapter.id]
                             ChapterRow(
                                 chapter = chapter,
+                                showDownloadAction = detail.downloadsEnabled && isAuthenticated,
+                                isDownloaded = isDownloaded,
+                                taskStatus = taskStatus,
                                 onClick = { onOpenChapter(chapter.id) },
+                                onDownloadClick = {
+                                    when {
+                                        isDownloaded -> selectedOfflineChapter = chapter
+                                        taskStatus?.state == DownloadState.QUEUED ||
+                                            taskStatus?.state == DownloadState.DOWNLOADING -> {
+                                            downloadManager.cancelChapter(chapter.id)
+                                        }
+                                        taskStatus?.state == DownloadState.FAILED -> {
+                                            downloadManager.retryChapter(chapter.id)
+                                        }
+                                        else -> downloadManager.enqueueChapter(chapter.id)
+                                    }
+                                },
                             )
                         }
                     }
                 }
             }
         }
+    }
+
+    val offlineDialogChapter = selectedOfflineChapter
+    if (offlineDialogChapter != null) {
+        AlertDialog(
+            onDismissRequest = { selectedOfflineChapter = null },
+            containerColor = SurfaceRaised,
+            titleContentColor = Ink,
+            textContentColor = Muted,
+            title = { Text("Capítulo ${offlineDialogChapter.number} descargado") },
+            text = {
+                Text("Este capítulo está guardado en el dispositivo y listo para leer sin conexión.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        selectedOfflineChapter = null
+                        onOpenChapter(offlineDialogChapter.id)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Accent),
+                ) {
+                    Text("Leer offline")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        selectedOfflineChapter = null
+                        scope.launch { offlineStore.deleteChapter(offlineDialogChapter.id) }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = Danger),
+                ) {
+                    Text("Eliminar")
+                }
+            },
+        )
     }
 }
 
@@ -361,7 +528,11 @@ private fun MetadataPill(
 @Composable
 private fun ChapterRow(
     chapter: ChapterSummaryDto,
+    showDownloadAction: Boolean,
+    isDownloaded: Boolean,
+    taskStatus: DownloadTaskStatus?,
     onClick: () -> Unit,
+    onDownloadClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -370,7 +541,7 @@ private fun ChapterRow(
             .background(Surface)
             .border(1.dp, Line, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -391,11 +562,69 @@ private fun ChapterRow(
                 )
             }
         }
-        Icon(
-            imageVector = Icons.Outlined.MenuBook,
-            contentDescription = "Leer capítulo",
-            tint = Accent,
-            modifier = Modifier.size(20.dp),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showDownloadAction) {
+                IconButton(onClick = onDownloadClick) {
+                    when {
+                        isDownloaded -> Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "Capítulo descargado",
+                            tint = Success,
+                            modifier = Modifier.size(20.dp),
+                        )
+
+                        taskStatus?.state == DownloadState.DOWNLOADING -> {
+                            if (taskStatus.progress > 0) {
+                                CircularProgressIndicator(
+                                    progress = { (taskStatus.progress / 100f).coerceIn(0f, 1f) },
+                                    color = Accent,
+                                    trackColor = SurfaceRaised,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    color = Accent,
+                                    trackColor = SurfaceRaised,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+
+                        taskStatus?.state == DownloadState.QUEUED -> {
+                            CircularProgressIndicator(
+                                color = Muted,
+                                trackColor = SurfaceRaised,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        taskStatus?.state == DownloadState.FAILED -> Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Reintentar descarga",
+                            tint = Danger,
+                            modifier = Modifier.size(20.dp),
+                        )
+
+                        else -> Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Descargar capítulo",
+                            tint = Muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            Icon(
+                imageVector = Icons.Outlined.MenuBook,
+                contentDescription = "Leer capítulo",
+                tint = Accent,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(20.dp),
+            )
+        }
     }
 }
