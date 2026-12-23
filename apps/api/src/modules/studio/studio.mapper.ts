@@ -69,8 +69,17 @@ export type StudioJobDto = {
   id: string;
   status: string;
   errorCode: string | null;
+  errorMessage?: string | null;
   progress?: { done: number; total: number } | null;
 };
+
+export function extractJobErrorMessage(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const raw = (payload as { lastError?: unknown }).lastError;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().slice(0, 300);
+  return trimmed.length > 0 ? trimmed : null;
+}
 
 export function extractJobProgress(
   payload: unknown,

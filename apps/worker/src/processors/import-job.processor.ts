@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import type { PrismaClient } from "@kornhwa/database";
+import type { Prisma, PrismaClient } from "@kornhwa/database";
 import type { Queue } from "bullmq";
 import {
   DeleteObjectCommand,
@@ -37,6 +37,7 @@ type UploadedPayload = {
   files: InputFile[];
   replacePageId?: string;
   progress?: unknown;
+  lastError?: string;
 };
 type RemotePayload = {
   kind: "remote-images";
@@ -46,6 +47,7 @@ type RemotePayload = {
   chapterNumber?: string;
   coverUrl?: string;
   progress?: unknown;
+  lastError?: string;
 };
 export type JobPayload = UploadedPayload | RemotePayload;
 
@@ -563,6 +565,14 @@ export function createImportJobProcessor(deps: {
       if (committedCoverKey) uploadedCoverKey = null;
     } catch (error) {
       const errorCode = extractErrorCode(error);
+      const errorMessage =
+        error instanceof Error
+          ? error.message.trim().slice(0, 300)
+          : String(error).trim().slice(0, 300);
+      const { lastError: _previousError, ...basePayload } = stored;
+      const errorPayload = (
+        errorMessage ? { ...basePayload, lastError: errorMessage } : basePayload
+      ) as Prisma.InputJsonValue;
       const shouldRetry =
         !isTerminalError(errorCode) && claimedAttempt < config.jobMaxAttempts;
       if (shouldRetry) {
@@ -573,7 +583,7 @@ export function createImportJobProcessor(deps: {
         );
         await db.job.updateMany({
           where: { id, status: "RUNNING", attempts: claimedAttempt },
-          data: { status: "QUEUED", errorCode },
+          data: { status: "QUEUED", errorCode, payload: errorPayload },
         });
         await queue.add(
           "process",
@@ -591,7 +601,7 @@ export function createImportJobProcessor(deps: {
       await db.$transaction(async (tx) => {
         const failed = await tx.job.updateMany({
           where: { id, status: "RUNNING", attempts: claimedAttempt },
-          data: { status: "FAILED", errorCode },
+          data: { status: "FAILED", errorCode, payload: errorPayload },
         });
         if (failed.count !== 1) return;
         await tx.chapterRevision.updateMany({

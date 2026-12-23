@@ -25,7 +25,11 @@ import {
 } from "../../infrastructure/storage/object-storage";
 import { saveChapterCover } from "../../infrastructure/storage/covers";
 import { StudioAccessService } from "./studio-access.service";
-import { chapterDto, extractJobProgress } from "./studio.mapper";
+import {
+  chapterDto,
+  extractJobErrorMessage,
+  extractJobProgress,
+} from "./studio.mapper";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 @Injectable()
@@ -79,6 +83,7 @@ export class ChaptersService {
                 id: job.id,
                 status: job.status,
                 errorCode: job.errorCode,
+                errorMessage: extractJobErrorMessage(job.payload),
                 progress: extractJobProgress(job.payload),
               }
             : null,
@@ -831,6 +836,18 @@ export class ChaptersService {
       });
       if (changed.count !== 1)
         throw new ConflictException("La revisión cambió.");
+      const retryPayload =
+        old.payload &&
+        typeof old.payload === "object" &&
+        !Array.isArray(old.payload)
+          ? (() => {
+              const { lastError: _lastError, ...rest } = old.payload as Record<
+                string,
+                unknown
+              >;
+              return rest;
+            })()
+          : old.payload;
       const job = await tx.job.create({
         data: {
           type: "IMPORT_PROCESSING",
@@ -839,7 +856,7 @@ export class ChaptersService {
           workId: c.workId,
           chapterId: id,
           revisionId: r.id,
-          payload: old.payload as Prisma.InputJsonValue,
+          payload: retryPayload as Prisma.InputJsonValue,
         },
       });
       if (!c.currentRevisionId)

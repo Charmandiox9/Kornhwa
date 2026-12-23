@@ -29,6 +29,7 @@ import {
   workLightInclude,
   StudioWorkDto,
   StudioJobDto,
+  extractJobErrorMessage,
   extractJobProgress,
   formatWork,
   formatLightWork,
@@ -69,7 +70,11 @@ export class WorksService {
         .filter((j): j is typeof j & { revisionId: string } => !!j.revisionId)
         .map(({ revisionId, payload, ...job }) => [
           revisionId,
-          { ...job, progress: extractJobProgress(payload) },
+          {
+            ...job,
+            errorMessage: extractJobErrorMessage(payload),
+            progress: extractJobProgress(payload),
+          },
         ]),
     );
   }
