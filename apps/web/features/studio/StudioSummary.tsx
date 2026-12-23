@@ -53,7 +53,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
   const { works, kpis } = model;
   const [errorsOpen, setErrorsOpen] = useState(false);
   const [activeErrorCode, setActiveErrorCode] = useState<string>("ALL");
-  const [collapsedWorkIds, setCollapsedWorkIds] = useState<Set<string>>(
+  const [expandedWorkIds, setExpandedWorkIds] = useState<Set<string>>(
     () => new Set(),
   );
   const [retryingWorkId, setRetryingWorkId] = useState<string | null>(null);
@@ -184,7 +184,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
   }
 
   function toggleWorkGroup(workId: string) {
-    setCollapsedWorkIds((prev) => {
+    setExpandedWorkIds((prev) => {
       const next = new Set(prev);
       if (next.has(workId)) {
         next.delete(workId);
@@ -354,7 +354,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
 
                   <div className="pub-error-groups">
                     {workGroups.map((group) => {
-                      const isExpanded = !collapsedWorkIds.has(group.workId);
+                      const isExpanded = expandedWorkIds.has(group.workId);
                       const isRetryingGroup = retryingWorkId === group.workId;
                       const panelId = `pub-error-group-${group.workId}`;
                       return (
