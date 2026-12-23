@@ -151,6 +151,7 @@ export function OverviewPanel() {
   const [orphansCleaning, setOrphansCleaning] = useState(false);
   const [orphansError, setOrphansError] = useState("");
   const [orphansProgress, setOrphansProgress] = useState("");
+  const [resumeCursor, setResumeCursor] = useState<string | null>(null);
   const [confirmCleanup, setConfirmCleanup] = useState(false);
   const orphansAbortRef = useRef<AbortController | null>(null);
 
@@ -251,32 +252,79 @@ export function OverviewPanel() {
       .slice(0, 30);
   }
 
-  async function auditOrphans() {
+  async function fetchWithRetry<T>(
+    run: () => Promise<T>,
+    signal: AbortSignal,
+    retries = 1,
+    delayMs = 800,
+  ): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        return await run();
+      } catch (err: unknown) {
+        if (
+          signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          throw err;
+        }
+        lastError = err;
+        if (attempt < retries) {
+          await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => {
+              signal.removeEventListener("abort", onAbort);
+              resolve();
+            }, delayMs);
+            const onAbort = () => {
+              clearTimeout(timer);
+              reject(new DOMException("Aborted", "AbortError"));
+            };
+            signal.addEventListener("abort", onAbort, { once: true });
+          });
+        }
+      }
+    }
+    throw lastError;
+  }
+
+  async function auditOrphans(startCursor?: string | null) {
     orphansAbortRef.current?.abort();
     const controller = new AbortController();
     orphansAbortRef.current = controller;
 
+    const isResuming = Boolean(startCursor && orphansReport);
     setOrphansLoading(true);
     setOrphansError("");
-    setOrphansProgress("Iniciando auditoría…");
+    setOrphansProgress(
+      isResuming ? "Continuando auditoría…" : "Iniciando auditoría…",
+    );
     setConfirmCleanup(false);
+    setResumeCursor(null);
 
-    let cursor: string | null = null;
-    let accumulated: StorageOrphansReport | null = null;
+    let cursor: string | null = isResuming ? (startCursor ?? null) : null;
+    let accumulated: StorageOrphansReport | null = isResuming
+      ? orphansReport
+      : null;
 
     try {
       do {
+        const currentCursor = cursor;
         const params = new URLSearchParams({
           graceHours: String(graceHours),
           prefix: orphanPrefix,
-          maxPages: "12",
+          maxPages: "4",
         });
-        if (cursor) {
-          params.set("cursor", cursor);
+        if (currentCursor) {
+          params.set("cursor", currentCursor);
         }
-        const chunk = await fetchJson<StorageOrphansReport>(
-          `/api/admin/storage/orphans?${params.toString()}`,
-          {},
+        const chunk = await fetchWithRetry(
+          () =>
+            fetchJson<StorageOrphansReport>(
+              `/api/admin/storage/orphans?${params.toString()}`,
+              {},
+              controller.signal,
+            ),
           controller.signal,
         );
         if (!accumulated) {
@@ -304,6 +352,7 @@ export function OverviewPanel() {
         cursor = chunk.hasMore ? (chunk.nextCursor ?? null) : null;
       } while (cursor);
 
+      setResumeCursor(null);
       setOrphansProgress("");
     } catch (err: unknown) {
       if (
@@ -311,6 +360,9 @@ export function OverviewPanel() {
         (err instanceof Error && err.name === "AbortError")
       ) {
         const checked = accumulated?.totalObjects ?? 0;
+        if (accumulated && cursor) {
+          setResumeCursor(cursor);
+        }
         setOrphansProgress(
           `Auditoría detenida en ${checked.toLocaleString("es")} objetos.`,
         );
@@ -319,6 +371,9 @@ export function OverviewPanel() {
           err instanceof Error
             ? err.message
             : "No se pudo auditar el almacenamiento S3.";
+        if (accumulated && cursor) {
+          setResumeCursor(cursor);
+        }
         setOrphansProgress("");
         setOrphansError(msg);
         sileo.error({ title: msg });
@@ -352,26 +407,30 @@ export function OverviewPanel() {
 
     try {
       do {
+        const currentCursor = cursor;
         const body: Record<string, unknown> = {
           confirm: "DELETE_ORPHANS",
           graceHours: targetGraceHours,
           prefix: targetPrefix,
-          maxPages: 12,
-          ...(cursor ? { cursor } : {}),
+          maxPages: 4,
+          ...(currentCursor ? { cursor: currentCursor } : {}),
         };
-        const chunk: StorageOrphansReport =
-          await fetchJson<StorageOrphansReport>(
-            "/api/admin/storage/orphans/cleanup",
-            {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                "x-kornhwa": "admin",
+        const chunk: StorageOrphansReport = await fetchWithRetry(
+          () =>
+            fetchJson<StorageOrphansReport>(
+              "/api/admin/storage/orphans/cleanup",
+              {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  "x-kornhwa": "admin",
+                },
+                body: JSON.stringify(body),
               },
-              body: JSON.stringify(body),
-            },
-            controller.signal,
-          );
+              controller.signal,
+            ),
+          controller.signal,
+        );
         lastChunk = chunk;
         const chunkDeleted = chunk.deletedCount ?? 0;
         const chunkFailed = chunk.failedCount ?? 0;
@@ -566,12 +625,12 @@ export function OverviewPanel() {
         )}
 
         {overview && (
-          <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-4">
+          <div className="min-w-0 overflow-hidden rounded-[12px] border border-white/10 bg-[#12111a] p-4">
             <strong className="mb-3 block text-[14px] text-[#f4f1fc]">
               Métricas de lectura (últimos 30 días)
             </strong>
             <div className="grid grid-cols-2 max-[820px]:grid-cols-1 gap-4">
-              <div className="min-w-0">
+              <div className="min-w-0 overflow-hidden">
                 <h3 className="m-0 mb-2.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9e99b0]">
                   Obras más leídas
                 </h3>
@@ -580,15 +639,15 @@ export function OverviewPanel() {
                     Sin lecturas registradas en los últimos 30 días.
                   </p>
                 ) : (
-                  <ol className="m-0 grid list-none gap-2 p-0">
+                  <ol className="m-0 grid min-w-0 list-none gap-2 overflow-hidden p-0">
                     {(overview.reading?.topWorks ?? [])
                       .slice(0, 5)
                       .map((w, idx) => (
                         <li
                           key={w.id}
-                          className="flex items-center justify-between gap-2.5 rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
+                          className="flex min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
                             <span className="w-6 shrink-0 text-[12px] font-semibold text-[#9e99b0]">
                               #{idx + 1}
                             </span>
@@ -609,12 +668,12 @@ export function OverviewPanel() {
                             )}
                             <Link
                               href={`/obra/${encodeURIComponent(w.id)}`}
-                              className="min-w-0 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
+                              className="min-w-0 flex-1 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
                             >
                               {w.title}
                             </Link>
                           </div>
-                          <span className="shrink-0 rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
+                          <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
                             {w.reads30d}{" "}
                             {w.reads30d === 1 ? "lectura" : "lecturas"}
                           </span>
@@ -624,7 +683,7 @@ export function OverviewPanel() {
                 )}
               </div>
 
-              <div className="min-w-0">
+              <div className="min-w-0 overflow-hidden">
                 <h3 className="m-0 mb-2.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9e99b0]">
                   Capítulos más vistos
                 </h3>
@@ -633,27 +692,27 @@ export function OverviewPanel() {
                     Sin capítulos leídos en los últimos 30 días.
                   </p>
                 ) : (
-                  <ol className="m-0 grid list-none gap-2 p-0">
+                  <ol className="m-0 grid min-w-0 list-none gap-2 overflow-hidden p-0">
                     {(overview.reading?.topChapters ?? [])
                       .slice(0, 5)
                       .map((c, idx) => (
                         <li
                           key={c.id}
-                          className="flex items-center justify-between gap-2.5 rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
+                          className="flex min-w-0 items-center justify-between gap-2.5 overflow-hidden rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden">
                             <span className="w-6 shrink-0 text-[12px] font-semibold text-[#9e99b0]">
                               #{idx + 1}
                             </span>
                             <Link
                               href={`/leer/${encodeURIComponent(c.id)}`}
-                              className="min-w-0 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
+                              className="min-w-0 flex-1 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
                             >
                               {c.workTitle} · Cap. {c.number}
                               {c.title ? ` · ${c.title}` : ""}
                             </Link>
                           </div>
-                          <span className="shrink-0 rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
+                          <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
                             {c.reads30d} {c.reads30d === 1 ? "vista" : "vistas"}
                           </span>
                         </li>
@@ -731,6 +790,7 @@ export function OverviewPanel() {
                 disabled={orphansLoading || orphansCleaning}
                 onChange={(e) => {
                   setGraceHours(Number(e.target.value));
+                  setResumeCursor(null);
                   setConfirmCleanup(false);
                 }}
               >
@@ -748,6 +808,7 @@ export function OverviewPanel() {
                 disabled={orphansLoading || orphansCleaning}
                 onChange={(e) => {
                   setOrphanPrefix(e.target.value);
+                  setResumeCursor(null);
                   setConfirmCleanup(false);
                 }}
               >
@@ -770,6 +831,17 @@ export function OverviewPanel() {
               />
               {orphansLoading ? "Auditando…" : "Auditar huérfanos"}
             </button>
+
+            {resumeCursor && !orphansLoading && !orphansCleaning && (
+              <button
+                type="button"
+                className="admin-btn-secondary inline-flex items-center justify-center gap-1.5 max-[641px]:w-full"
+                onClick={() => void auditOrphans(resumeCursor)}
+              >
+                <RefreshCw size={14} />
+                Continuar escaneo
+              </button>
+            )}
 
             {(orphansLoading || orphansCleaning) && (
               <button

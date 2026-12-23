@@ -84,6 +84,12 @@
 .work-chapters .lib-chapter-row {
   @apply border-line px-4 last:border-none hover:bg-white/5;
 }
+.work-chapters .lib-chapter-primary {
+  @apply flex min-w-0 flex-1 items-center gap-2.5;
+}
+.work-chapters .lib-chapter-actions {
+  @apply inline-flex flex-none items-center gap-2;
+}
 .work-chapters .lib-read-toggle {
   @apply min-h-11 border-white/15;
 }
@@ -152,26 +158,83 @@
   .work-intro select {
     width: 100%;
   }
-  .work-chapters .lib-chapter-link {
-    flex-basis: 100%;
+  .work-chapters .lib-chapters-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .work-chapters .lib-chapters-head > div {
+    width: 100%;
+    max-width: 100%;
+  }
+  .work-chapters .lib-chapters-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .work-chapters .lib-chapters-head label {
+    width: 100%;
+    min-width: 0;
+  }
+  .work-chapters .lib-chapters-controls .lib-read-toggle {
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .work-chapters input[type="search"] {
+    min-width: 0;
+    width: 100%;
+  }
+  .work-chapters .lib-chapter-list {
+    gap: 10px;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
   }
   .work-chapters .lib-chapter-row {
-    padding: 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-line);
+    border-radius: 16px;
+    background: var(--color-surface);
+  }
+  .work-chapters .lib-chapter-row:last-child {
+    border: 1px solid var(--color-line);
+  }
+  .work-chapters .lib-chapter-primary {
+    gap: 10px;
+  }
+  .work-chapters .lib-chapter-link {
+    padding: 2px 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .work-chapters .lib-chapter-thumb {
+    width: 46px;
+  }
+  .work-chapters .lib-chapter-meta {
+    flex-wrap: wrap;
     justify-content: flex-end;
+    gap: 6px;
+  }
+  .work-chapters .lib-chapter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .work-chapters .lib-chapter-actions .lib-read-toggle {
+    flex: 1 1 auto;
+    min-height: 40px;
+    justify-content: center;
+    padding-inline: 12px;
+    font-size: 12px;
   }
   .work-chapters .lib-read-toggle {
     font-size: 12px;
-  }
-  .work-chapters .lib-chapters-head > div {
-    flex-wrap: wrap;
-    max-width: 100%;
-  }
-  .work-chapters .lib-chapters-head label {
-    flex: 1;
-    min-width: 0;
-  }
-  .work-chapters input {
-    min-width: 0;
-    width: 100%;
   }
 }

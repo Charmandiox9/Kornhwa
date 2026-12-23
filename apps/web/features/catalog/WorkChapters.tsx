@@ -189,16 +189,16 @@ export function WorkChapters({
             </span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="lib-chapters-controls flex flex-wrap items-center gap-2">
           <label className="flex min-h-11 items-center gap-2 rounded-[10px] border border-white/15 bg-[#1b1a23] px-3 text-[13px]">
-            <Search size={15} className="text-[#9e99b0]" />
+            <Search size={15} className="shrink-0 text-[#9e99b0]" />
             <input
               type="search"
               aria-label="Buscar capítulo"
               placeholder="Buscar capítulo…"
               value={chapterQuery}
               onChange={(e) => setChapterQuery(e.target.value)}
-              className="w-36 border-0 bg-transparent outline-none placeholder:text-[#7f7a92] max-[641px]:w-28"
+              className="w-36 border-0 bg-transparent outline-none placeholder:text-[#7f7a92] max-[700px]:w-full"
             />
           </label>
           <button
@@ -322,101 +322,109 @@ export function WorkChapters({
                   className={`lib-chapter-row${isRead ? " is-read" : ""}`}
                   key={c.id}
                 >
-                  {canReadActions && work.downloadsEnabled && (
-                    <input
-                      type="checkbox"
-                      aria-label={`Seleccionar capítulo ${c.number} para descargar`}
-                      checked={isSelected}
-                      onChange={() =>
-                        setSelectedIds((prev) =>
-                          prev.includes(c.id)
-                            ? prev.filter((id) => id !== c.id)
-                            : [...prev, c.id],
-                        )
-                      }
-                      className="ml-2 size-4 shrink-0 accent-violet-400"
-                    />
-                  )}
-                  <a className="lib-chapter-link" href={"/leer/" + c.id}>
-                    <span className="lib-chapter-main">
-                      <span className="lib-chapter-thumb">
-                        {chapterCoverSrc ? (
-                          <img src={chapterCoverSrc} alt="" loading="lazy" />
-                        ) : (
-                          <BookOpen size={16} aria-hidden="true" />
-                        )}
-                      </span>
-                      <span className="lib-chapter-title min-w-0 wrap-anywhere">
-                        Capítulo {c.number}
-                        {c.title ? " · " + c.title : ""}
-                        {c.publishedAt && (
-                          <time
-                            className="mt-1 block text-xs font-normal text-muted"
-                            dateTime={c.publishedAt}
-                          >
-                            {new Date(c.publishedAt).toLocaleDateString("es", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                            })}
-                          </time>
-                        )}
-                      </span>
-                    </span>
-                    <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
-                      {isLastRead && (
-                        <span className="rounded-full border border-violet-400/50 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-100">
-                          Última lectura
+                  <div className="lib-chapter-primary">
+                    {canReadActions && work.downloadsEnabled && (
+                      <input
+                        type="checkbox"
+                        aria-label={`Seleccionar capítulo ${c.number} para descargar`}
+                        checked={isSelected}
+                        onChange={() =>
+                          setSelectedIds((prev) =>
+                            prev.includes(c.id)
+                              ? prev.filter((id) => id !== c.id)
+                              : [...prev, c.id],
+                          )
+                        }
+                        className="ml-2 size-4 shrink-0 accent-violet-400 max-[700px]:ml-0"
+                      />
+                    )}
+                    <a className="lib-chapter-link" href={"/leer/" + c.id}>
+                      <span className="lib-chapter-main">
+                        <span className="lib-chapter-thumb">
+                          {chapterCoverSrc ? (
+                            <img src={chapterCoverSrc} alt="" loading="lazy" />
+                          ) : (
+                            <BookOpen size={16} aria-hidden="true" />
+                          )}
                         </span>
-                      )}
-                      {isRead && (
-                        <span className="lib-read-pill">
-                          <Check size={13} />
-                          Leído
+                        <span className="lib-chapter-title min-w-0 wrap-anywhere">
+                          Capítulo {c.number}
+                          {c.title ? " · " + c.title : ""}
+                          {c.publishedAt && (
+                            <time
+                              className="mt-1 block text-xs font-normal text-muted"
+                              dateTime={c.publishedAt}
+                            >
+                              {new Date(c.publishedAt).toLocaleDateString(
+                                "es",
+                                {
+                                  day: "numeric",
+                                  month: "short",
+                                  year: "numeric",
+                                },
+                              )}
+                            </time>
+                          )}
                         </span>
-                      )}
-                      <ChevronRight size={18} />
-                    </span>
-                  </a>
-                  {canReadActions && work.downloadsEnabled && (
-                    <a
-                      className="lib-read-toggle"
-                      href={
-                        "/api/downloads/chapters/" + encodeURIComponent(c.id)
-                      }
-                      aria-label={`Descargar capítulo ${c.number} en ZIP`}
-                    >
-                      ZIP
+                      </span>
+                      <span className="lib-chapter-meta inline-flex items-center gap-2 flex-none">
+                        {isLastRead && (
+                          <span className="rounded-full border border-violet-400/50 bg-violet-500/20 px-2 py-0.5 text-[11px] font-semibold text-violet-100">
+                            Última lectura
+                          </span>
+                        )}
+                        {isRead && (
+                          <span className="lib-read-pill">
+                            <Check size={13} />
+                            Leído
+                          </span>
+                        )}
+                        <ChevronRight size={18} />
+                      </span>
                     </a>
-                  )}
+                  </div>
                   {canReadActions && (
-                    <button
-                      type="button"
-                      className="lib-read-toggle"
-                      aria-pressed={isRead}
-                      aria-label={
-                        isRead
-                          ? `Desmarcar capítulo ${c.number} como leído`
-                          : `Marcar capítulo ${c.number} como leído`
-                      }
-                      disabled={isToggling}
-                      onClick={() => onToggleRead(c.id, isRead)}
-                    >
-                      {isRead ? "Leído" : "Marcar leído"}
-                    </button>
-                  )}
-                  {canReadActions && onMarkReadUpTo && (
-                    <button
-                      type="button"
-                      className="lib-read-toggle"
-                      aria-label={`Marcar hasta el capítulo ${c.number} como leído`}
-                      title="Marcar este capítulo y todos los anteriores como leídos"
-                      disabled={isToggling}
-                      onClick={() => onMarkReadUpTo(c.id)}
-                    >
-                      <CheckCheck size={14} aria-hidden="true" />
-                      Hasta aquí
-                    </button>
+                    <div className="lib-chapter-actions">
+                      {work.downloadsEnabled && (
+                        <a
+                          className="lib-read-toggle"
+                          href={
+                            "/api/downloads/chapters/" +
+                            encodeURIComponent(c.id)
+                          }
+                          aria-label={`Descargar capítulo ${c.number} en ZIP`}
+                        >
+                          ZIP
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className="lib-read-toggle"
+                        aria-pressed={isRead}
+                        aria-label={
+                          isRead
+                            ? `Desmarcar capítulo ${c.number} como leído`
+                            : `Marcar capítulo ${c.number} como leído`
+                        }
+                        disabled={isToggling}
+                        onClick={() => onToggleRead(c.id, isRead)}
+                      >
+                        {isRead ? "Leído" : "Marcar leído"}
+                      </button>
+                      {onMarkReadUpTo && (
+                        <button
+                          type="button"
+                          className="lib-read-toggle"
+                          aria-label={`Marcar hasta el capítulo ${c.number} como leído`}
+                          title="Marcar este capítulo y todos los anteriores como leídos"
+                          disabled={isToggling}
+                          onClick={() => onMarkReadUpTo(c.id)}
+                        >
+                          <CheckCheck size={14} aria-hidden="true" />
+                          Hasta aquí
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );
