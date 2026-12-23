@@ -36,6 +36,32 @@ import {
 } from "./studio.mapper";
 
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
+
+export interface StudioSummaryDto {
+  totalWorks: number;
+  publishedWorks: number;
+  totalChapters: number;
+  publishedChapters: number;
+  draftReviewChapters: number;
+  queuedJobs: number;
+  failedJobs: number;
+  chaptersWithImageWarnings: number;
+}
+
+export interface StudioWorksPageDto {
+  items: StudioWorkDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+}
+
+export interface StudioWorksPageOptions {
+  page?: string | number;
+  pageSize?: string | number;
+  q?: string;
+}
+
 @Injectable()
 export class WorksService {
   constructor(
@@ -76,6 +102,169 @@ export class WorksService {
             progress: extractJobProgress(payload),
           },
         ]),
+    );
+  }
+
+  async summary(req: IncomingMessage): Promise<StudioSummaryDto> {
+    const u = await this.access.user(req);
+    return this.db.$transaction(
+      async (tx) => {
+        const workWhere: Prisma.WorkWhereInput = u.admin
+          ? {}
+          : { assignments: { some: { userId: u.id } } };
+        const chapterWhere: Prisma.ChapterWhereInput = u.admin
+          ? {}
+          : { work: { assignments: { some: { userId: u.id } } } };
+
+        const totalWorks = await tx.work.count({ where: workWhere });
+        const publishedWorks = await tx.work.count({
+          where: {
+            ...workWhere,
+            status: { in: ["ONGOING", "COMPLETED", "HIATUS", "CANCELLED"] },
+          },
+        });
+        const chapterGroups = await tx.chapter.groupBy({
+          by: ["status"],
+          where: chapterWhere,
+          _count: { _all: true },
+        });
+        let totalChapters = 0;
+        let publishedChapters = 0;
+        let draftReviewChapters = 0;
+        for (const row of chapterGroups) {
+          const count = row._count._all;
+          totalChapters += count;
+          if (row.status === "PUBLISHED") {
+            publishedChapters += count;
+          } else if (row.status !== "WITHDRAWN") {
+            draftReviewChapters += count;
+          }
+        }
+        const jobGroups = await tx.job.groupBy({
+          by: ["status"],
+          where: {
+            type: "IMPORT_PROCESSING",
+            status: { in: ["QUEUED", "RUNNING", "FAILED"] },
+            ...(u.admin ? {} : { ownerId: u.id }),
+          },
+          _count: { _all: true },
+        });
+        let queuedJobs = 0;
+        let failedJobs = 0;
+        for (const row of jobGroups) {
+          const count = row._count._all;
+          if (row.status === "QUEUED" || row.status === "RUNNING") {
+            queuedJobs += count;
+          } else if (row.status === "FAILED") {
+            failedJobs += count;
+          }
+        }
+        const chaptersWithImageWarnings = await tx.chapter.count({
+          where: {
+            ...chapterWhere,
+            revisions: {
+              some: {
+                pages: {
+                  some: {
+                    AND: [{ warning: { not: null } }, { warning: { not: "" } }],
+                  },
+                },
+              },
+            },
+          },
+        });
+
+        return {
+          totalWorks,
+          publishedWorks,
+          totalChapters,
+          publishedChapters,
+          draftReviewChapters,
+          queuedJobs,
+          failedJobs,
+          chaptersWithImageWarnings,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  async worksPage(
+    req: IncomingMessage,
+    light = false,
+    options: StudioWorksPageOptions = {},
+  ): Promise<StudioWorksPageDto> {
+    const u = await this.access.user(req);
+    const parsedPage = Number.parseInt(String(options.page ?? "1"), 10);
+    const page =
+      Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+    const parsedSize = Number.parseInt(String(options.pageSize ?? "24"), 10);
+    const pageSize = Number.isFinite(parsedSize)
+      ? Math.min(100, Math.max(1, parsedSize))
+      : 24;
+    const query = typeof options.q === "string" ? options.q.trim() : "";
+
+    const baseWhere: Prisma.WorkWhereInput = u.admin
+      ? {}
+      : { assignments: { some: { userId: u.id } } };
+    const where: Prisma.WorkWhereInput = query
+      ? {
+          AND: [
+            baseWhere,
+            {
+              OR: [
+                { title: { contains: query, mode: "insensitive" } },
+                {
+                  aliases: {
+                    some: { value: { contains: query, mode: "insensitive" } },
+                  },
+                },
+              ],
+            },
+          ],
+        }
+      : baseWhere;
+    const skip = (page - 1) * pageSize;
+
+    return this.db.$transaction(
+      async (tx) => {
+        const total = await tx.work.count({ where });
+        if (light) {
+          const rows = await tx.work.findMany({
+            where,
+            include: workLightInclude,
+            orderBy: { updatedAt: "desc" },
+            skip,
+            take: pageSize,
+          });
+          const latest = await this.latestImportJobs(tx, rows);
+          const items = rows.map((w) => formatLightWork(w, latest));
+          return {
+            items,
+            total,
+            page,
+            pageSize,
+            hasMore: skip + items.length < total,
+          };
+        }
+        const rows = await tx.work.findMany({
+          where,
+          include: workInclude,
+          orderBy: { updatedAt: "desc" },
+          skip,
+          take: pageSize,
+        });
+        const latest = await this.latestImportJobs(tx, rows);
+        const items = rows.map((w) => formatWork(w, latest));
+        return {
+          items,
+          total,
+          page,
+          pageSize,
+          hasMore: skip + items.length < total,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
     );
   }
 

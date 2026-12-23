@@ -283,4 +283,140 @@ describe("studio light queries", () => {
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(tx.work.findFirst).toHaveBeenCalledTimes(1);
   });
+
+  it("computes lightweight studio summary counts scoped to the user", async () => {
+    const tx = {
+      work: {
+        count: jest.fn().mockResolvedValueOnce(5).mockResolvedValueOnce(3),
+      },
+      chapter: {
+        groupBy: jest.fn().mockResolvedValue([
+          { status: "PUBLISHED", _count: { _all: 10 } },
+          { status: "DRAFT", _count: { _all: 4 } },
+          { status: "READY", _count: { _all: 2 } },
+          { status: "PROCESSING", _count: { _all: 1 } },
+          { status: "FAILED", _count: { _all: 1 } },
+          { status: "WITHDRAWN", _count: { _all: 3 } },
+        ]),
+        count: jest.fn().mockResolvedValue(2),
+      },
+      job: {
+        groupBy: jest.fn().mockResolvedValue([
+          { status: "QUEUED", _count: { _all: 2 } },
+          { status: "RUNNING", _count: { _all: 1 } },
+          { status: "FAILED", _count: { _all: 4 } },
+        ]),
+      },
+    };
+    const db = {
+      $transaction: jest.fn((read, options) => {
+        expect(options.isolationLevel).toBe("RepeatableRead");
+        return read(tx);
+      }),
+    };
+    const access = {
+      user: jest.fn().mockResolvedValue({ id: "pub-1", admin: false }),
+    };
+
+    const result = await new WorksService(db as never, access as never).summary(
+      req,
+    );
+
+    expect(tx.work.count).toHaveBeenNthCalledWith(1, {
+      where: { assignments: { some: { userId: "pub-1" } } },
+    });
+    expect(tx.chapter.groupBy).toHaveBeenCalledWith({
+      by: ["status"],
+      where: { work: { assignments: { some: { userId: "pub-1" } } } },
+      _count: { _all: true },
+    });
+    expect(tx.job.groupBy).toHaveBeenCalledWith({
+      by: ["status"],
+      where: {
+        type: "IMPORT_PROCESSING",
+        status: { in: ["QUEUED", "RUNNING", "FAILED"] },
+        ownerId: "pub-1",
+      },
+      _count: { _all: true },
+    });
+    expect(result).toEqual({
+      totalWorks: 5,
+      publishedWorks: 3,
+      totalChapters: 21,
+      publishedChapters: 10,
+      draftReviewChapters: 8,
+      queuedJobs: 3,
+      failedJobs: 4,
+      chaptersWithImageWarnings: 2,
+    });
+  });
+
+  it("paginates works and filters by title/alias in worksPage()", async () => {
+    const tx = {
+      work: {
+        count: jest.fn().mockResolvedValue(25),
+        findMany: jest.fn().mockResolvedValue([buildLightWork(4)]),
+      },
+      job: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const db = {
+      $transaction: jest.fn((read) => read(tx)),
+    };
+    const access = {
+      user: jest.fn().mockResolvedValue({ id: "admin-1", admin: true }),
+    };
+
+    const result = await new WorksService(
+      db as never,
+      access as never,
+    ).worksPage(req, true, { page: "1", pageSize: "10", q: "Obra" });
+
+    expect(tx.work.count).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          {},
+          {
+            OR: [
+              { title: { contains: "Obra", mode: "insensitive" } },
+              {
+                aliases: {
+                  some: { value: { contains: "Obra", mode: "insensitive" } },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(tx.work.findMany).toHaveBeenCalledWith({
+      where: {
+        AND: [
+          {},
+          {
+            OR: [
+              { title: { contains: "Obra", mode: "insensitive" } },
+              {
+                aliases: {
+                  some: { value: { contains: "Obra", mode: "insensitive" } },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      include: workLightInclude,
+      orderBy: { updatedAt: "desc" },
+      skip: 0,
+      take: 10,
+    });
+    expect(result).toMatchObject({
+      total: 25,
+      page: 1,
+      pageSize: 10,
+      hasMore: true,
+    });
+    expect(result.items).toHaveLength(1);
+  });
 });

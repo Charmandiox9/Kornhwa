@@ -24,7 +24,11 @@ import {
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import type { StudioWorkDto } from "./studio.mapper";
-import { WorksService } from "./works.service";
+import {
+  WorksService,
+  type StudioSummaryDto,
+  type StudioWorksPageDto,
+} from "./works.service";
 import { ChaptersService } from "./chapters.service";
 
 @Controller("studio")
@@ -34,13 +38,26 @@ export class StudioController {
     private readonly chapterService: ChaptersService,
   ) {}
 
+  @Get("summary")
+  @Header("Cache-Control", "no-store")
+  async summary(@Req() req: IncomingMessage): Promise<StudioSummaryDto> {
+    return this.workService.summary(req);
+  }
+
   @Get("works")
   @Header("Cache-Control", "private, no-store")
   async works(
     @Req() req: IncomingMessage,
     @Query("light") light?: string,
-  ): Promise<StudioWorkDto[]> {
-    return this.workService.works(req, light === "1" || light === "true");
+    @Query("page") page?: string,
+    @Query("pageSize") pageSize?: string,
+    @Query("q") q?: string,
+  ): Promise<StudioWorkDto[] | StudioWorksPageDto> {
+    const isLight = light === "1" || light === "true";
+    if (page !== undefined || pageSize !== undefined) {
+      return this.workService.worksPage(req, isLight, { page, pageSize, q });
+    }
+    return this.workService.works(req, isLight);
   }
 
   @Get("works/:id")
