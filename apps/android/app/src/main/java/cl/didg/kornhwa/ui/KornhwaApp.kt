@@ -42,6 +42,7 @@ import cl.didg.kornhwa.ui.screens.CatalogScreen
 import cl.didg.kornhwa.ui.screens.HomeScreen
 import cl.didg.kornhwa.ui.screens.LibraryScreen
 import cl.didg.kornhwa.ui.screens.ProfileScreen
+import cl.didg.kornhwa.ui.screens.ReaderScreen
 import cl.didg.kornhwa.ui.screens.WorkDetailScreen
 import cl.didg.kornhwa.ui.theme.Accent
 import cl.didg.kornhwa.ui.theme.Canvas
@@ -96,7 +97,8 @@ fun KornhwaApp(
         isCheckingSession = false
     }
 
-    val showBottomBar = bottomTabs.any { it.route == currentRoute }
+    val isReaderRoute = currentRoute?.startsWith("reader/") == true
+    val showBottomBar = !isReaderRoute && bottomTabs.any { it.route == currentRoute }
 
     Scaffold(
         containerColor = Canvas,
@@ -139,7 +141,7 @@ fun KornhwaApp(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .then(if (isReaderRoute) Modifier else Modifier.padding(innerPadding)),
         ) {
             NavHost(
                 navController = navController,
@@ -151,6 +153,7 @@ fun KornhwaApp(
                         baseUrl = baseUrl,
                         refreshKey = refreshKey,
                         onWorkClick = { workId -> navController.navigate("work/$workId") },
+                        onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
                     )
                 }
                 composable("catalog") {
@@ -215,6 +218,25 @@ fun KornhwaApp(
                         baseUrl = baseUrl,
                         workId = workId,
                         onBack = { navController.popBackStack() },
+                        onOpenChapter = { chapterId -> navController.navigate("reader/$chapterId") },
+                    )
+                }
+                composable(
+                    route = "reader/{chapterId}",
+                    arguments = listOf(navArgument("chapterId") { type = NavType.StringType }),
+                ) { entry ->
+                    val chapterId = entry.arguments?.getString("chapterId").orEmpty()
+                    ReaderScreen(
+                        apiClient = apiClient,
+                        sessionStore = sessionStore,
+                        baseUrl = baseUrl,
+                        chapterId = chapterId,
+                        onBack = { navController.popBackStack() },
+                        onNavigateChapter = { nextId ->
+                            navController.navigate("reader/$nextId") {
+                                popUpTo("reader/{chapterId}") { inclusive = true }
+                            }
+                        },
                     )
                 }
             }

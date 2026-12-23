@@ -6,6 +6,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -56,4 +57,23 @@ interface KornhwaApi {
 
     @GET("api/library/collection")
     suspend fun libraryCollection(): List<CollectionEntryDto>
+
+    @GET("api/catalog/chapters/{id}")
+    suspend fun chapterRead(@Path("id") id: String): ChapterReadResponse
+
+    @GET("api/library/works/{workId}")
+    suspend fun libraryWorkState(@Path("workId") workId: String): WorkReadingStateDto
+
+    @PUT("api/library/progress/{workId}")
+    suspend fun updateReadingProgress(
+        @Path("workId") workId: String,
+        @Body body: UpdateProgressRequest,
+        @Header("X-Kornhwa") header: String = "library",
+    ): ReadingProgressDto
+
+    @POST("api/library/read/{chapterId}")
+    suspend fun markChapterRead(
+        @Path("chapterId") chapterId: String,
+        @Header("X-Kornhwa") header: String = "library",
+    ): Response<Unit>
 }

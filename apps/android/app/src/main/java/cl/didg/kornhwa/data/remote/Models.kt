@@ -159,3 +159,52 @@ data class CollectionEntryDto(
 data class CollectionResponse(
     val items: List<CollectionEntryDto> = emptyList(),
 )
+
+@Serializable
+data class ReaderPageDto(
+    val id: String,
+    val stableId: String,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+@Serializable
+data class ReaderWorkDto(
+    val id: String,
+    val title: String,
+    val type: String,
+    val coverUrl: String? = null,
+)
+
+@Serializable
+data class ChapterReadResponse(
+    val id: String,
+    val number: String,
+    val title: String? = null,
+    val work: ReaderWorkDto,
+    val prevChapterId: String? = null,
+    val nextChapterId: String? = null,
+    val pages: List<ReaderPageDto> = emptyList(),
+)
+
+@Serializable
+data class ReadingProgressDto(
+    val chapterId: String? = null,
+    val pageId: String? = null,
+    val position: Double? = null,
+    val version: Int = 0,
+)
+
+@Serializable
+data class WorkReadingStateDto(
+    val progress: ReadingProgressDto? = null,
+    val readChapterIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class UpdateProgressRequest(
+    val chapterId: String,
+    val pageId: String,
+    val position: Double,
+    val version: Int,
+)

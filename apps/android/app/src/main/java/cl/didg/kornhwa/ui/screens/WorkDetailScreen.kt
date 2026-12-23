@@ -1,7 +1,5 @@
 package cl.didg.kornhwa.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,8 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.OpenInBrowser
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -48,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,11 +83,10 @@ fun WorkDetailScreen(
     baseUrl: String,
     workId: String,
     onBack: () -> Unit,
+    onOpenChapter: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(WorkDetailUiState()) }
-    var selectedChapter by remember { mutableStateOf<ChapterSummaryDto?>(null) }
 
     suspend fun loadWork() {
         state = state.copy(isLoading = true, error = null)
@@ -267,6 +260,31 @@ fun WorkDetailScreen(
                         }
                     }
 
+                    if (state.chapters.isNotEmpty()) {
+                        item {
+                            val firstChapter = state.chapters.last()
+                            Button(
+                                onClick = { onOpenChapter(firstChapter.id) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Primary,
+                                    contentColor = Ink,
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(text = "Leer capítulo ${firstChapter.number}")
+                            }
+                        }
+                    }
+
                     item {
                         Text(
                             text = "Capítulos (${state.chapters.size})",
@@ -297,61 +315,13 @@ fun WorkDetailScreen(
                         items(state.chapters, key = { it.id }) { chapter ->
                             ChapterRow(
                                 chapter = chapter,
-                                onClick = { selectedChapter = chapter },
+                                onClick = { onOpenChapter(chapter.id) },
                             )
                         }
                     }
                 }
             }
         }
-    }
-
-    selectedChapter?.let { chapter ->
-        val chapterWebUrl = "${baseUrl.trimEnd('/')}/leer/${chapter.id}"
-        AlertDialog(
-            onDismissRequest = { selectedChapter = null },
-            containerColor = SurfaceRaised,
-            titleContentColor = Ink,
-            textContentColor = Muted,
-            title = {
-                Text(
-                    text = buildString {
-                        append("Capítulo ${chapter.number}")
-                        if (!chapter.title.isNullOrBlank()) {
-                            append(" · ${chapter.title}")
-                        }
-                    },
-                )
-            },
-            text = {
-                Text(
-                    text = "El lector nativo vertical se incorpora en la Fase M2. Mientras tanto, puedes abrir este capítulo en el navegador.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        selectedChapter = null
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(chapterWebUrl))
-                        runCatching { context.startActivity(intent) }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Primary, contentColor = Ink),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.OpenInBrowser,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "Abrir en navegador")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { selectedChapter = null }) {
-                    Text(text = "Cerrar", color = Muted)
-                }
-            },
-        )
     }
 }
 

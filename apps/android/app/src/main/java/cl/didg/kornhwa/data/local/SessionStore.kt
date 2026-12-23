@@ -3,7 +3,9 @@ package cl.didg.kornhwa.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import cl.didg.kornhwa.BuildConfig
@@ -23,6 +25,10 @@ data class SessionState(
 class SessionStore(private val context: Context) {
     private val authTokenKey = stringPreferencesKey("auth_token")
     private val baseUrlKey = stringPreferencesKey("base_url")
+    private val readerDimKey = floatPreferencesKey("reader_dim")
+    private val readerKeepScreenOnKey = booleanPreferencesKey("reader_keep_screen_on")
+
+    private fun readerModeKey(workId: String) = stringPreferencesKey("reader_mode_$workId")
 
     val authToken: Flow<String?> = context.sessionDataStore.data.map { prefs ->
         prefs[authTokenKey]?.takeIf { it.isNotBlank() }
@@ -61,6 +67,43 @@ class SessionStore(private val context: Context) {
             prefs[baseUrlKey] = normalized
         }
         return normalized
+    }
+
+    suspend fun getReaderMode(workId: String): String? {
+        if (workId.isBlank()) return null
+        return context.sessionDataStore.data.first()[readerModeKey(workId)]
+    }
+
+    suspend fun saveReaderMode(workId: String, mode: String) {
+        if (workId.isBlank()) return
+        context.sessionDataStore.edit { prefs ->
+            prefs[readerModeKey(workId)] = mode
+        }
+    }
+
+    val readerDim: Flow<Float> = context.sessionDataStore.data.map { prefs ->
+        (prefs[readerDimKey] ?: 0f).coerceIn(0f, 0.65f)
+    }
+
+    suspend fun getReaderDim(): Float = readerDim.first()
+
+    suspend fun saveReaderDim(dim: Float) {
+        val clamped = dim.coerceIn(0f, 0.65f)
+        context.sessionDataStore.edit { prefs ->
+            prefs[readerDimKey] = clamped
+        }
+    }
+
+    val readerKeepScreenOn: Flow<Boolean> = context.sessionDataStore.data.map { prefs ->
+        prefs[readerKeepScreenOnKey] ?: false
+    }
+
+    suspend fun getReaderKeepScreenOn(): Boolean = readerKeepScreenOn.first()
+
+    suspend fun saveReaderKeepScreenOn(enabled: Boolean) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[readerKeepScreenOnKey] = enabled
+        }
     }
 
     companion object {

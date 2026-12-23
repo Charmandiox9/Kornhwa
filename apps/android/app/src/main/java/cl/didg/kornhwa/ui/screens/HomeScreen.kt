@@ -67,6 +67,7 @@ fun HomeScreen(
     baseUrl: String,
     refreshKey: Int,
     onWorkClick: (String) -> Unit,
+    onOpenChapter: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(HomeUiState()) }
@@ -187,7 +188,13 @@ fun HomeScreen(
                                 LatestChapterRow(
                                     baseUrl = baseUrl,
                                     entry = entry,
-                                    onClick = { onWorkClick(entry.work.id) },
+                                    onClick = {
+                                        if (entry.id.isNotBlank()) {
+                                            onOpenChapter(entry.id)
+                                        } else {
+                                            onWorkClick(entry.work.id)
+                                        }
+                                    },
                                 )
                             }
                         }
