@@ -133,6 +133,8 @@
   background: #231f2e;
 }
 .pub-chapter-list {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: #4a3f63 transparent;
   padding-right: 4px;
@@ -151,7 +153,7 @@
   background: #5a4c78;
 }
 .pub-chapter {
-  @apply flex items-center justify-start gap-2.5 w-full text-left text-[#e8e4ef];
+  @apply flex items-center justify-start gap-2.5 w-full min-w-0 max-w-full overflow-hidden text-left text-[#e8e4ef];
   background: #181620;
   border: 1px solid #292536;
   border-radius: 11px;
