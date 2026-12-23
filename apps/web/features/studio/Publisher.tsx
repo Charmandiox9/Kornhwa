@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -79,7 +79,45 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
   } = model;
   const [studioSection, setStudioSection] = useState<StudioSectionId>("obras");
   const [chapterQuery, setChapterQuery] = useState("");
-  const [chapterOrder, setChapterOrder] = useState<"asc" | "desc">("asc");
+  const [chapterOrders, setChapterOrders] = useState<
+    Record<string, "asc" | "desc">
+  >({});
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(
+        "kornhwa:studio-chapter-order:v1",
+      );
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        return;
+      const cleaned: Record<string, "asc" | "desc"> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (v === "asc" || v === "desc") cleaned[k] = v;
+      }
+      setChapterOrders(cleaned);
+    } catch {
+      // Ignorar errores de almacenamiento local.
+    }
+  }, []);
+  const chapterOrder: "asc" | "desc" =
+    (work ? chapterOrders[work.id] : undefined) ?? "asc";
+  function toggleChapterOrder() {
+    if (!work) return;
+    const nextOrder: "asc" | "desc" = chapterOrder === "asc" ? "desc" : "asc";
+    setChapterOrders((prev) => {
+      const updated = { ...prev, [work.id]: nextOrder };
+      try {
+        window.localStorage.setItem(
+          "kornhwa:studio-chapter-order:v1",
+          JSON.stringify(updated),
+        );
+      } catch {
+        // Ignorar errores de cuota/modo privado.
+      }
+      return updated;
+    });
+  }
   const [bulkPublishOpen, setBulkPublishOpen] = useState(false);
   const readyChapters = useMemo(
     () => (work ? getReadyChaptersForBulkPublish(work) : []),
@@ -373,11 +411,7 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
                         ? "Orden: 1 → N (clic para invertir)"
                         : "Orden: N → 1 (clic para invertir)"
                     }
-                    onClick={() =>
-                      setChapterOrder((prev) =>
-                        prev === "asc" ? "desc" : "asc",
-                      )
-                    }
+                    onClick={toggleChapterOrder}
                   >
                     <ArrowUpDown size={14} aria-hidden="true" />
                   </button>
