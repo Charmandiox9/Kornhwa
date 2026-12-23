@@ -7,7 +7,7 @@ import busboy = require("busboy");
 import { PutObjectCommand } from "@aws-sdk/client-s3";
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IncomingMessage } from "node:http";
@@ -148,11 +148,14 @@ export async function receiveFiles(req: IncomingMessage): Promise<Batch> {
     try {
       await ensureBucket();
       for (const [i, file] of batch.files.entries()) {
+        const filePath = join(dir, String(i));
+        const { size } = await stat(filePath);
         await storage().send(
           new PutObjectCommand({
             Bucket,
             Key: file.key,
-            Body: createReadStream(join(dir, String(i))),
+            Body: createReadStream(filePath),
+            ContentLength: size,
             ContentType: "application/octet-stream",
           }),
         );

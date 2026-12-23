@@ -1141,17 +1141,35 @@ export function useStudio({
     };
     xhr.onload = () => {
       setProgress(null);
+      let result: { message?: string } | null = null;
       try {
-        const result = JSON.parse(xhr.responseText);
-        if (xhr.status !== 202)
-          throw new Error(result.message || "Falló la carga.");
-        setNotice("");
-        void request<Chapter>(`/chapters/${chapter.id}`)
-          .then(updateChapter)
-          .catch((e: Error) => setError(e.message));
-      } catch (e) {
-        setError((e as Error).message);
+        result = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        result = null;
       }
+      if (xhr.status !== 202) {
+        const fallback =
+          xhr.status === 413
+            ? "Los archivos superan el límite permitido por el servidor (HTTP 413)."
+            : xhr.status === 502 || xhr.status === 504
+              ? `El servidor tardó demasiado en responder (HTTP ${xhr.status}). Comprueba el borrador antes de reintentar.`
+              : `No se pudo subir el lote (HTTP ${xhr.status || "error"}). Inténtalo de nuevo.`;
+        const msg =
+          typeof result?.message === "string" && result.message.trim()
+            ? result.message
+            : fallback;
+        setError(msg);
+        notify({
+          kind: "error",
+          title: "Error al subir páginas",
+          message: msg,
+        });
+        return;
+      }
+      setNotice("");
+      void request<Chapter>(`/chapters/${chapter.id}`)
+        .then(updateChapter)
+        .catch((e: Error) => setError(e.message));
     };
     xhr.onerror = () => {
       setProgress(null);
