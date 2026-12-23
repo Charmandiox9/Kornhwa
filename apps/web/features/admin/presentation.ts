@@ -5,6 +5,7 @@ export const TABS: { id: AdminTab; label: string }[] = [
   { id: "assignments", label: "Asignaciones" },
   { id: "audit", label: "Auditoría" },
   { id: "overview", label: "Métricas y cola" },
+  { id: "notes", label: "Notas y pendientes" },
 ];
 
 export const ROLE_LABELS: Record<string, string> = {

@@ -5,6 +5,7 @@ import { UsersPanel } from "./UsersPanel";
 import { AssignmentsPanel } from "./AssignmentsPanel";
 import { AuditPanel } from "./AuditPanel";
 import { OverviewPanel } from "./OverviewPanel";
+import { NotesPanel } from "./NotesPanel";
 
 export default function Admin(props: Parameters<typeof useAdmin>[0]) {
   const model = useAdmin(props);
@@ -107,6 +108,8 @@ export default function Admin(props: Parameters<typeof useAdmin>[0]) {
       {activeTab === "audit" && <AuditPanel model={model} />}
 
       {activeTab === "overview" && <OverviewPanel />}
+
+      {activeTab === "notes" && <NotesPanel />}
     </section>
   );
 }

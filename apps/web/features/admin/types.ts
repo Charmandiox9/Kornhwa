@@ -1,7 +1,29 @@
 import { type AccountUser } from "@/features/account/Account";
 
 export type Role = "READER" | "PUBLISHER" | "ADMIN";
-export type AdminTab = "users" | "assignments" | "audit" | "overview";
+export type AdminTab = "users" | "assignments" | "audit" | "overview" | "notes";
+
+export type AdminNoteKind = "NOTE" | "PENDING_IMPORT";
+export type AdminNoteStatus = "PENDING" | "DONE";
+export type AdminNoteEffectiveStatus = "PENDING" | "DONE" | "IMPORTED";
+
+export type AdminNote = {
+  id: string;
+  kind: AdminNoteKind;
+  status: AdminNoteStatus;
+  effectiveStatus: AdminNoteEffectiveStatus;
+  title: string;
+  content: string | null;
+  linkUrl: string | null;
+  source: string | null;
+  sourceId: string | null;
+  coverUrl: string | null;
+  workType: string | null;
+  importedWork: { id: string; title: string } | null;
+  authorName: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
 
 export type AdminUser = {
   id: string;

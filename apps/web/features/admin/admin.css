@@ -110,14 +110,23 @@
 }
 
 .admin-field input,
-.admin-field select {
+.admin-field select,
+.admin-field textarea {
   @apply w-full min-w-0 min-h-11 py-0 px-3 rounded-[9px] text-ink text-[14px] font-[450];
   border: 1px solid #3c3748;
   background: #121116;
 }
 
+.admin-field textarea {
+  min-height: 88px;
+  padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
 .admin-field input:focus-visible,
-.admin-field select:focus-visible {
+.admin-field select:focus-visible,
+.admin-field textarea:focus-visible {
   border-color: var(--admin-violet);
   outline: 2px solid var(--admin-violet);
   outline-offset: 2px;
@@ -293,6 +302,9 @@
     padding-inline: 6px;
     overflow-wrap: anywhere;
   }
+  .admin-tabs .admin-tab:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
   .admin-toolbar > .admin-btn-secondary,
   .admin-assign-form > .admin-btn-primary,
   .admin-card-actions > button {
@@ -330,5 +342,178 @@
     @apply block mb-0.5 text-[11px] font-bold uppercase tracking-[0.5px];
     content: attr(data-label);
     color: var(--admin-muted);
+  }
+}
+
+/* Notas y pendientes */
+.admin-notes-stack {
+  @apply grid gap-5 min-w-0;
+}
+
+.admin-notes-divider {
+  @apply m-0 border-0;
+  border-top: 1px solid var(--admin-line);
+}
+
+.admin-notes-subhead {
+  @apply flex flex-wrap items-center justify-between gap-3 min-w-0;
+}
+
+.admin-notes-subhead h3 {
+  @apply m-0 text-[16px] font-bold tracking-[-0.2px] text-ink;
+}
+
+.admin-filter-group {
+  @apply flex flex-wrap gap-1.5 min-w-0;
+}
+
+.admin-filter-chip {
+  @apply inline-flex items-center justify-center min-h-11 px-3.5 rounded-[9px] text-[13px] font-semibold text-[#d6d2e2];
+  border: 1px solid var(--admin-line);
+  background: #17161e;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.admin-filter-chip:hover:not([aria-pressed="true"]) {
+  @apply text-[#ffffff];
+  border-color: #6b55a8;
+}
+
+.admin-filter-chip[aria-pressed="true"] {
+  @apply text-[#ffffff];
+  background: var(--admin-accent);
+  border-color: #9369f2;
+}
+
+.admin-note-form {
+  @apply grid gap-3 min-w-0 p-4 rounded-[12px];
+  border: 1px solid var(--admin-line);
+  background: #16151c;
+}
+
+.admin-note-form-row {
+  @apply grid gap-3 min-w-0;
+}
+
+@media (min-width: 768px) {
+  .admin-note-form-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.admin-note-form-actions {
+  @apply flex flex-wrap items-center justify-end gap-2;
+}
+
+.admin-mw-results {
+  @apply grid gap-2.5 min-w-0 p-3 rounded-[12px];
+  border: 1px solid #3c3452;
+  background: #131119;
+}
+
+.admin-mw-results-head {
+  @apply flex flex-wrap items-center justify-between gap-2 text-[13px];
+  color: var(--admin-muted);
+}
+
+.admin-pending-card {
+  @apply min-w-0 p-3.5 rounded-[12px] grid gap-3;
+  border: 1px solid var(--admin-line);
+  background: #16151c;
+}
+
+.admin-pending-card-body {
+  @apply flex items-start gap-3 min-w-0;
+}
+
+.admin-pending-cover {
+  @apply shrink-0 rounded-[8px] overflow-hidden flex items-center justify-center;
+  width: 56px;
+  height: 78px;
+  border: 1px solid #2f2a3b;
+  background: #1e1b26;
+  color: var(--admin-muted);
+}
+
+.admin-pending-cover img {
+  @apply w-full h-full object-cover block;
+}
+
+.admin-pending-info {
+  @apply min-w-0 flex-1 grid gap-1;
+}
+
+.admin-pending-note-box {
+  @apply mt-1.5 grid gap-2 min-w-0;
+}
+
+.admin-pending-note-text {
+  @apply m-0 text-[13px] leading-[1.45] wrap-anywhere;
+  color: #d6d1e3;
+}
+
+.admin-note-link {
+  @apply inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#c5a6ff] wrap-anywhere;
+  text-decoration: none;
+  min-height: 44px;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.admin-note-link:hover {
+  text-decoration: underline;
+  color: #dfd0ff;
+}
+
+.admin-badge-success {
+  @apply text-[#d7ffea];
+  border-color: #3d6c58;
+  background: #1b3027;
+}
+
+.admin-icon-btn {
+  @apply inline-flex items-center justify-center gap-1.5;
+}
+
+.admin-note-inline-edit {
+  @apply grid gap-2 min-w-0 mt-1;
+}
+
+.admin-note-inline-edit textarea {
+  @apply w-full min-w-0 rounded-[9px] text-ink text-[13px] leading-[1.45] p-2.5;
+  min-height: 72px;
+  border: 1px solid #3c3748;
+  background: #121116;
+  resize: vertical;
+}
+
+.admin-note-inline-actions {
+  @apply flex flex-wrap gap-2;
+}
+
+.admin-note-actions {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+@media (min-width: 768px) {
+  .admin-pending-card {
+    @apply items-center gap-4;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .admin-note-actions {
+    @apply justify-end;
+  }
+}
+
+@media (max-width: 767px) {
+  .admin-note-form-actions > button,
+  .admin-note-actions > button,
+  .admin-note-actions > a {
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
