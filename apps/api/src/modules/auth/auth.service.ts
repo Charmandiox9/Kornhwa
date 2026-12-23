@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { toNodeHandler } from "better-auth/node";
+import { bearer } from "better-auth/plugins";
 import * as nodemailer from "nodemailer";
 import { Injectable } from "@nestjs/common";
 import { DatabaseService } from "../../infrastructure/database/database.service";
@@ -34,6 +35,7 @@ function createAuth(database: DatabaseService) {
     baseURL: required("BETTER_AUTH_URL"),
     secret: required("BETTER_AUTH_SECRET"),
     database: prismaAdapter(database, { provider: "postgresql" }),
+    plugins: [bearer()],
     emailAndPassword: {
       enabled: true,
       requireEmailVerification,

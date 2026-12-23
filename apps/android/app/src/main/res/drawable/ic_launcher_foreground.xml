@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Subtle violet rounded square badge -->
+    <path
+        android:fillColor="#1B1B22"
+        android:pathData="M30,24h48a6,6 0,0 1,6 6v48a6,6 0,0 1,-6 6H30a6,6 0,0 1,-6 -6V30a6,6 0,0 1,6 -6z" />
+    <!-- Vertical stem of K -->
+    <path
+        android:fillColor="#7946E8"
+        android:pathData="M36,34h9.5v40H36z" />
+    <!-- Upper diagonal of K -->
+    <path
+        android:fillColor="#B497FF"
+        android:pathData="M45.5,53.5L64,34h12L55,55z" />
+    <!-- Lower diagonal of K -->
+    <path
+        android:fillColor="#7946E8"
+        android:pathData="M46.5,53.5L56,53L76,74H63.5z" />
+</vector>

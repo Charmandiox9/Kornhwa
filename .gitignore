@@ -12,5 +12,5 @@ coverage/
 *.log
 test-results/
 playwright-report/
-data/
+/data/
 next-env.d.ts
