@@ -23,7 +23,8 @@ import { usePublications, PAGE_SIZE } from "./usePublications";
 import { LatestRelease } from "./LatestRelease";
 import { PublishedCards, type CardLibraryState } from "./PublishedCards";
 import { CardSkeleton } from "./CardSkeleton";
-import { Discovery, ContinueReading } from "./Discovery";
+import { Discovery } from "./Discovery";
+import { ContinueReadingStrip } from "./ContinueReadingStrip";
 import { RecommendedForYou } from "./RecommendedForYou";
 import { fetchJson } from "@/lib/http";
 import { sileo } from "sileo";
@@ -226,7 +227,7 @@ export function CatalogView({
   return (
     <>
       {featuredItems.length > 0 && <LatestRelease items={featuredItems} />}{" "}
-      {landing && user && <ContinueReading key={user.id} />}
+      {landing && user && <ContinueReadingStrip userId={user.id} />}
       <div className="heading flex-wrap">
         <h2>
           {query ? (

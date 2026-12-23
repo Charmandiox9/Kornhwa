@@ -536,6 +536,23 @@
     0 0 0 3px rgba(182, 154, 255, 0.25),
     0 0 20px rgba(134, 80, 252, 0.32);
 }
+.pub-grid article.is-replace-drop,
+.pub-grid figure.is-replace-drop {
+  border-style: dashed;
+  border-color: #c5a6ff;
+  box-shadow:
+    0 0 0 3px rgba(197, 166, 255, 0.28),
+    0 0 24px rgba(134, 80, 252, 0.38);
+}
+.pub-replace-drop-overlay {
+  @apply pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-3 text-center;
+  background: rgba(20, 14, 34, 0.78);
+  backdrop-filter: blur(2px);
+}
+.pub-replace-drop-overlay span {
+  @apply rounded-[10px] border border-[#c5a6ff]/70 bg-[#2a1f45]/95 px-3 py-2 text-[12px] font-semibold leading-snug text-[#f5f0ff];
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
 .pub-grid article > img {
   @apply block w-full h-47.5 object-contain;
   background: #111015;

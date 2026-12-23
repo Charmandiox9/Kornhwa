@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sileo } from "sileo";
 import {
   ArrowDown,
   ArrowUp,
@@ -23,6 +24,14 @@ import {
 import { type PublisherModel } from "./useStudio";
 
 type PreviewMode = "continuous" | "paged" | "spread";
+
+const REPLACE_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function isSupportedReplaceImage(file: File): boolean {
+  return (
+    REPLACE_IMAGE_TYPES.has(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name)
+  );
+}
 
 export function PageArrangement({
   model,
@@ -51,6 +60,7 @@ export function PageArrangement({
   } = model;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
+  const [replaceDropId, setReplaceDropId] = useState<string | null>(null);
   const { prefs: readerPrefs, ready: readerPrefsReady } = useReaderPrefs(
     work?.id,
     work?.type,
@@ -458,10 +468,13 @@ export function PageArrangement({
               key={p.id + ":" + chapter.version}
               className={`${draggingPageIndex === i ? "is-dragging" : ""}${
                 dragOverPageIndex === i ? " is-drag-over" : ""
-              }${selectedSet.has(p.id) ? " ring-2 ring-accent" : ""}`.trim()}
+              }${replaceDropId === p.id ? " is-replace-drop" : ""}${
+                selectedSet.has(p.id) ? " ring-2 ring-accent" : ""
+              }`.trim()}
               draggable={editable}
               onDragStart={(e) => {
                 drag.current = i;
+                setReplaceDropId(null);
                 setDraggingPageIndex(i);
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", String(i));
@@ -470,19 +483,25 @@ export function PageArrangement({
                 drag.current = -1;
                 setDraggingPageIndex(null);
                 setDragOverPageIndex(null);
+                setReplaceDropId(null);
               }}
               onDragOver={(e) => {
                 if (!editable) return;
-                e.preventDefault();
-                if (drag.current !== -1 && drag.current !== i) {
-                  setDragOverPageIndex(i);
+                if (drag.current !== -1) {
+                  e.preventDefault();
+                  setReplaceDropId(null);
+                  if (drag.current !== i) {
+                    setDragOverPageIndex(i);
+                  }
                 } else if (
-                  drag.current === -1 &&
                   !draftPages &&
                   progress === null &&
                   Array.from(e.dataTransfer.types).includes("Files")
                 ) {
-                  setDragOverPageIndex(i);
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.dataTransfer.dropEffect = "copy";
+                  setReplaceDropId(p.id);
                 }
               }}
               onDragLeave={(e) => {
@@ -490,11 +509,14 @@ export function PageArrangement({
                   setDragOverPageIndex((current) =>
                     current === i ? null : current,
                   );
+                  setReplaceDropId((current) =>
+                    current === p.id ? null : current,
+                  );
                 }
               }}
               onDrop={(e) => {
-                e.preventDefault();
                 if (editable && drag.current !== -1) {
+                  e.preventDefault();
                   move(drag.current, i);
                 } else if (
                   editable &&
@@ -502,13 +524,29 @@ export function PageArrangement({
                   progress === null &&
                   e.dataTransfer.files?.length
                 ) {
-                  upload(e.dataTransfer.files, p.id);
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const file = e.dataTransfer.files[0];
+                  if (!isSupportedReplaceImage(file)) {
+                    sileo.warning({
+                      title:
+                        "Arrastra una imagen JPG, PNG o WebP para reemplazar esta página.",
+                    });
+                  } else {
+                    upload([file], p.id);
+                  }
                 }
                 drag.current = -1;
                 setDraggingPageIndex(null);
                 setDragOverPageIndex(null);
+                setReplaceDropId(null);
               }}
             >
+              {replaceDropId === p.id && (
+                <div className="pub-replace-drop-overlay" aria-hidden="true">
+                  <span>Suelta aquí para reemplazar Pág. {i + 1}</span>
+                </div>
+              )}
               <button
                 type="button"
                 className="block w-full cursor-zoom-in border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-accent"
