@@ -8,6 +8,7 @@ export type Job = {
   id: string;
   status: string;
   errorCode: string | null;
+  errorMessage?: string | null;
   progress?: { done: number; total: number } | null;
 } | null;
 export type Chapter = {

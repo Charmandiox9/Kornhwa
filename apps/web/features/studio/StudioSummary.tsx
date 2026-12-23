@@ -8,6 +8,7 @@ import {
   FileClock,
   X,
 } from "lucide-react";
+import { describeJobError } from "./presentation";
 import { type PublisherModel } from "./useStudio";
 
 type FailedChapterItem = {
@@ -19,28 +20,6 @@ type FailedChapterItem = {
   errorCode: string | null;
   errorDescription: string;
 };
-
-const ERROR_DESCRIPTIONS: Record<string, string> = {
-  UPSTREAM: "No se pudo obtener el contenido desde la fuente externa.",
-  INVALID: "El archivo o su formato no es válido.",
-  LIMIT: "El capítulo supera el límite de tamaño o cantidad de páginas.",
-  UNSUPPORTED: "El formato de archivo o imagen no es compatible.",
-  REVOKED: "Se retiró el permiso de publicación.",
-  NoSuchKey:
-    "No se encontró el archivo almacenado para procesar este capítulo.",
-  S3_EMPTY_BODY: "El archivo almacenado está vacío o incompleto.",
-  PROCESSING_FAILED: "Ocurrió un fallo inesperado durante el procesamiento.",
-};
-
-function describeErrorCode(errorCode: string | null): string {
-  if (!errorCode) {
-    return "El procesamiento falló sin un código de error específico.";
-  }
-  return (
-    ERROR_DESCRIPTIONS[errorCode] ??
-    "No se pudo procesar el capítulo. Revisa el archivo y vuelve a intentarlo."
-  );
-}
 
 export function StudioSummary({ model }: { model: PublisherModel }) {
   const { works, kpis } = model;
@@ -71,7 +50,10 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
             chapterNumber: chapter.number,
             chapterTitle: chapter.title,
             errorCode,
-            errorDescription: describeErrorCode(errorCode),
+            errorDescription: describeJobError(
+              errorCode,
+              chapter.job?.errorMessage,
+            ),
           });
         }
       }

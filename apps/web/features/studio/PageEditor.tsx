@@ -2,6 +2,7 @@ import { ChapterCoverEditor } from "./ChapterCoverEditor";
 import { PageArrangement } from "./PageArrangement";
 import { useState } from "react";
 import {
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -14,7 +15,7 @@ import {
   Undo2,
   Upload,
 } from "lucide-react";
-import { stateLabel, formatPagesCount } from "./presentation";
+import { stateLabel, formatPagesCount, describeJobError } from "./presentation";
 import { sileo } from "sileo";
 import { request } from "./api";
 import { RevisionHistory } from "./RevisionHistory";
@@ -397,18 +398,57 @@ export function PageEditor({ model }: { model: PublisherModel }) {
       {chapter.job && chapter.job.status !== "SUCCEEDED" && (
         <div className="pub-job" role="status">
           {chapter.job.status === "FAILED" ? (
-            <>
-              No se pudo procesar el archivo.{" "}
-              {chapter.job.errorCode === "REVOKED"
-                ? "Se retiró el permiso de publicación."
-                : "Comprueba el formato y vuelve a intentarlo."}
+            <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 items-start gap-3">
+                <AlertTriangle
+                  size={18}
+                  className="mt-0.5 shrink-0 text-rose-300"
+                  aria-hidden="true"
+                />
+                <div className="grid min-w-0 gap-1">
+                  <strong className="text-sm font-semibold text-rose-100">
+                    No se pudo procesar el capítulo
+                  </strong>
+                  <p className="text-sm text-rose-100/90 break-words">
+                    {describeJobError(
+                      chapter.job.errorCode,
+                      chapter.job.errorMessage,
+                    )}
+                  </p>
+                  {chapter.job.errorCode && (
+                    <span className="mt-0.5">
+                      <code className="inline-block rounded bg-black/30 px-2 py-0.5 font-mono text-xs text-rose-200/90">
+                        Código: {chapter.job.errorCode}
+                      </code>
+                    </span>
+                  )}
+                </div>
+              </div>
               {chapter.revisionStatus === "FAILED" && (
-                <button type="button" onClick={() => void retry()}>
-                  <RotateCcw size={15} />
-                  Reintentar
+                <button
+                  type="button"
+                  className="pub-secondary min-h-11 shrink-0 active:scale-[0.97] transition-transform"
+                  disabled={model.retryingChapterId === chapter.id}
+                  onClick={() => void retry()}
+                >
+                  {model.retryingChapterId === chapter.id ? (
+                    <>
+                      <LoaderCircle
+                        size={15}
+                        className="pub-spin"
+                        aria-hidden="true"
+                      />
+                      Reintentando…
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw size={15} aria-hidden="true" />
+                      Reintentar
+                    </>
+                  )}
                 </button>
               )}
-            </>
+            </div>
           ) : (
             <div className="grid w-full gap-2">
               <div className="flex items-center gap-2">

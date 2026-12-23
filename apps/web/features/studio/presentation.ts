@@ -183,3 +183,30 @@ export function formatPublishedChaptersSummary(work: Work): string {
   const pubLabel = published === 1 ? "1 publicado" : `${published} publicados`;
   return `${pubLabel} · ${total} total`;
 }
+
+const JOB_ERROR_DESCRIPTIONS: Record<string, string> = {
+  UPSTREAM: "No se pudo obtener el contenido desde la fuente externa.",
+  INVALID: "El archivo o su formato no es válido.",
+  LIMIT: "El capítulo supera el límite de tamaño o cantidad de páginas.",
+  UNSUPPORTED: "El formato de archivo o imagen no es compatible.",
+  REVOKED: "Se retiró el permiso de publicación.",
+  NoSuchKey:
+    "No se encontró el archivo almacenado para procesar este capítulo.",
+  S3_EMPTY_BODY: "El archivo almacenado está vacío o incompleto.",
+  PROCESSING_FAILED: "Ocurrió un fallo inesperado durante el procesamiento.",
+  STALE_JOB: "El trabajo de procesamiento quedó obsoleto y se detuvo.",
+  STALE_REVISION:
+    "La revisión del capítulo cambió antes de finalizar el procesamiento.",
+};
+
+export function describeJobError(
+  errorCode: string | null | undefined,
+  errorMessage?: string | null,
+): string {
+  const trimmed = errorMessage?.trim();
+  if (trimmed) return trimmed;
+  if (errorCode && JOB_ERROR_DESCRIPTIONS[errorCode]) {
+    return JOB_ERROR_DESCRIPTIONS[errorCode];
+  }
+  return "No se pudo procesar el capítulo. Revisa el archivo o vuelve a intentarlo.";
+}

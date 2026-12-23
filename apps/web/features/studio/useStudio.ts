@@ -92,6 +92,9 @@ export function useStudio({
   const [workCoverDrag, setWorkCoverDrag] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [uploadingChapterCover, setUploadingChapterCover] = useState(false);
+  const [retryingChapterId, setRetryingChapterId] = useState<string | null>(
+    null,
+  );
   const [coverBust, setCoverBust] = useState<Record<string, number>>({});
   const [chapterUploadDrag, setChapterUploadDrag] = useState(false);
   const [draggingPageIndex, setDraggingPageIndex] = useState<number | null>(
@@ -1159,12 +1162,30 @@ export function useStudio({
 
   async function retry(targetChapter?: Chapter) {
     const target = targetChapter ?? chapter;
-    if (!target) return;
-    await action(async () => {
+    if (!target || retryingChapterId === target.id) return;
+    setError("");
+    setNotice("");
+    setRetryingChapterId(target.id);
+    try {
       await request(`/chapters/${target.id}/retry`, { method: "POST" });
       const fresh = await request<Chapter>(`/chapters/${target.id}`);
       updateChapter(fresh);
-    });
+      notify({
+        kind: "info",
+        title: "Reintento en cola",
+        message: `Cap. ${target.number} volvió a la cola de procesamiento.`,
+      });
+    } catch (e) {
+      const message = (e as Error).message;
+      setError(message);
+      notify({
+        kind: "error",
+        title: "No se pudo reintentar",
+        message,
+      });
+    } finally {
+      setRetryingChapterId(null);
+    }
   }
 
   async function correct() {
@@ -1334,6 +1355,7 @@ export function useStudio({
     setWorkCoverDrag,
     uploadingCover,
     uploadingChapterCover,
+    retryingChapterId,
     coverBust,
     chapterUploadDrag,
     setChapterUploadDrag,
