@@ -74,7 +74,8 @@ model User {
   personalLists     PersonalList[]
   readNotifications ReadNotification[]
   jobs              Job[]
-  auditEvents    AuditEvent[] @relation("AuditActor")
+  auditEvents       AuditEvent[] @relation("AuditActor")
+  adminNotes        AdminNote[] @relation("AdminNoteAuthor")
   @@map("user")
 }
 
@@ -389,4 +390,34 @@ model AuditEvent {
   createdAt   DateTime @default(now())
   @@index([createdAt(sort: Desc)])
   @@index([subjectType, subjectId, createdAt(sort: Desc)])
+}
+
+enum AdminNoteKind {
+  NOTE
+  PENDING_IMPORT
+}
+
+enum AdminNoteStatus {
+  PENDING
+  DONE
+}
+
+model AdminNote {
+  id        String          @id @default(cuid())
+  kind      AdminNoteKind   @default(NOTE)
+  status    AdminNoteStatus @default(PENDING)
+  title     String
+  content   String          @default("")
+  linkUrl   String?
+  source    String?
+  sourceId  String?
+  coverUrl  String?
+  workType  String?
+  authorId  String?
+  author    User?           @relation("AdminNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([kind, status, createdAt(sort: Desc)])
+  @@index([source, sourceId])
 }
