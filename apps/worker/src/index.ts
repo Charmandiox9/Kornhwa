@@ -15,6 +15,7 @@ export type Limits = {
   thumbnailQuality?: number;
   webpEffort?: number;
   concurrency?: number;
+  onInvalidPage?: (pageNumber: number, reason: string) => Promise<Buffer>;
 };
 export const DEFAULT_LIMITS: Limits = {
   maxBatchBytes: 150 * 1024 * 1024,
@@ -36,6 +37,7 @@ export type ProcessResult = {
     bytes: number;
     width?: number;
     height?: number;
+    warning?: string;
   }>;
 };
 export class ProcessingError extends Error {
@@ -195,6 +197,8 @@ export async function processImages(
     1,
     8,
   );
+  const failures = new Map<number, ProcessingError>();
+  let validCount = 0;
   const pages = await mapWithConcurrency(
     ordered,
     concurrency,
@@ -212,16 +216,53 @@ export async function processImages(
             `Formato no admitido: ${checkedName(file)}. Usa JPEG, PNG o WebP.`,
           );
         }
-        return await outputPair(source.rotate(), outputDir, i + 1, limits);
-      } catch (error) {
-        if (error instanceof ProcessingError) throw error;
-        throw new ProcessingError(
-          "INVALID",
-          `Imagen ilegible: ${checkedName(file)}`,
+        const page = await outputPair(
+          source.rotate(),
+          outputDir,
+          i + 1,
+          limits,
         );
+        validCount += 1;
+        return page;
+      } catch (error) {
+        const procError =
+          error instanceof ProcessingError
+            ? error
+            : new ProcessingError(
+                "INVALID",
+                `Imagen ilegible: ${checkedName(file)}`,
+              );
+        if (
+          limits.onInvalidPage &&
+          (procError.code === "INVALID" || procError.code === "UNSUPPORTED")
+        ) {
+          failures.set(i, procError);
+          const placeholder = await limits.onInvalidPage(
+            i + 1,
+            procError.message,
+          );
+          const page = await outputPair(
+            sharp(placeholder),
+            outputDir,
+            i + 1,
+            limits,
+          );
+          return {
+            ...page,
+            warning: `Falta imagen original (${procError.message}). Reemplázala desde el Estudio antes de publicar.`,
+          };
+        }
+        throw procError;
       }
     },
   );
+  if (limits.onInvalidPage && validCount === 0 && failures.size > 0) {
+    for (let i = 0; i < ordered.length; i += 1) {
+      if (failures.has(i)) {
+        throw failures.get(i)!;
+      }
+    }
+  }
   return { pages };
 }
 export async function processPdf(

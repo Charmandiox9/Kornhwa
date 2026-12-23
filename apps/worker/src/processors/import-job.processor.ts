@@ -13,6 +13,7 @@ import {
 import sharp from "sharp";
 import { DEFAULT_LIMITS, processImages, processPdf } from "../index.js";
 import {
+  createMissingPagePlaceholder,
   downloadManhwaWebChapter,
   downloadManhwaWebCover,
   isValidChapterSlug,
@@ -239,12 +240,14 @@ export function createImportJobProcessor(deps: {
     try {
       const inputs: string[] = [];
       let orderedNames: string[];
+      let missingWarnings: (string | undefined)[] = [];
       if (stored.kind === "remote-images") {
         const downloaded = await downloadManhwaWebChapter(
           stored.chapterSlug,
           temp,
         );
         orderedNames = downloaded.map((file) => file.name);
+        missingWarnings = downloaded.map((file) => file.missingWarning);
         inputs.push(...downloaded.map((file) => file.path));
       } else {
         const orderedFiles = [...stored.files].sort((a, b) =>
@@ -292,6 +295,9 @@ export function createImportJobProcessor(deps: {
         maxWidth: limits.maxImageWidth,
         webpQuality: limits.webpQuality,
         concurrency: limits.imageUploadConcurrency,
+        ...(stored.kind === "remote-images"
+          ? { onInvalidPage: createMissingPagePlaceholder }
+          : {}),
       };
       const result =
         stored.kind === "pdf"
@@ -325,12 +331,18 @@ export function createImportJobProcessor(deps: {
             });
           }
         }
-        if (!remoteCover && result.pages[0]) {
-          remoteCover = {
-            bytes: await readFile(result.pages[0].image),
-            ext: ".webp",
-            contentType: "image/webp",
-          };
+        if (!remoteCover) {
+          const fallbackPage =
+            result.pages.find(
+              (_p, i) => !missingWarnings[i] && !result.pages[i]?.warning,
+            ) ?? result.pages[0];
+          if (fallbackPage) {
+            remoteCover = {
+              bytes: await readFile(fallbackPage.image),
+              ext: ".webp",
+              contentType: "image/webp",
+            };
+          }
         }
       }
 
@@ -458,12 +470,22 @@ export function createImportJobProcessor(deps: {
 
       for (const item of prepared) {
         const { p, idx, key, image, width, height, digest, uniform } = item;
-        const duplicate = seenContent.has(digest);
-        seenContent.add(digest);
-        const warnings = [
-          ...(duplicate ? ["Esta página repite una página anterior."] : []),
-          ...(uniform ? ["Esta página parece vacía o de color uniforme."] : []),
-        ];
+        const missingWarning = !replacePageId
+          ? (missingWarnings[idx] ?? p.warning)
+          : undefined;
+        let warnings: string[];
+        if (missingWarning) {
+          warnings = [missingWarning];
+        } else {
+          const duplicate = seenContent.has(digest);
+          seenContent.add(digest);
+          warnings = [
+            ...(duplicate ? ["Esta página repite una página anterior."] : []),
+            ...(uniform
+              ? ["Esta página parece vacía o de color uniforme."]
+              : []),
+          ];
+        }
         const candidate = replacePageId
           ? replacementTarget?.stableId
           : priorHashes.get(digest);

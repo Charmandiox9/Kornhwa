@@ -1,9 +1,12 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import sharp from "sharp";
+import { processImages } from "../src/index.js";
 import {
+  createMissingPagePlaceholder,
   downloadManhwaWebChapter,
   downloadManhwaWebCover,
   fetchManhwaWebChapterImages,
@@ -284,6 +287,126 @@ test("descarga en paralelo preservando el orden exacto aunque respondan fuera de
     for (let i = 0; i < files.length; i += 1) {
       assert.deepEqual([...(await readFile(files[i]!.path))], [i]);
     }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("genera placeholder cuando falla una imagen intermedia con HTTP 500", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-source-500-"));
+  try {
+    const urls = [
+      "https://img2mw.xyz/chapter/001.webp",
+      "https://img2mw.xyz/chapter/002.webp",
+      "https://img2mw.xyz/chapter/003.webp",
+    ];
+    const fetchImpl = mockFetch((url) => {
+      if (url.includes("/chapters/see_new/")) {
+        return new Response(JSON.stringify({ img: urls }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url === urls[1]) {
+        return new Response("server error", { status: 500 });
+      }
+      const marker = url === urls[0] ? 11 : 33;
+      return new Response(new Uint8Array([marker, marker + 1]), {
+        status: 200,
+        headers: { "content-type": "image/webp" },
+      });
+    });
+
+    const files = await downloadManhwaWebChapter(
+      "obra_1-1_01",
+      dir,
+      fetchImpl,
+      3,
+    );
+    assert.equal(files.length, 3);
+    assert.equal(files[0]!.missingWarning, undefined);
+    assert.equal(files[2]!.missingWarning, undefined);
+    assert.deepEqual([...(await readFile(files[0]!.path))], [11, 12]);
+    assert.deepEqual([...(await readFile(files[2]!.path))], [33, 34]);
+    assert.ok(files[1]!.missingWarning?.includes("Falta imagen original"));
+    assert.ok(files[1]!.missingWarning?.includes("500"));
+
+    const placeholderBuf = await readFile(files[1]!.path);
+    const metadata = await sharp(placeholderBuf).metadata();
+    assert.equal(metadata.format, "webp");
+    assert.equal(metadata.width, 900);
+    assert.equal(metadata.height, 1300);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("rechaza con UPSTREAM si todas las imágenes del capítulo fallan con HTTP 500", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-source-all500-"));
+  try {
+    const urls = [
+      "https://img2mw.xyz/chapter/001.webp",
+      "https://img2mw.xyz/chapter/002.webp",
+    ];
+    const fetchImpl = mockFetch((url) =>
+      url.includes("/chapters/see_new/")
+        ? new Response(JSON.stringify({ img: urls }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
+        : new Response("server error", { status: 500 }),
+    );
+
+    await assert.rejects(
+      downloadManhwaWebChapter("obra_1-1_01", dir, fetchImpl, 2),
+      (error: unknown) =>
+        error instanceof SourceImportError && error.code === "UPSTREAM",
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("processImages reemplaza imagen corrupta con placeholder si se provee onInvalidPage", async () => {
+  const dir = await mkdtemp(
+    path.join(os.tmpdir(), "kornhwa-proc-placeholder-"),
+  );
+  try {
+    const validPath = path.join(dir, "0001.webp");
+    const corruptPath = path.join(dir, "0002.webp");
+    const outDir = path.join(dir, "out");
+    const validBuf = await sharp({
+      create: {
+        width: 100,
+        height: 150,
+        channels: 3,
+        background: { r: 20, g: 40, b: 80 },
+      },
+    })
+      .webp()
+      .toBuffer();
+    await writeFile(validPath, validBuf);
+    await writeFile(corruptPath, Buffer.from("no es una imagen valida"));
+
+    const result = await processImages([validPath, corruptPath], outDir, {
+      maxBatchBytes: 150 * 1024 * 1024,
+      maxImageBytes: 15 * 1024 * 1024,
+      maxPages: 450,
+      maxPixels: 40_000_000,
+      thumbnailWidth: 240,
+      onInvalidPage: createMissingPagePlaceholder,
+    });
+
+    assert.equal(result.pages.length, 2);
+    assert.equal(result.pages[0]!.warning, undefined);
+    assert.ok(result.pages[1]!.warning?.includes("Falta imagen original"));
+
+    const placeholderMeta = await sharp(
+      await readFile(result.pages[1]!.image),
+    ).metadata();
+    assert.equal(placeholderMeta.format, "webp");
+    assert.equal(placeholderMeta.width, 900);
+    assert.equal(placeholderMeta.height, 1300);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
