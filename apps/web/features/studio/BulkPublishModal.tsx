@@ -270,9 +270,9 @@ export function BulkPublishModal({
           </button>
         </div>
 
-        <div className="pub-form-scroll grid gap-4">
+        <div className="pub-form-scroll">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#14131d] px-3.5 py-2.5 text-sm text-[#dcd7ea]">
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               <strong>{work.title}</strong> · {totalReady}{" "}
               {totalReady === 1 ? "capítulo listo" : "capítulos listos"}
             </span>
@@ -284,7 +284,7 @@ export function BulkPublishModal({
 
           <div className="grid gap-2.5">
             <label className="pub-search-field">
-              <Search size={15} aria-hidden="true" />
+              <Search size={15} className="shrink-0" aria-hidden="true" />
               <input
                 type="search"
                 aria-label="Buscar capítulo listo"
@@ -296,26 +296,28 @@ export function BulkPublishModal({
             </label>
 
             <div className="flex flex-wrap items-end gap-2">
-              <button
-                type="button"
-                className="pub-secondary min-h-11"
-                disabled={publishing}
-                onClick={selectAll}
-              >
-                <CheckCheck size={15} aria-hidden="true" />
-                Seleccionar todos
-              </button>
-              <button
-                type="button"
-                className="pub-secondary min-h-11"
-                disabled={publishing || selectedCount === 0}
-                onClick={clearSelection}
-              >
-                Deseleccionar
-              </button>
+              <div className="grid grid-cols-2 gap-2 max-[640px]:w-full sm:flex">
+                <button
+                  type="button"
+                  className="pub-secondary min-h-11 justify-center"
+                  disabled={publishing}
+                  onClick={selectAll}
+                >
+                  <CheckCheck size={15} aria-hidden="true" />
+                  Seleccionar todos
+                </button>
+                <button
+                  type="button"
+                  className="pub-secondary min-h-11 justify-center"
+                  disabled={publishing || selectedCount === 0}
+                  onClick={clearSelection}
+                >
+                  Deseleccionar
+                </button>
+              </div>
 
-              <div className="ml-auto flex flex-wrap items-end gap-2 max-[640px]:ml-0 max-[640px]:w-full">
-                <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#a7a1ba]">
+              <div className="ml-auto grid grid-cols-2 items-end gap-2 max-[640px]:ml-0 max-[640px]:w-full sm:flex sm:flex-wrap">
+                <label className="grid min-w-0 gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#a7a1ba]">
                   Desde
                   <input
                     type="number"
@@ -325,10 +327,10 @@ export function BulkPublishModal({
                     value={rangeFrom}
                     disabled={publishing}
                     onChange={(e) => setRangeFrom(e.target.value)}
-                    className="min-h-11 w-22 rounded-[10px] border border-white/15 bg-[#111018] px-2.5 text-sm font-normal text-[#f4f1fc] outline-none focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className="min-h-11 w-full rounded-[10px] border border-white/15 bg-[#111018] px-2.5 text-sm font-normal text-[#f4f1fc] outline-none focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-22"
                   />
                 </label>
-                <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#a7a1ba]">
+                <label className="grid min-w-0 gap-1 text-[11px] font-semibold uppercase tracking-wide text-[#a7a1ba]">
                   Hasta
                   <input
                     type="number"
@@ -338,12 +340,12 @@ export function BulkPublishModal({
                     value={rangeTo}
                     disabled={publishing}
                     onChange={(e) => setRangeTo(e.target.value)}
-                    className="min-h-11 w-22 rounded-[10px] border border-white/15 bg-[#111018] px-2.5 text-sm font-normal text-[#f4f1fc] outline-none focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    className="min-h-11 w-full rounded-[10px] border border-white/15 bg-[#111018] px-2.5 text-sm font-normal text-[#f4f1fc] outline-none focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-22"
                   />
                 </label>
                 <button
                   type="button"
-                  className="pub-secondary min-h-11"
+                  className="pub-secondary col-span-2 min-h-11 justify-center sm:col-span-1"
                   disabled={publishing}
                   onClick={selectRange}
                 >
@@ -384,7 +386,7 @@ export function BulkPublishModal({
             </div>
           )}
 
-          <div className="grid max-h-[42vh] gap-1.5 overflow-y-auto pr-1">
+          <div className="grid min-h-[160px] max-h-[38vh] gap-1.5 overflow-y-auto pr-1">
             {filteredChapters.map((c) => {
               const checked = selectedIds.has(c.id);
               const isCorrection = c.status === "PUBLISHED";
@@ -452,7 +454,7 @@ export function BulkPublishModal({
             )}
           </div>
 
-          <label className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-[#14131d] p-3 text-sm text-[#e6e1f2]">
+          <label className="flex h-auto min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-[#14131d] px-3.5 py-3 text-sm leading-relaxed text-[#e6e1f2]">
             <input
               type="checkbox"
               checked={confirmed}
@@ -460,7 +462,7 @@ export function BulkPublishModal({
               onChange={(e) => setConfirmed(e.target.checked)}
               className="mt-0.5 size-4.5 flex-none accent-[#a882ff] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
-            <span>
+            <span className="min-w-0 flex-1">
               Confirmo que revisé{" "}
               {selectedCount === 1
                 ? "el capítulo seleccionado"

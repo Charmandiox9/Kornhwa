@@ -20,7 +20,8 @@
   outline: none;
   box-shadow: none;
 }
-.publisher :where(button, a, input, select) {
+.publisher
+  :where(button, a, input:not([type="checkbox"]):not([type="radio"]), select) {
   min-height: 44px;
 }
 .publisher button {
