@@ -338,6 +338,7 @@ export class AdminService {
     await this.requireAdmin(headers);
     const dayAgo = new Date(Date.now() - 86_400_000);
     const weekAgo = new Date(Date.now() - 7 * 86_400_000);
+    const monthAgo = new Date(Date.now() - 30 * 86_400_000);
 
     const [
       users,
@@ -352,9 +353,12 @@ export class AdminService {
       recentSucceededJobs,
       reads24h,
       reads7d,
+      reads30d,
       downloads24h,
       downloads7d,
+      downloads30d,
       audits24h,
+      topChapterGroups,
     ] = await Promise.all([
       this.db.user.count(),
       this.db.session.findMany({
@@ -389,14 +393,89 @@ export class AdminService {
       }),
       this.db.readChapter.count({ where: { readAt: { gte: dayAgo } } }),
       this.db.readChapter.count({ where: { readAt: { gte: weekAgo } } }),
+      this.db.readChapter.count({ where: { readAt: { gte: monthAgo } } }),
       this.db.auditEvent.count({
         where: { action: "CHAPTER_DOWNLOADED", createdAt: { gte: dayAgo } },
       }),
       this.db.auditEvent.count({
         where: { action: "CHAPTER_DOWNLOADED", createdAt: { gte: weekAgo } },
       }),
+      this.db.auditEvent.count({
+        where: { action: "CHAPTER_DOWNLOADED", createdAt: { gte: monthAgo } },
+      }),
       this.db.auditEvent.count({ where: { createdAt: { gte: dayAgo } } }),
+      typeof this.db.readChapter.groupBy === "function"
+        ? this.db.readChapter.groupBy({
+            by: ["chapterId"],
+            where: { readAt: { gte: monthAgo } },
+            _count: { _all: true },
+            orderBy: { _count: { chapterId: "desc" } },
+            take: 50,
+          })
+        : Promise.resolve([]),
     ]);
+
+    const chapterIds = topChapterGroups.map((group) => group.chapterId);
+    const chapterRows =
+      chapterIds.length > 0
+        ? await this.db.chapter.findMany({
+            where: { id: { in: chapterIds } },
+            select: {
+              id: true,
+              number: true,
+              title: true,
+              workId: true,
+              work: { select: { id: true, title: true, coverObjectKey: true } },
+            },
+          })
+        : [];
+    const chapterById = new Map(chapterRows.map((row) => [row.id, row]));
+
+    const topChapters: Array<{
+      id: string;
+      number: string;
+      title: string | null;
+      workId: string;
+      workTitle: string;
+      reads30d: number;
+    }> = [];
+    const workTotals = new Map<
+      string,
+      { id: string; title: string; coverUrl: string | null; reads30d: number }
+    >();
+
+    for (const group of topChapterGroups) {
+      const chapter = chapterById.get(group.chapterId);
+      if (!chapter) continue;
+      const count = group._count._all;
+      if (topChapters.length < 5) {
+        topChapters.push({
+          id: chapter.id,
+          number: String(chapter.number),
+          title: chapter.title,
+          workId: chapter.workId,
+          workTitle: chapter.work.title,
+          reads30d: count,
+        });
+      }
+      const existingWork = workTotals.get(chapter.work.id);
+      if (existingWork) {
+        existingWork.reads30d += count;
+      } else {
+        workTotals.set(chapter.work.id, {
+          id: chapter.work.id,
+          title: chapter.work.title,
+          coverUrl: chapter.work.coverObjectKey
+            ? `/api/media/covers/${chapter.work.id}`
+            : null,
+          reads30d: count,
+        });
+      }
+    }
+
+    const topWorks = [...workTotals.values()]
+      .sort((a, b) => b.reads30d - a.reads30d)
+      .slice(0, 5);
 
     const jobs: Record<string, number> = {
       QUEUED: 0,
@@ -442,9 +521,15 @@ export class AdminService {
       activity: {
         reads24h,
         reads7d,
+        reads30d,
         downloads24h,
         downloads7d,
+        downloads30d,
         audits24h,
+      },
+      reading: {
+        topWorks,
+        topChapters,
       },
     };
   }

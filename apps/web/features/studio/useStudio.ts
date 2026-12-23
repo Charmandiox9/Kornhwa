@@ -610,14 +610,14 @@ export function useStudio({
     }
   }
 
-  async function refreshFromSource() {
+  async function refreshFromSource(onlyOngoing = false) {
     if (updatingWorks) return;
     setError("");
     setNotice("");
     setUpdatingWorks(true);
     try {
       const report = await request<WorksRefreshReport>(
-        "/imports/manhwaweb/refresh",
+        `/imports/manhwaweb/refresh${onlyOngoing ? "?onlyOngoing=true" : ""}`,
         { method: "POST", body: "{}" },
       );
       setUpdateReport(report);
@@ -626,8 +626,12 @@ export function useStudio({
       if (report.checked === 0) {
         notify({
           kind: "info",
-          title: "No hay obras para actualizar",
-          message: "Crea o importa una obra antes de actualizar.",
+          title: onlyOngoing
+            ? "No hay obras en emisión para actualizar"
+            : "No hay obras para actualizar",
+          message: onlyOngoing
+            ? "Ninguna obra importada de ManhwaWeb está marcada como en emisión."
+            : "Crea o importa una obra antes de actualizar.",
         });
       } else if (updatedCount > 0) {
         const chaptersLabel =

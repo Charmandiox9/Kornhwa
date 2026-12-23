@@ -50,7 +50,13 @@ export class ManhwaWebImportController {
 
   @Post("refresh")
   @HttpCode(200)
-  refresh(@Req() req: IncomingMessage) {
-    return this.importService.refresh(req);
+  refresh(
+    @Req() req: IncomingMessage,
+    @Query("onlyOngoing") onlyOngoing?: string,
+  ) {
+    return this.importService.refresh(
+      req,
+      onlyOngoing === "1" || onlyOngoing === "true",
+    );
   }
 }

@@ -479,13 +479,22 @@ export class ManhwaWebImportService {
     };
   }
 
-  async refresh(req: IncomingMessage): Promise<RefreshReportDto> {
+  async refresh(
+    req: IncomingMessage,
+    onlyOngoing = false,
+  ): Promise<RefreshReportDto> {
     const user = await this.access.user(req, true);
     const works = await this.db.work.findMany({
       where: {
         AND: [
           user.admin ? {} : { assignments: { some: { userId: user.id } } },
-          { status: { not: "WITHDRAWN" } },
+          onlyOngoing
+            ? {
+                status: "ONGOING",
+                source: MANHWAWEB_SOURCE,
+                sourceId: { not: null },
+              }
+            : { status: { not: "WITHDRAWN" } },
         ],
       },
       select: {

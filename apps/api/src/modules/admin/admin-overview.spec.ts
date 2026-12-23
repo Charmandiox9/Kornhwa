@@ -22,6 +22,37 @@ describe("AdminService overview indicators", () => {
       },
       chapter: {
         count: jest.fn().mockResolvedValueOnce(50).mockResolvedValueOnce(45),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: "ch-1",
+            number: "1",
+            title: "Inicio",
+            workId: "w-1",
+            work: {
+              id: "w-1",
+              title: "Obra Uno",
+              coverObjectKey: "covers/w-1.webp",
+            },
+          },
+          {
+            id: "ch-2",
+            number: "2",
+            title: "Giro",
+            workId: "w-1",
+            work: {
+              id: "w-1",
+              title: "Obra Uno",
+              coverObjectKey: "covers/w-1.webp",
+            },
+          },
+          {
+            id: "ch-3",
+            number: "5",
+            title: null,
+            workId: "w-2",
+            work: { id: "w-2", title: "Obra Dos", coverObjectKey: null },
+          },
+        ]),
       },
       page: {
         aggregate: jest.fn().mockResolvedValue({
@@ -46,13 +77,23 @@ describe("AdminService overview indicators", () => {
         ]),
       },
       readChapter: {
-        count: jest.fn().mockResolvedValueOnce(12).mockResolvedValueOnce(80),
+        count: jest
+          .fn()
+          .mockResolvedValueOnce(12)
+          .mockResolvedValueOnce(80)
+          .mockResolvedValueOnce(240),
+        groupBy: jest.fn().mockResolvedValue([
+          { chapterId: "ch-1", _count: { _all: 40 } },
+          { chapterId: "ch-3", _count: { _all: 35 } },
+          { chapterId: "ch-2", _count: { _all: 20 } },
+        ]),
       },
       auditEvent: {
         count: jest
           .fn()
           .mockResolvedValueOnce(3)
           .mockResolvedValueOnce(14)
+          .mockResolvedValueOnce(50)
           .mockResolvedValueOnce(7),
       },
     };
@@ -66,8 +107,50 @@ describe("AdminService overview indicators", () => {
     const res = await service.overview({});
     expect(res.counts.activeUsers24h).toBe(2);
     expect(res.jobs.avgProcessingMs).toBe(3000);
+    expect(res.activity.reads30d).toBe(240);
     expect(res.activity.downloads24h).toBe(3);
     expect(res.activity.downloads7d).toBe(14);
+    expect(res.activity.downloads30d).toBe(50);
     expect(res.activity.audits24h).toBe(7);
+    expect(res.reading.topChapters).toEqual([
+      {
+        id: "ch-1",
+        number: "1",
+        title: "Inicio",
+        workId: "w-1",
+        workTitle: "Obra Uno",
+        reads30d: 40,
+      },
+      {
+        id: "ch-3",
+        number: "5",
+        title: null,
+        workId: "w-2",
+        workTitle: "Obra Dos",
+        reads30d: 35,
+      },
+      {
+        id: "ch-2",
+        number: "2",
+        title: "Giro",
+        workId: "w-1",
+        workTitle: "Obra Uno",
+        reads30d: 20,
+      },
+    ]);
+    expect(res.reading.topWorks).toEqual([
+      {
+        id: "w-1",
+        title: "Obra Uno",
+        coverUrl: "/api/media/covers/w-1",
+        reads30d: 60,
+      },
+      {
+        id: "w-2",
+        title: "Obra Dos",
+        coverUrl: null,
+        reads30d: 35,
+      },
+    ]);
   });
 });

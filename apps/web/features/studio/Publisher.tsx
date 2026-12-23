@@ -186,6 +186,16 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
           <button
             type="button"
             className="pub-secondary"
+            disabled={updatingWorks}
+            title="Revisar solo obras en emisión (ONGOING) importadas de ManhwaWeb"
+            onClick={() => void refreshFromSource(true)}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+            Sincronizar en emisión
+          </button>
+          <button
+            type="button"
+            className="pub-secondary"
             onClick={openImportModal}
           >
             <Download size={16} aria-hidden="true" />

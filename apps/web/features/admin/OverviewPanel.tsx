@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   HardDrive,
@@ -28,9 +30,27 @@ type OverviewData = {
   activity: {
     reads24h: number;
     reads7d: number;
+    reads30d?: number;
     downloads24h?: number;
     downloads7d?: number;
+    downloads30d?: number;
     audits24h: number;
+  };
+  reading?: {
+    topWorks: Array<{
+      id: string;
+      title: string;
+      coverUrl: string | null;
+      reads30d: number;
+    }>;
+    topChapters: Array<{
+      id: string;
+      number: string;
+      title: string | null;
+      workId: string;
+      workTitle: string;
+      reads30d: number;
+    }>;
   };
 };
 
@@ -342,19 +362,21 @@ export function OverviewPanel() {
             </div>
             <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
               <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
-                Lecturas (24h / 7d)
+                Lecturas (24h / 7d / 30d)
               </span>
               <strong className="mt-1 block text-[22px]">
-                {overview.activity.reads24h} / {overview.activity.reads7d}
+                {overview.activity.reads24h} / {overview.activity.reads7d} /{" "}
+                {overview.activity.reads30d ?? 0}
               </strong>
             </div>
             <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
               <span className="block text-[11px] uppercase tracking-[0.06em] text-[#9e99b0]">
-                Descargas (24h / 7d)
+                Descargas (24h / 7d / 30d)
               </span>
               <strong className="mt-1 block text-[22px]">
                 {overview.activity.downloads24h ?? 0} /{" "}
-                {overview.activity.downloads7d ?? 0}
+                {overview.activity.downloads7d ?? 0} /{" "}
+                {overview.activity.downloads30d ?? 0}
               </strong>
             </div>
             <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-3.5">
@@ -382,6 +404,106 @@ export function OverviewPanel() {
               <strong className="mt-1 block text-[22px]">
                 {overview.activity.audits24h}
               </strong>
+            </div>
+          </div>
+        )}
+
+        {overview && (
+          <div className="rounded-[12px] border border-white/10 bg-[#12111a] p-4">
+            <strong className="mb-3 block text-[14px] text-[#f4f1fc]">
+              Métricas de lectura (últimos 30 días)
+            </strong>
+            <div className="grid grid-cols-2 max-[820px]:grid-cols-1 gap-4">
+              <div className="min-w-0">
+                <h3 className="m-0 mb-2.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9e99b0]">
+                  Obras más leídas
+                </h3>
+                {(overview.reading?.topWorks ?? []).length === 0 ? (
+                  <p className="m-0 text-[13px] text-[#9e99b0]">
+                    Sin lecturas registradas en los últimos 30 días.
+                  </p>
+                ) : (
+                  <ol className="m-0 grid list-none gap-2 p-0">
+                    {(overview.reading?.topWorks ?? [])
+                      .slice(0, 5)
+                      .map((w, idx) => (
+                        <li
+                          key={w.id}
+                          className="flex items-center justify-between gap-2.5 rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="w-6 shrink-0 text-[12px] font-semibold text-[#9e99b0]">
+                              #{idx + 1}
+                            </span>
+                            {w.coverUrl ? (
+                              <img
+                                src={w.coverUrl}
+                                alt=""
+                                loading="lazy"
+                                className="h-10 w-7 shrink-0 rounded-[4px] object-cover"
+                              />
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="flex h-10 w-7 shrink-0 items-center justify-center rounded-[4px] border border-white/10 bg-[#12111a] text-[#7c768f]"
+                              >
+                                <BookOpen size={13} />
+                              </span>
+                            )}
+                            <Link
+                              href={`/obra/${encodeURIComponent(w.id)}`}
+                              className="min-w-0 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
+                            >
+                              {w.title}
+                            </Link>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
+                            {w.reads30d}{" "}
+                            {w.reads30d === 1 ? "lectura" : "lecturas"}
+                          </span>
+                        </li>
+                      ))}
+                  </ol>
+                )}
+              </div>
+
+              <div className="min-w-0">
+                <h3 className="m-0 mb-2.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9e99b0]">
+                  Capítulos más vistos
+                </h3>
+                {(overview.reading?.topChapters ?? []).length === 0 ? (
+                  <p className="m-0 text-[13px] text-[#9e99b0]">
+                    Sin capítulos leídos en los últimos 30 días.
+                  </p>
+                ) : (
+                  <ol className="m-0 grid list-none gap-2 p-0">
+                    {(overview.reading?.topChapters ?? [])
+                      .slice(0, 5)
+                      .map((c, idx) => (
+                        <li
+                          key={c.id}
+                          className="flex items-center justify-between gap-2.5 rounded-[10px] border border-white/10 bg-[#171622] px-2.5 py-2 text-[13px]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="w-6 shrink-0 text-[12px] font-semibold text-[#9e99b0]">
+                              #{idx + 1}
+                            </span>
+                            <Link
+                              href={`/leer/${encodeURIComponent(c.id)}`}
+                              className="min-w-0 truncate font-medium text-[#f4f1fc] hover:text-[#d9c7ff] hover:underline"
+                            >
+                              {c.workTitle} · Cap. {c.number}
+                              {c.title ? ` · ${c.title}` : ""}
+                            </Link>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-white/10 bg-[#12111a] px-2.5 py-0.5 text-[11px] font-medium text-[#d4cfe3]">
+                            {c.reads30d} {c.reads30d === 1 ? "vista" : "vistas"}
+                          </span>
+                        </li>
+                      ))}
+                  </ol>
+                )}
+              </div>
             </div>
           </div>
         )}
