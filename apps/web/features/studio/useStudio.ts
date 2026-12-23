@@ -286,27 +286,44 @@ export function useStudio({
   useEffect(() => {
     if (!chapterId || !chapter?.job || terminal.includes(chapter.job.status))
       return;
-    const timer = window.setInterval(
-      () =>
-        void request<Chapter>(`/chapters/${chapterId}`)
-          .then((fresh) => {
-            setWorks((current) =>
-              current.map((w) =>
-                w.id === workId
-                  ? {
-                      ...w,
-                      chapters: w.chapters.map((c) =>
-                        c.id === chapterId ? fresh : c,
-                      ),
-                    }
-                  : w,
-              ),
-            );
-          })
-          .catch((e: Error) => setError(e.message)),
-      1800,
-    );
-    return () => window.clearInterval(timer);
+    let cancelled = false;
+    let inFlight = false;
+    const poll = () => {
+      if (cancelled || document.hidden || inFlight) return;
+      inFlight = true;
+      void request<Chapter>(`/chapters/${chapterId}`)
+        .then((fresh) => {
+          if (cancelled) return;
+          setWorks((current) =>
+            current.map((w) =>
+              w.id === workId
+                ? {
+                    ...w,
+                    chapters: w.chapters.map((c) =>
+                      c.id === chapterId ? fresh : c,
+                    ),
+                  }
+                : w,
+            ),
+          );
+        })
+        .catch((e: Error) => {
+          if (!cancelled) setError(e.message);
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) poll();
+    };
+    const timer = window.setInterval(poll, 1800);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [chapterId, chapter?.job?.status, workId]);
 
   // Live poll across catalog when any background job is queued or running (outside single-chapter view)
@@ -325,10 +342,25 @@ export function useStudio({
 
   useEffect(() => {
     if (!hasAnyActiveBackgroundJob) return;
-    const timer = window.setInterval(() => {
-      void refresh().catch(() => {});
-    }, 3000);
-    return () => window.clearInterval(timer);
+    let inFlight = false;
+    const poll = () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      void refresh()
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) poll();
+    };
+    const timer = window.setInterval(poll, 4000);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [hasAnyActiveBackgroundJob, refresh]);
 
   // KPI metrics calculated directly from works

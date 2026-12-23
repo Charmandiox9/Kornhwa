@@ -34,7 +34,6 @@ export class MediaController {
 
   @Get("pages/:id/thumbnail")
   @Header("X-Content-Type-Options", "nosniff")
-  @Header("Cache-Control", "private, no-cache")
   async thumbnail(
     @Param("id") id: string,
     @Req() req: IncomingMessage,
@@ -45,7 +44,6 @@ export class MediaController {
 
   @Get("pages/:id")
   @Header("X-Content-Type-Options", "nosniff")
-  @Header("Cache-Control", "private, no-cache")
   async get(
     @Param("id") id: string,
     @Req() req: IncomingMessage,

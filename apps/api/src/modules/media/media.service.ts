@@ -12,6 +12,8 @@ import { openCover } from "../../infrastructure/storage/covers";
 
 const PUBLIC_COVER_CACHE_CONTROL =
   "public, max-age=3600, stale-while-revalidate=86400";
+const PUBLIC_PAGE_CACHE_CONTROL =
+  "public, max-age=600, stale-while-revalidate=86400";
 
 export function computeMediaEtag(key: string): string {
   const hash = createHash("sha256").update(key).digest("hex");
@@ -170,6 +172,7 @@ export class MediaService {
   async thumbnail(id: string, req?: IncomingMessage, res?: ServerResponse) {
     const page = await this.published(id);
     if (!page) throw new NotFoundException();
+    res?.setHeader("Cache-Control", PUBLIC_PAGE_CACHE_CONTROL);
     const thumbKey = `${page.objectKey}.thumb.webp`;
     const etag = computeMediaEtag(thumbKey);
     res?.setHeader("ETag", etag);
@@ -191,6 +194,7 @@ export class MediaService {
   async get(id: string, req?: IncomingMessage, res?: ServerResponse) {
     const page = await this.published(id);
     if (!page) throw new NotFoundException();
+    res?.setHeader("Cache-Control", PUBLIC_PAGE_CACHE_CONTROL);
     const etag = computeMediaEtag(page.objectKey);
     res?.setHeader("ETag", etag);
     if (req && res && ifNoneMatchMatches(req, etag)) {

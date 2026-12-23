@@ -25,6 +25,7 @@ type Source = { key: string; name: string };
 type Batch = { files: Source[]; kind: "pdf" | "images" };
 const MB = 1024 * 1024;
 const max = 150 * MB;
+const UPLOAD_CONCURRENCY = 6;
 // Keep the request bounded even for chunked multipart bodies. Files are staged on
 // disk with opaque names, then streamed to S3 only after validating the whole batch.
 async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
@@ -141,14 +142,21 @@ async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
   }
   return { files, kind };
 }
-export async function receiveFiles(req: IncomingMessage): Promise<Batch> {
-  const dir = await mkdtemp(join(tmpdir(), "kornhwa-import-"));
-  try {
-    const batch = await parse(req, dir);
-    try {
-      await ensureBucket();
-      for (const [i, file] of batch.files.entries()) {
-        const filePath = join(dir, String(i));
+async function uploadWithConcurrency(
+  files: Source[],
+  dir: string,
+  concurrency: number,
+): Promise<void> {
+  let nextIndex = 0;
+  let aborted = false;
+  let firstError: unknown;
+  const worker = async () => {
+    while (!aborted) {
+      const i = nextIndex++;
+      if (i >= files.length) return;
+      const file = files[i]!;
+      const filePath = join(dir, String(i));
+      try {
         const { size } = await stat(filePath);
         await storage().send(
           new PutObjectCommand({
@@ -159,7 +167,27 @@ export async function receiveFiles(req: IncomingMessage): Promise<Batch> {
             ContentType: "application/octet-stream",
           }),
         );
+      } catch (error) {
+        if (!aborted) {
+          aborted = true;
+          firstError = error;
+        }
+        return;
       }
+    }
+  };
+  const count = Math.min(concurrency, files.length);
+  await Promise.all(Array.from({ length: count }, () => worker()));
+  if (aborted) throw firstError;
+}
+
+export async function receiveFiles(req: IncomingMessage): Promise<Batch> {
+  const dir = await mkdtemp(join(tmpdir(), "kornhwa-import-"));
+  try {
+    const batch = await parse(req, dir);
+    try {
+      await ensureBucket();
+      await uploadWithConcurrency(batch.files, dir, UPLOAD_CONCURRENCY);
       return batch;
     } catch {
       await discardFiles(batch.files);

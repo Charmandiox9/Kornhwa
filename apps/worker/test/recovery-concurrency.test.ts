@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { Readable } from "node:stream";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+} from "@aws-sdk/client-s3";
+import sharp from "sharp";
+import { createImportJobProcessor } from "../src/processors/import-job.processor.js";
+import { loadWorkerLimits } from "../src/storage-stream.js";
 import { publishScheduledRevisions } from "../src/schedulers/scheduled-publishing.js";
 import {
   extractErrorCode,
@@ -424,5 +433,159 @@ describe("publishScheduledRevisions concurrency and cache failure", () => {
     assert.equal(chapterUpdates.length, 1);
     assert.equal(auditEvents.length, 1);
     assert.equal(auditEvents[0]?.action, "CHAPTER_PUBLISHED");
+  });
+});
+
+describe("createImportJobProcessor storage optimization", () => {
+  async function runProcessorScenario(options: { failTransaction?: boolean }) {
+    const pngBytes = await sharp({
+      create: {
+        width: 16,
+        height: 16,
+        channels: 3,
+        background: { r: 20, g: 120, b: 200 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const putKeys: string[] = [];
+    const deletedKeys: string[] = [];
+    const files = [
+      { key: "originals/job-1/001.png", name: "001.png" },
+      { key: "revisions/keep-me/002.png", name: "002.png" },
+    ];
+
+    const s3 = {
+      send: async (command: unknown) => {
+        if (command instanceof GetObjectCommand) {
+          return { Body: Readable.from([pngBytes]) };
+        }
+        if (command instanceof PutObjectCommand) {
+          if (command.input.Key) putKeys.push(command.input.Key);
+          return {};
+        }
+        if (command instanceof DeleteObjectCommand) {
+          if (command.input.Key) deletedKeys.push(command.input.Key);
+          throw new Error("delete failed");
+        }
+        return {};
+      },
+    };
+
+    const jobRow = {
+      id: "job-1",
+      type: "IMPORT_PROCESSING",
+      ownerId: "admin-1",
+      chapterId: "ch-1",
+      revisionId: "rev-1",
+      status: "QUEUED",
+      attempts: 0,
+      payload: { kind: "images", files },
+    };
+
+    let txCallCount = 0;
+    const db = {
+      job: {
+        findUnique: async () => jobRow,
+        updateMany: async () => ({ count: 1 }),
+      },
+      chapter: {
+        findUnique: async () => ({
+          id: "ch-1",
+          workId: "work-1",
+          currentRevisionId: null,
+          work: { assignments: [] },
+        }),
+      },
+      chapterRevision: {
+        findUnique: async () => ({
+          id: "rev-1",
+          chapterId: "ch-1",
+          status: "PROCESSING",
+          version: 1,
+        }),
+        findFirst: async () => ({
+          id: "rev-1",
+          chapterId: "ch-1",
+          status: "PROCESSING",
+          version: 1,
+        }),
+      },
+      user: {
+        findUnique: async () => ({
+          id: "admin-1",
+          roles: [{ role: "ADMIN" }],
+        }),
+      },
+      userRole: {
+        findMany: async () => [{ role: "ADMIN" }],
+      },
+      workAssignment: {
+        findFirst: async () => null,
+      },
+      page: {
+        findMany: async () => [],
+      },
+      $transaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+        txCallCount += 1;
+        if (options.failTransaction && txCallCount === 1) {
+          throw new Error("TX_FAILED");
+        }
+        const tx = {
+          userRole: { findMany: async () => [{ role: "ADMIN" }] },
+          workAssignment: { findFirst: async () => null },
+          chapterRevision: { updateMany: async () => ({ count: 1 }) },
+          job: { updateMany: async () => ({ count: 1 }) },
+          page: { createMany: async () => ({ count: 2 }) },
+          chapter: {
+            update: async () => ({}),
+            updateMany: async () => ({ count: 1 }),
+          },
+        };
+        return fn(tx);
+      },
+    };
+
+    const queue = {
+      add: async () => undefined,
+    };
+
+    const processJob = createImportJobProcessor({
+      db: db as unknown as Parameters<typeof createImportJobProcessor>[0]["db"],
+      s3: s3 as unknown as Parameters<typeof createImportJobProcessor>[0]["s3"],
+      queue: queue as unknown as Parameters<
+        typeof createImportJobProcessor
+      >[0]["queue"],
+      config: {
+        bucket: "test-bucket",
+        limits: loadWorkerLimits({}),
+        jobLeaseMs: 60_000,
+        jobMaxAttempts: 1,
+        jobRetryBaseMs: 1_000,
+        jobRetryMaxMs: 5_000,
+      } as unknown as Parameters<typeof createImportJobProcessor>[0]["config"],
+    });
+
+    await processJob("job-1");
+    return { putKeys, deletedKeys };
+  }
+
+  it("skips .thumb-sm.webp uploads and deletes only originals/ after SUCCEEDED (best-effort)", async () => {
+    const { putKeys, deletedKeys } = await runProcessorScenario({});
+    assert.ok(putKeys.includes("revisions/rev-1/pages/1.webp"));
+    assert.ok(putKeys.includes("revisions/rev-1/pages/1.webp.thumb.webp"));
+    assert.equal(
+      putKeys.some((key) => key.endsWith(".thumb-sm.webp")),
+      false,
+    );
+    assert.deepEqual(deletedKeys, ["originals/job-1/001.png"]);
+  });
+
+  it("does not delete originals/ when the transaction fails", async () => {
+    const { deletedKeys } = await runProcessorScenario({
+      failTransaction: true,
+    });
+    assert.deepEqual(deletedKeys, []);
   });
 });

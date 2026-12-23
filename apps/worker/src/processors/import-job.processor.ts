@@ -407,14 +407,10 @@ export function createImportJobProcessor(deps: {
             readFile(p.image),
             readFile(p.thumbnail),
           ]);
-          const smallThumb = await sharp(thumb)
-            .resize({ width: 180, withoutEnlargement: true })
-            .webp({ quality: 72 })
-            .toBuffer();
           const key = replacePageId
             ? `revisions/${revision.id}/replacements/${id}/${p.index}.webp`
             : `revisions/${revision.id}/pages/${p.index}.webp`;
-          const [, , , stats, fallbackMeta] = await Promise.all([
+          const [, , stats, fallbackMeta] = await Promise.all([
             s3.send(
               new PutObjectCommand({
                 Bucket: bucket,
@@ -428,14 +424,6 @@ export function createImportJobProcessor(deps: {
                 Bucket: bucket,
                 Key: `${key}.thumb.webp`,
                 Body: thumb,
-                ContentType: "image/webp",
-              }),
-            ),
-            s3.send(
-              new PutObjectCommand({
-                Bucket: bucket,
-                Key: `${key}.thumb-sm.webp`,
-                Body: smallThumb,
                 ContentType: "image/webp",
               }),
             ),
@@ -585,6 +573,30 @@ export function createImportJobProcessor(deps: {
         }
       });
       if (committedCoverKey) uploadedCoverKey = null;
+      if (
+        (stored.kind === "images" || stored.kind === "pdf") &&
+        stored.files.length > 0
+      ) {
+        const originalKeys = stored.files
+          .map((file) => file.key)
+          .filter((key) => key.startsWith("originals/"));
+        if (originalKeys.length > 0) {
+          await mapWithConcurrency(
+            originalKeys,
+            limits.imageUploadConcurrency,
+            async (origKey) => {
+              await s3
+                .send(
+                  new DeleteObjectCommand({
+                    Bucket: bucket,
+                    Key: origKey,
+                  }),
+                )
+                .catch(() => undefined);
+            },
+          );
+        }
+      }
     } catch (error) {
       const errorCode = extractErrorCode(error);
       const errorMessage =

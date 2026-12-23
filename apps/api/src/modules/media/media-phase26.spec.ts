@@ -141,6 +141,9 @@ describe("MediaService phase 26 caching and thumbnails", () => {
       const result = await service.get("page-1", req, res);
 
       expect(result).toBe(stream);
+      expect(res.getHeader("cache-control")).toBe(
+        "public, max-age=600, stale-while-revalidate=86400",
+      );
       expect(res.getHeader("etag")).toBe(
         computeMediaEtag(publishedPage.objectKey),
       );
@@ -161,6 +164,9 @@ describe("MediaService phase 26 caching and thumbnails", () => {
 
         expect(result).toBeUndefined();
         expect(res.statusCode).toBe(304);
+        expect(res.getHeader("cache-control")).toBe(
+          "public, max-age=600, stale-while-revalidate=86400",
+        );
         expect(res.getHeader("etag")).toBe(etag);
         expect(res.end).toHaveBeenCalledTimes(1);
       }
@@ -192,6 +198,9 @@ describe("MediaService phase 26 caching and thumbnails", () => {
       const result = await service.thumbnail("page-1", req, res);
 
       expect(result).toBe(stream);
+      expect(res.getHeader("cache-control")).toBe(
+        "public, max-age=600, stale-while-revalidate=86400",
+      );
       expect(res.getHeader("etag")).toBe(computeMediaEtag(thumbKey));
       expect(mockedOpenPage).toHaveBeenCalledWith(thumbKey);
     });
@@ -208,6 +217,9 @@ describe("MediaService phase 26 caching and thumbnails", () => {
 
       expect(result).toBeUndefined();
       expect(res.statusCode).toBe(304);
+      expect(res.getHeader("cache-control")).toBe(
+        "public, max-age=600, stale-while-revalidate=86400",
+      );
       expect(res.getHeader("etag")).toBe(etag);
       expect(res.end).toHaveBeenCalledTimes(1);
       expect(mockedOpenPage).not.toHaveBeenCalled();
