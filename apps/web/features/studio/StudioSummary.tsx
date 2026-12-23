@@ -67,6 +67,47 @@ const WARNING_CATEGORY_ORDER: ImageWarningCategory[] = [
   "Otro",
 ];
 
+type DraftReviewCategory = "Listo" | "Borrador" | "Procesando";
+
+type DraftReviewChapterItem = {
+  workId: string;
+  workTitle: string;
+  workCoverUrl: string | null;
+  chapter: Chapter;
+  chapterId: string;
+  chapterNumber: string;
+  chapterTitle: string | null;
+  category: DraftReviewCategory;
+  pageCount: number;
+  warningCount: number;
+};
+
+type DraftReviewWorkGroup = {
+  workId: string;
+  workTitle: string;
+  workCoverUrl: string | null;
+  items: DraftReviewChapterItem[];
+};
+
+const DRAFT_CATEGORY_ORDER: DraftReviewCategory[] = [
+  "Listo",
+  "Borrador",
+  "Procesando",
+];
+
+function classifyDraftReview(chapter: Chapter): DraftReviewCategory {
+  if (
+    chapter.revisionStatus === "PROCESSING" ||
+    chapter.status === "PROCESSING"
+  ) {
+    return "Procesando";
+  }
+  if (chapter.revisionStatus === "READY" || chapter.status === "READY") {
+    return "Listo";
+  }
+  return "Borrador";
+}
+
 function classifyImageWarning(warning: string): ImageWarningCategory {
   const normalized = warning.toLowerCase();
   if (normalized.includes("falta imagen")) return "Faltante";
@@ -103,88 +144,124 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
   const [expandedWarningWorkIds, setExpandedWarningWorkIds] = useState<
     Set<string>
   >(() => new Set());
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  const [activeDraftCategory, setActiveDraftCategory] = useState<
+    DraftReviewCategory | "ALL"
+  >("ALL");
+  const [expandedDraftWorkIds, setExpandedDraftWorkIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
-  const { queuedCount, failedItems, imageWarningItems, totalWarningPages } =
-    useMemo(() => {
-      let queued = 0;
-      const failed: FailedChapterItem[] = [];
-      const imgWarnings: ImageWarningChapterItem[] = [];
-      let warningPages = 0;
+  const {
+    queuedCount,
+    failedItems,
+    imageWarningItems,
+    totalWarningPages,
+    draftReviewItems,
+  } = useMemo(() => {
+    let queued = 0;
+    const failed: FailedChapterItem[] = [];
+    const imgWarnings: ImageWarningChapterItem[] = [];
+    const drafts: DraftReviewChapterItem[] = [];
+    let warningPages = 0;
 
-      for (const work of works) {
-        for (const chapter of work.chapters) {
-          if (
-            chapter.job?.status === "QUEUED" ||
-            chapter.job?.status === "RUNNING" ||
-            chapter.revisionStatus === "PROCESSING"
-          ) {
-            queued += 1;
-          }
-          if (
-            chapter.job?.status === "FAILED" ||
-            chapter.revisionStatus === "FAILED"
-          ) {
-            const errorCode = chapter.job?.errorCode ?? null;
-            failed.push({
-              workId: work.id,
-              workTitle: work.title,
-              workCoverUrl: work.coverUrl ?? null,
-              chapter,
-              chapterId: chapter.id,
-              chapterNumber: chapter.number,
-              chapterTitle: chapter.title,
+    for (const work of works) {
+      for (const chapter of work.chapters) {
+        if (
+          chapter.job?.status === "QUEUED" ||
+          chapter.job?.status === "RUNNING" ||
+          chapter.revisionStatus === "PROCESSING"
+        ) {
+          queued += 1;
+        }
+        if (
+          chapter.job?.status === "FAILED" ||
+          chapter.revisionStatus === "FAILED"
+        ) {
+          const errorCode = chapter.job?.errorCode ?? null;
+          failed.push({
+            workId: work.id,
+            workTitle: work.title,
+            workCoverUrl: work.coverUrl ?? null,
+            chapter,
+            chapterId: chapter.id,
+            chapterNumber: chapter.number,
+            chapterTitle: chapter.title,
+            errorCode,
+            filterKey: errorCode ?? "OTRO",
+            errorDescription: describeJobError(
               errorCode,
-              filterKey: errorCode ?? "OTRO",
-              errorDescription: describeJobError(
-                errorCode,
-                chapter.job?.errorMessage,
-              ),
-            });
-          }
+              chapter.job?.errorMessage,
+            ),
+          });
+        }
 
-          const rawWarnings: PageWarning[] =
+        const rawWarnings: PageWarning[] =
+          chapter.pages.length > 0
+            ? chapter.pages
+                .filter(
+                  (page): page is typeof page & { warning: string } =>
+                    typeof page.warning === "string" && page.warning.length > 0,
+                )
+                .map((page) => ({
+                  id: page.id,
+                  position: page.position,
+                  warning: page.warning,
+                }))
+            : (chapter.pageWarnings ?? []).filter((page) =>
+                Boolean(page.warning),
+              );
+
+        if (rawWarnings.length > 0) {
+          const sortedWarnings = [...rawWarnings].sort(
+            (a, b) => a.position - b.position,
+          );
+          warningPages += sortedWarnings.length;
+          imgWarnings.push({
+            workId: work.id,
+            workTitle: work.title,
+            workCoverUrl: work.coverUrl ?? null,
+            chapter,
+            chapterId: chapter.id,
+            chapterNumber: chapter.number,
+            chapterTitle: chapter.title,
+            warnings: sortedWarnings,
+          });
+        }
+
+        if (
+          ["DRAFT", "READY", "PROCESSING"].includes(chapter.status) ||
+          ["DRAFT", "READY", "PROCESSING"].includes(chapter.revisionStatus)
+        ) {
+          const pageCount = chapter.pageCount ?? chapter.pages.length;
+          const warningCount =
             chapter.pages.length > 0
-              ? chapter.pages
-                  .filter(
-                    (page): page is typeof page & { warning: string } =>
-                      typeof page.warning === "string" &&
-                      page.warning.length > 0,
-                  )
-                  .map((page) => ({
-                    id: page.id,
-                    position: page.position,
-                    warning: page.warning,
-                  }))
-              : (chapter.pageWarnings ?? []).filter((page) =>
-                  Boolean(page.warning),
-                );
-
-          if (rawWarnings.length > 0) {
-            const sortedWarnings = [...rawWarnings].sort(
-              (a, b) => a.position - b.position,
-            );
-            warningPages += sortedWarnings.length;
-            imgWarnings.push({
-              workId: work.id,
-              workTitle: work.title,
-              workCoverUrl: work.coverUrl ?? null,
-              chapter,
-              chapterId: chapter.id,
-              chapterNumber: chapter.number,
-              chapterTitle: chapter.title,
-              warnings: sortedWarnings,
-            });
-          }
+              ? chapter.pages.filter((page) => Boolean(page.warning)).length
+              : (chapter.pageWarnings?.length ?? 0);
+          drafts.push({
+            workId: work.id,
+            workTitle: work.title,
+            workCoverUrl: work.coverUrl ?? null,
+            chapter,
+            chapterId: chapter.id,
+            chapterNumber: chapter.number,
+            chapterTitle: chapter.title,
+            category: classifyDraftReview(chapter),
+            pageCount,
+            warningCount,
+          });
         }
       }
+    }
 
-      return {
-        queuedCount: queued,
-        failedItems: failed,
-        imageWarningItems: imgWarnings,
-        totalWarningPages: warningPages,
-      };
-    }, [works]);
+    return {
+      queuedCount: queued,
+      failedItems: failed,
+      imageWarningItems: imgWarnings,
+      totalWarningPages: warningPages,
+      draftReviewItems: drafts,
+    };
+  }, [works]);
 
   const errorCodeFilters = useMemo(() => {
     const counts = new Map<string, number>();
@@ -252,16 +329,17 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
   }, [filteredItems]);
 
   useEffect(() => {
-    if (!errorsOpen && !imageWarningsOpen) return;
+    if (!errorsOpen && !imageWarningsOpen && !draftsOpen) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setErrorsOpen(false);
         setImageWarningsOpen(false);
+        setDraftsOpen(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [errorsOpen, imageWarningsOpen]);
+  }, [errorsOpen, imageWarningsOpen, draftsOpen]);
 
   const warningCategoryFilters = useMemo(() => {
     const counts = new Map<ImageWarningCategory, number>();
@@ -335,17 +413,89 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
     return groups;
   }, [filteredImageWarningItems]);
 
+  const draftCategoryFilters = useMemo(() => {
+    const counts = new Map<DraftReviewCategory, number>();
+    for (const item of draftReviewItems) {
+      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    }
+    return DRAFT_CATEGORY_ORDER.filter((category) => counts.has(category)).map(
+      (category) => [category, counts.get(category) ?? 0] as const,
+    );
+  }, [draftReviewItems]);
+
+  const effectiveDraftCategory: DraftReviewCategory | "ALL" =
+    activeDraftCategory !== "ALL" &&
+    draftCategoryFilters.some(([cat]) => cat === activeDraftCategory)
+      ? activeDraftCategory
+      : "ALL";
+
+  const filteredDraftItems = useMemo(() => {
+    if (effectiveDraftCategory === "ALL") return draftReviewItems;
+    return draftReviewItems.filter(
+      (item) => item.category === effectiveDraftCategory,
+    );
+  }, [draftReviewItems, effectiveDraftCategory]);
+
+  const allDraftWorkCount = useMemo(
+    () => new Set(draftReviewItems.map((item) => item.workId)).size,
+    [draftReviewItems],
+  );
+
+  const draftWorkGroups = useMemo<DraftReviewWorkGroup[]>(() => {
+    const map = new Map<string, DraftReviewWorkGroup>();
+    for (const item of filteredDraftItems) {
+      let group = map.get(item.workId);
+      if (!group) {
+        group = {
+          workId: item.workId,
+          workTitle: item.workTitle,
+          workCoverUrl: item.workCoverUrl,
+          items: [],
+        };
+        map.set(item.workId, group);
+      }
+      group.items.push(item);
+    }
+
+    const groups = Array.from(map.values());
+    for (const group of groups) {
+      group.items.sort((a, b) =>
+        compareChapterNumbers(a.chapterNumber, b.chapterNumber),
+      );
+    }
+    groups.sort((a, b) => {
+      if (b.items.length !== a.items.length) {
+        return b.items.length - a.items.length;
+      }
+      return a.workTitle.localeCompare(b.workTitle, "es");
+    });
+    return groups;
+  }, [filteredDraftItems]);
+
   function handleOpenFailedChapter(item: {
     workId: string;
     chapterId: string;
   }) {
     setErrorsOpen(false);
     setImageWarningsOpen(false);
+    setDraftsOpen(false);
     model.setWorkId(item.workId);
     model.setChapterId(item.chapterId);
     model.setPreview(false);
     model.setDraftPages(null);
     model.setUndoPages(null);
+  }
+
+  function toggleDraftWorkGroup(workId: string) {
+    setExpandedDraftWorkIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(workId)) {
+        next.delete(workId);
+      } else {
+        next.add(workId);
+      }
+      return next;
+    });
   }
 
   function toggleWarningWorkGroup(workId: string) {
@@ -397,6 +547,12 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
     totalWarningPages === 1 ? "1 imagen" : `${totalWarningPages} imágenes`;
   const warningWorksLabel =
     allWarningWorkCount === 1 ? "1 obra" : `${allWarningWorkCount} obras`;
+  const draftChaptersLabel =
+    draftReviewItems.length === 1
+      ? "1 capítulo"
+      : `${draftReviewItems.length} capítulos`;
+  const draftWorksLabel =
+    allDraftWorkCount === 1 ? "1 obra" : `${allDraftWorkCount} obras`;
 
   return (
     <>
@@ -423,14 +579,24 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
           <small>Disponibles para lectura</small>
         </article>
 
-        <article className="pub-kpi-card">
+        <button
+          type="button"
+          className="pub-kpi-card is-clickable"
+          onClick={() => setDraftsOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={draftsOpen}
+        >
           <div className="pub-kpi-top">
             <span>Borrador / revisión</span>
             <FileClock size={17} aria-hidden="true" />
           </div>
-          <strong>{kpis.draftReviewChapters}</strong>
-          <small>En edición o por publicar</small>
-        </article>
+          <strong>{draftReviewItems.length}</strong>
+          <small>
+            {draftReviewItems.length > 0
+              ? "Ver en edición / por publicar →"
+              : "Sin borradores pendientes"}
+          </small>
+        </button>
 
         <article
           className={`pub-kpi-card${queuedCount > 0 ? " is-attention" : ""}`}
@@ -899,6 +1065,218 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                 type="button"
                 className="pub-ghost"
                 onClick={() => setImageWarningsOpen(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {draftsOpen && (
+        <div
+          className="pub-modal-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setDraftsOpen(false);
+            }
+          }}
+        >
+          <section
+            className="pub-modal pub-modal-work"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pub-drafts-modal-title"
+          >
+            <div className="pub-modal-head">
+              <div>
+                <span className="pub-kicker">PENDIENTES DE PUBLICACIÓN</span>
+                <h2 id="pub-drafts-modal-title">
+                  Capítulos en borrador o revisión
+                </h2>
+                {draftReviewItems.length > 0 && (
+                  <p className="pub-error-summary">
+                    {draftChaptersLabel} en {draftWorksLabel}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                className="pub-modal-close"
+                aria-label="Cerrar capítulos en borrador o revisión"
+                onClick={() => setDraftsOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="pub-form-scroll">
+              {draftReviewItems.length === 0 ? (
+                <p className="pub-error-empty">
+                  No hay capítulos en borrador o revisión en este momento.
+                </p>
+              ) : (
+                <div className="pub-error-content">
+                  {draftCategoryFilters.length > 1 && (
+                    <div
+                      className="pub-error-filters"
+                      role="group"
+                      aria-label="Filtrar capítulos en borrador o revisión por estado"
+                    >
+                      <button
+                        type="button"
+                        className="pub-error-chip pub-draft-chip"
+                        aria-pressed={effectiveDraftCategory === "ALL"}
+                        onClick={() => setActiveDraftCategory("ALL")}
+                      >
+                        Todos ({draftReviewItems.length})
+                      </button>
+                      {draftCategoryFilters.map(([category, count]) => (
+                        <button
+                          key={category}
+                          type="button"
+                          className="pub-error-chip pub-draft-chip"
+                          aria-pressed={effectiveDraftCategory === category}
+                          onClick={() => setActiveDraftCategory(category)}
+                        >
+                          {category} ({count})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pub-error-groups">
+                    {draftWorkGroups.map((group) => {
+                      const isExpanded = expandedDraftWorkIds.has(group.workId);
+                      const panelId = `pub-draft-group-${group.workId}`;
+                      const groupChaptersLabel =
+                        group.items.length === 1
+                          ? "1 cap."
+                          : `${group.items.length} caps.`;
+                      return (
+                        <div
+                          key={group.workId}
+                          className="pub-error-group pub-draft-group"
+                        >
+                          <div className="pub-error-group-head pub-draft-group-head">
+                            <button
+                              type="button"
+                              className="pub-error-group-toggle"
+                              aria-expanded={isExpanded}
+                              aria-controls={panelId}
+                              onClick={() => toggleDraftWorkGroup(group.workId)}
+                            >
+                              <span className="pub-error-group-chevron">
+                                {isExpanded ? (
+                                  <ChevronDown size={16} aria-hidden="true" />
+                                ) : (
+                                  <ChevronRight size={16} aria-hidden="true" />
+                                )}
+                              </span>
+                              <span
+                                className="pub-error-group-thumb"
+                                aria-hidden="true"
+                              >
+                                {group.workCoverUrl ? (
+                                  <img
+                                    src={group.workCoverUrl}
+                                    alt=""
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <ImageIcon size={14} />
+                                )}
+                              </span>
+                              <span className="pub-error-group-info">
+                                <span className="pub-error-group-title">
+                                  {group.workTitle}
+                                </span>
+                                <span className="pub-draft-pill">
+                                  {groupChaptersLabel}
+                                </span>
+                              </span>
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div id={panelId} className="pub-error-list">
+                              {group.items.map((item) => {
+                                const pagesLabel =
+                                  item.pageCount === 0
+                                    ? "Sin páginas"
+                                    : item.pageCount === 1
+                                      ? "1 página"
+                                      : `${item.pageCount} páginas`;
+                                const warningsLabel =
+                                  item.warningCount === 1
+                                    ? "1 aviso de imagen"
+                                    : `${item.warningCount} avisos de imagen`;
+                                return (
+                                  <button
+                                    key={`${item.workId}:${item.chapterId}`}
+                                    type="button"
+                                    className="pub-error-item pub-draft-item"
+                                    onClick={() =>
+                                      handleOpenFailedChapter(item)
+                                    }
+                                  >
+                                    <div className="pub-error-item-main">
+                                      <div className="pub-error-item-row">
+                                        <span className="pub-error-item-title">
+                                          Cap. {item.chapterNumber}
+                                          {item.chapterTitle && (
+                                            <span className="pub-error-item-subtitle">
+                                              {" "}
+                                              — {item.chapterTitle}
+                                            </span>
+                                          )}
+                                        </span>
+                                        <span
+                                          className={`pub-draft-pill${
+                                            item.category === "Listo"
+                                              ? " is-ready"
+                                              : item.category === "Procesando"
+                                                ? " is-processing"
+                                                : " is-draft"
+                                          }`}
+                                        >
+                                          {item.category}
+                                        </span>
+                                      </div>
+                                      <div className="pub-draft-meta">
+                                        <span>{pagesLabel}</span>
+                                        {item.warningCount > 0 && (
+                                          <span className="pub-draft-warning">
+                                            · {warningsLabel}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <span className="pub-error-action pub-draft-action">
+                                      Ir al capítulo
+                                      <ArrowRight
+                                        size={14}
+                                        aria-hidden="true"
+                                      />
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="pub-modal-actions">
+              <button
+                type="button"
+                className="pub-ghost"
+                onClick={() => setDraftsOpen(false)}
               >
                 Cerrar
               </button>
