@@ -19,7 +19,7 @@ export type Limits = {
 export const DEFAULT_LIMITS: Limits = {
   maxBatchBytes: 150 * 1024 * 1024,
   maxImageBytes: 15 * 1024 * 1024,
-  maxPages: 200,
+  maxPages: 450,
   maxPixels: 40_000_000,
   thumbnailWidth: 240,
   maxWidth: 2000,
@@ -241,7 +241,7 @@ export async function processPdf(
     if (doc.numPages < 1 || doc.numPages > limits.maxPages)
       throw new ProcessingError(
         "LIMIT",
-        "El PDF debe tener entre 1 y 200 páginas.",
+        "El PDF debe tener entre 1 y 450 páginas.",
       );
     const pages = [];
     for (let i = 1; i <= doc.numPages; i++) {

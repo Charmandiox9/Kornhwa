@@ -14,7 +14,7 @@ export const MANHWAWEB_IMAGE_HOSTS = new Set([
   "ccdn.lezhin.com",
 ]);
 
-const MAX_PAGES = 200;
+const MAX_PAGES = 450;
 const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 150 * 1024 * 1024;
 const API_TIMEOUT_MS = 20_000;
@@ -127,7 +127,7 @@ export async function fetchManhwaWebChapterImages(
   if (urls.length > MAX_PAGES) {
     throw new SourceImportError(
       "LIMIT",
-      "El capítulo supera el límite de 200 páginas.",
+      "El capítulo supera el límite de 450 páginas.",
     );
   }
   if (urls.some((url) => !isAllowedManhwaWebImageUrl(url))) {

@@ -3,7 +3,7 @@ import { detectImageFormat } from "../../infrastructure/storage/image-format";
 import { inflateRawSync } from "node:zlib";
 
 const MB = 1024 * 1024;
-const MAX_ZIP_PAGES = 200;
+const MAX_ZIP_PAGES = 450;
 const MAX_ZIP_IMAGE_BYTES = 15 * MB;
 const MAX_ZIP_TOTAL_BYTES = 150 * MB;
 const naturalCollator = new Intl.Collator("es", {
@@ -50,7 +50,7 @@ export function extractZipImages(
 ): Array<{ name: string; data: Buffer }> {
   const limitError = () =>
     new PayloadTooLargeException(
-      "Máximo 150 MB, 200 páginas y 15 MB por imagen.",
+      "Máximo 150 MB, 450 páginas y 15 MB por imagen.",
     );
   const eocdOffset = findZipEocdOffset(archiveBuffer);
   const diskNumber = archiveBuffer.readUInt16LE(eocdOffset + 4);

@@ -37,7 +37,7 @@ async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
   let invalid: Error | undefined;
   const limitError = () =>
     new PayloadTooLargeException(
-      "Máximo 150 MB, 200 páginas y 15 MB por imagen.",
+      "Máximo 150 MB, 450 páginas y 15 MB por imagen.",
     );
   if (Number(req.headers["content-length"]) > max + MB) throw limitError();
   let parser: ReturnType<typeof busboy>;
@@ -45,7 +45,7 @@ async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
     parser = busboy({
       headers: req.headers,
       defParamCharset: "utf8",
-      limits: { files: 200, fields: 0, fileSize: max + 1 },
+      limits: { files: 450, fields: 0, fileSize: max + 1 },
     });
   } catch {
     throw new BadRequestException("Se esperaba una carga multipart.");
