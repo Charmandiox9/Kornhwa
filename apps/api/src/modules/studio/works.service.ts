@@ -185,7 +185,7 @@ export class WorksService {
           chaptersWithImageWarnings,
         };
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 25_000 },
     );
   }
 
@@ -264,7 +264,7 @@ export class WorksService {
           hasMore: skip + items.length < total,
         };
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 25_000 },
     );
   }
 
@@ -292,7 +292,7 @@ export class WorksService {
         const latest = await this.latestImportJobs(tx, rows);
         return rows.map((w) => formatWork(w, latest));
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 25_000 },
     );
   }
   async work(
@@ -324,7 +324,7 @@ export class WorksService {
         const latest = await this.latestImportJobs(tx, [row]);
         return formatWork(row, latest);
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "RepeatableRead", maxWait: 10_000, timeout: 25_000 },
     );
   }
   async createWork(

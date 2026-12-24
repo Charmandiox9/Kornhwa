@@ -77,7 +77,7 @@ services:
         }
         EOF
         chmod 600 /tmp/s3.json
-        exec weed server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -volume.max=0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json
     volumes:
       - seaweed_data:/data
     networks:
