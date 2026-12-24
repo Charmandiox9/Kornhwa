@@ -13,6 +13,8 @@ export type StudioWorkDto = {
   coverUrl: string | null;
   type: string;
   status: string;
+  source: string | null;
+  sourceId: string | null;
   downloadsEnabled: boolean;
   aliases: string[];
   genres: string[];
@@ -216,6 +218,8 @@ export function formatLightWork(
     coverUrl: w.coverObjectKey ? `/api/media/covers/${w.id}` : null,
     type: String(w.type),
     status: String(w.status),
+    source: w.source,
+    sourceId: w.sourceId,
     downloadsEnabled: w.downloadsEnabled,
     aliases: w.aliases.map((a) => a.value),
     genres: w.genres.map((g) => g.genre.name),
@@ -242,6 +246,8 @@ export function formatWork(
     coverUrl: w.coverObjectKey ? `/api/media/covers/${w.id}` : null,
     type: String(w.type),
     status: String(w.status),
+    source: w.source,
+    sourceId: w.sourceId,
     downloadsEnabled: w.downloadsEnabled,
     aliases: w.aliases.map((a) => a.value),
     genres: w.genres.map((g) => g.genre.name),

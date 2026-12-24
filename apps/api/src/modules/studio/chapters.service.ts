@@ -836,14 +836,22 @@ export class ChaptersService {
       files?: { key: string; name: string }[];
       kind?: string;
       source?: string;
+      chapterRef?: string;
       chapterSlug?: string;
     } | null;
+    const remoteChapterRef =
+      payload?.source === "manhwaweb"
+        ? (payload.chapterRef ?? payload.chapterSlug)
+        : payload?.chapterRef;
     const remoteImport = Boolean(
       payload?.kind === "remote-images" &&
-      payload.source === "manhwaweb" &&
-      typeof payload.chapterSlug === "string" &&
-      payload.chapterSlug.length > 0 &&
-      payload.chapterSlug.length <= 300,
+      (payload.source === "manhwaweb" ||
+        payload.source === "mangadex" ||
+        payload.source === "komiwa" ||
+        payload.source === "somostmo") &&
+      typeof remoteChapterRef === "string" &&
+      remoteChapterRef.length > 0 &&
+      remoteChapterRef.length <= 300,
     );
     const uploadedBatch = Boolean(
       payload?.files?.length &&

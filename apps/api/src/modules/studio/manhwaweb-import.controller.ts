@@ -12,13 +12,17 @@ import {
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import { ManhwaWebImportService } from "./manhwaweb-import.service";
+import { MultiSourceImportService } from "./imports/multi-source-import.service";
 
 import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Importación ManhwaWeb")
 @Controller("studio/imports/manhwaweb")
 export class ManhwaWebImportController {
-  constructor(private readonly importService: ManhwaWebImportService) {}
+  constructor(
+    private readonly importService: ManhwaWebImportService,
+    private readonly multiSourceService: MultiSourceImportService,
+  ) {}
 
   @Get("search")
   @Header("Cache-Control", "private, no-store")
@@ -27,13 +31,17 @@ export class ManhwaWebImportController {
     @Query("q") q?: string,
     @Query("page") page?: string,
   ) {
-    return this.importService.search(req, q, page);
+    return this.multiSourceService.searchSource(req, "manhwaweb", q, page);
   }
 
   @Get("image")
   @Header("Cache-Control", "private, max-age=3600")
   async image(@Req() req: IncomingMessage, @Query("url") url?: string) {
-    const { bytes, mimeType } = await this.importService.image(req, url);
+    const { bytes, mimeType } = await this.multiSourceService.image(
+      req,
+      "manhwaweb",
+      url,
+    );
     return new StreamableFile(bytes, {
       type: mimeType,
       length: bytes.length,
@@ -43,7 +51,7 @@ export class ManhwaWebImportController {
   @Get("works/:id")
   @Header("Cache-Control", "private, no-store")
   preview(@Req() req: IncomingMessage, @Param("id") id: string) {
-    return this.importService.preview(req, id);
+    return this.multiSourceService.preview(req, "manhwaweb", id);
   }
 
   @Post()
@@ -52,12 +60,12 @@ export class ManhwaWebImportController {
       type: "object",
       example: {
         sourceId: "solo_leveling_1",
-        chapters: ["1", "2", "3"],
+        chapterNumbers: ["1", "2", "3"],
       },
     },
   })
   importWork(@Req() req: IncomingMessage, @Body() body: unknown) {
-    return this.importService.importWork(req, body);
+    return this.multiSourceService.importWork(req, "manhwaweb", body);
   }
 
   @Post("refresh")
@@ -66,7 +74,7 @@ export class ManhwaWebImportController {
     @Req() req: IncomingMessage,
     @Query("onlyOngoing") onlyOngoing?: string,
   ) {
-    return this.importService.refresh(
+    return this.multiSourceService.refresh(
       req,
       onlyOngoing === "1" || onlyOngoing === "true",
     );

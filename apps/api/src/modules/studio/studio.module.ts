@@ -9,10 +9,20 @@ import { ManhwaWebImportController } from "./manhwaweb-import.controller";
 import { ManhwaWebImportService } from "./manhwaweb-import.service";
 import { ManhwaWebClient } from "./manhwaweb.client";
 import { WorkBundleService } from "./work-bundle.service";
+import { MultiSourceImportController } from "./imports/multi-source-import.controller";
+import { MultiSourceImportService } from "./imports/multi-source-import.service";
+import { ManhwaWebSourceAdapter } from "./imports/manhwaweb.adapter";
+import { MangaDexSourceAdapter } from "./imports/mangadex.adapter";
+import { KomiwaSourceAdapter } from "./imports/komiwa.adapter";
+import { SomosTmoSourceAdapter } from "./imports/somostmo.adapter";
 
 @Module({
   imports: [DatabaseModule, AuthModule],
-  controllers: [StudioController, ManhwaWebImportController],
+  controllers: [
+    StudioController,
+    ManhwaWebImportController,
+    MultiSourceImportController,
+  ],
   providers: [
     StudioAccessService,
     WorksService,
@@ -20,6 +30,11 @@ import { WorkBundleService } from "./work-bundle.service";
     WorkBundleService,
     ManhwaWebClient,
     ManhwaWebImportService,
+    ManhwaWebSourceAdapter,
+    MangaDexSourceAdapter,
+    KomiwaSourceAdapter,
+    SomosTmoSourceAdapter,
+    MultiSourceImportService,
   ],
 })
 export class StudioModule {}
