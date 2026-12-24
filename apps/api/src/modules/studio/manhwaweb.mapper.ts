@@ -31,6 +31,7 @@ export type ManhwaWebRawChapter = {
   link?: unknown;
   versions?: unknown;
   img?: unknown;
+  create?: unknown;
 };
 
 export type ManhwaWebRawWork = {
@@ -68,6 +69,7 @@ export type ManhwaWebChapterRef = {
   numeric: number;
   links: string[];
   coverRemoteUrl: string | null;
+  uploadedAt: string | null;
 };
 
 export type MappedManhwaWebWork = {
@@ -325,6 +327,49 @@ function chapterPreviewUrl(chapter: unknown): string | null {
   return null;
 }
 
+const MIN_VALID_UPLOAD_MS = Date.UTC(2000, 0, 1);
+
+function parseUploadTimestamp(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const ms = value < 1e12 ? value * 1000 : value;
+    if (ms >= MIN_VALID_UPLOAD_MS && ms <= Date.now() + 86_400_000) return ms;
+    return null;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return parseUploadTimestamp(Number(trimmed));
+    }
+    const parsed = Date.parse(trimmed);
+    if (
+      Number.isFinite(parsed) &&
+      parsed >= MIN_VALID_UPLOAD_MS &&
+      parsed <= Date.now() + 86_400_000
+    ) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function chapterUploadedAt(chapter: object): string | null {
+  const raw = chapter as ManhwaWebRawChapter;
+  const direct = parseUploadTimestamp(raw.create);
+  if (direct !== null) return new Date(direct).toISOString();
+  if (Array.isArray(raw.versions)) {
+    let earliest: number | null = null;
+    for (const version of raw.versions) {
+      if (!version || typeof version !== "object") continue;
+      const ts = parseUploadTimestamp((version as { create?: unknown }).create);
+      if (ts !== null && (earliest === null || ts < earliest)) {
+        earliest = ts;
+      }
+    }
+    if (earliest !== null) return new Date(earliest).toISOString();
+  }
+  return null;
+}
+
 function parseChapters(raw: unknown): {
   chapters: ManhwaWebChapterRef[];
   unavailableChapterCount: number;
@@ -338,6 +383,7 @@ function parseChapters(raw: unknown): {
     if (!parsed) continue;
     const links = internalChapterLinks(chapter);
     const coverRemoteUrl = chapterPreviewUrl(chapter);
+    const uploadedAt = chapterUploadedAt(chapter);
     const key = numericKey(parsed.number);
     const existing = byNumber.get(key);
     if (existing) {
@@ -347,6 +393,9 @@ function parseChapters(raw: unknown): {
       if (!existing.coverRemoteUrl && coverRemoteUrl) {
         existing.coverRemoteUrl = coverRemoteUrl;
       }
+      if (!existing.uploadedAt && uploadedAt) {
+        existing.uploadedAt = uploadedAt;
+      }
       continue;
     }
     if (!links.length) unavailableChapterCount += 1;
@@ -355,6 +404,7 @@ function parseChapters(raw: unknown): {
       numeric: parsed.number,
       links,
       coverRemoteUrl,
+      uploadedAt,
     });
   }
   const chapters = [...byNumber.values()].sort((a, b) => a.numeric - b.numeric);

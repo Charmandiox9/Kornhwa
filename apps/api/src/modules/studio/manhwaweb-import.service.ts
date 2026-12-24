@@ -372,6 +372,9 @@ export class ManhwaWebImportService {
         }
         for (let index = 0; index < selected.length; index += 1) {
           const chapter = selected[index]!;
+          const uploadedDate = chapter.uploadedAt
+            ? new Date(chapter.uploadedAt)
+            : null;
           const chapterRow = await tx.chapter.create({
             data: {
               workId: work.id,
@@ -379,6 +382,9 @@ export class ManhwaWebImportService {
               title: null,
               editorialOrder: index + 1,
               status: "PROCESSING",
+              ...(uploadedDate
+                ? { publishedAt: uploadedDate, createdAt: uploadedDate }
+                : {}),
               revisions: {
                 create: {
                   revision: 1,
@@ -792,6 +798,9 @@ export class ManhwaWebImportService {
           ) + 1;
         const added: string[] = [];
         for (const chapter of prepared) {
+          const uploadedDate = chapter.uploadedAt
+            ? new Date(chapter.uploadedAt)
+            : null;
           const chapterRow = await tx.chapter.create({
             data: {
               workId: work.id,
@@ -799,6 +808,9 @@ export class ManhwaWebImportService {
               title: null,
               editorialOrder: nextOrder,
               status: "PROCESSING",
+              ...(uploadedDate
+                ? { publishedAt: uploadedDate, createdAt: uploadedDate }
+                : {}),
               revisions: {
                 create: {
                   revision: 1,

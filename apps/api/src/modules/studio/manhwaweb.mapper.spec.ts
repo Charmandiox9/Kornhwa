@@ -158,21 +158,52 @@ describe("ManhwaWeb mapper", () => {
         numeric: 1,
         links: ["https://manhwaweb.com/leer/obra_1-1_01"],
         coverRemoteUrl: null,
+        uploadedAt: null,
       },
       {
         number: "2",
         numeric: 2,
         links: ["https://manhwaweb.com/leer/obra_1-2_01"],
         coverRemoteUrl: "https://img2mw.xyz/obra_1/chapter_2/preview_1.webp",
+        uploadedAt: null,
       },
       {
         number: "3",
         numeric: 3,
         links: [],
         coverRemoteUrl: null,
+        uploadedAt: null,
       },
     ]);
     expect(work.unavailableChapterCount).toBe(1);
+  });
+
+  it("mapea la fecha create de cada capítulo y cae a versions[].create", () => {
+    const work = mapManhwaWebWork(
+      {
+        _id: "obra_fechas",
+        chapters: [
+          {
+            chapter: 1,
+            create: 1732871259508,
+            link: "https://manhwaweb.com/leer/obra_fechas-1",
+          },
+          {
+            chapter: 2,
+            link: "https://manhwaweb.com/leer/obra_fechas-2",
+            versions: [
+              {
+                link: "https://manhwaweb.com/leer/obra_fechas-2",
+                create: 1732957659508,
+              },
+            ],
+          },
+        ],
+      },
+      "obra_fechas",
+    );
+    expect(work.chapters[0]?.uploadedAt).toBe("2024-11-29T09:07:39.508Z");
+    expect(work.chapters[1]?.uploadedAt).toBe("2024-11-30T09:07:39.508Z");
   });
 
   it("usa valores por defecto cuando faltan datos", () => {
