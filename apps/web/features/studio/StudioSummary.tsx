@@ -148,6 +148,9 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
     Set<string>
   >(() => new Set());
   const [queueOpen, setQueueOpen] = useState(false);
+  const [queueSort, setQueueSort] = useState<
+    "alpha-asc" | "alpha-desc" | "count-desc" | "count-asc"
+  >("alpha-asc");
   const [expandedQueueWorkIds, setExpandedQueueWorkIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -591,13 +594,33 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
       );
     }
     groups.sort((a, b) => {
-      if (b.items.length !== a.items.length) {
-        return b.items.length - a.items.length;
+      if (queueSort === "alpha-desc") {
+        return b.workTitle.localeCompare(a.workTitle, "es", {
+          sensitivity: "base",
+        });
       }
-      return a.workTitle.localeCompare(b.workTitle, "es");
+      if (queueSort === "count-desc") {
+        if (b.items.length !== a.items.length) {
+          return b.items.length - a.items.length;
+        }
+        return a.workTitle.localeCompare(b.workTitle, "es", {
+          sensitivity: "base",
+        });
+      }
+      if (queueSort === "count-asc") {
+        if (a.items.length !== b.items.length) {
+          return a.items.length - b.items.length;
+        }
+        return a.workTitle.localeCompare(b.workTitle, "es", {
+          sensitivity: "base",
+        });
+      }
+      return a.workTitle.localeCompare(b.workTitle, "es", {
+        sensitivity: "base",
+      });
     });
     return groups;
-  }, [queuedItems]);
+  }, [queuedItems, queueSort]);
 
   function toggleWorkGroup(workId: string) {
     setExpandedWorkIds((prev) => {
@@ -1426,21 +1449,42 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
             aria-modal="true"
             aria-labelledby="studio-queue-modal-title"
           >
-            <div className="pub-modal-head shrink-0">
-              <div>
+            <div className="pub-modal-head flex shrink-0 items-start justify-between gap-3">
+              <div className="min-w-0">
                 <h2 id="studio-queue-modal-title">Trabajos en cola</h2>
                 <p>
                   {queuedWorkGroups.length} obra(s) · {queuedCount} en espera/procesando · {pausedCount} pausado(s)
                 </p>
               </div>
-              <button
-                type="button"
-                className="pub-icon-btn"
-                aria-label="Cerrar"
-                onClick={() => setQueueOpen(false)}
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <select
+                  aria-label="Ordenar trabajos en cola"
+                  className="min-h-8 rounded-[8px] border border-white/15 bg-[#1b1a23] px-2.5 text-[12px] text-[#e9e6f0]"
+                  value={queueSort}
+                  onChange={(e) =>
+                    setQueueSort(
+                      e.target.value as
+                        | "alpha-asc"
+                        | "alpha-desc"
+                        | "count-desc"
+                        | "count-asc",
+                    )
+                  }
+                >
+                  <option value="alpha-asc">A–Z</option>
+                  <option value="alpha-desc">Z–A</option>
+                  <option value="count-desc">Más capítulos</option>
+                  <option value="count-asc">Menos capítulos</option>
+                </select>
+                <button
+                  type="button"
+                  className="pub-icon-btn shrink-0"
+                  aria-label="Cerrar"
+                  onClick={() => setQueueOpen(false)}
+                >
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             <div className="pub-error-modal-body min-h-0 flex-1 overflow-y-auto">
