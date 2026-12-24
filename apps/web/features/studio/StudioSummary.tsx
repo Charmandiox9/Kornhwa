@@ -148,6 +148,9 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
     Set<string>
   >(() => new Set());
   const [queueOpen, setQueueOpen] = useState(false);
+  const [expandedQueueWorkIds, setExpandedQueueWorkIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [activeDraftCategory, setActiveDraftCategory] = useState<
     DraftReviewCategory | "ALL"
@@ -170,6 +173,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
     const queuedList: Array<{
       workId: string;
       workTitle: string;
+      workCoverUrl: string | null;
       chapterId: string;
       chapterNumber: string;
       chapterTitle: string | null;
@@ -194,6 +198,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
           queuedList.push({
             workId: work.id,
             workTitle: work.title,
+            workCoverUrl: work.coverUrl ?? null,
             chapterId: chapter.id,
             chapterNumber: chapter.number,
             chapterTitle: chapter.title,
@@ -537,6 +542,62 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
       return next;
     });
   }
+
+  function toggleQueueWorkGroup(workId: string) {
+    setExpandedQueueWorkIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(workId)) next.delete(workId);
+      else next.add(workId);
+      return next;
+    });
+  }
+
+  const queuedWorkGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        workId: string;
+        workTitle: string;
+        workCoverUrl: string | null;
+        items: typeof queuedItems;
+        queued: number;
+        paused: number;
+        running: number;
+      }
+    >();
+    for (const item of queuedItems) {
+      let group = map.get(item.workId);
+      if (!group) {
+        group = {
+          workId: item.workId,
+          workTitle: item.workTitle,
+          workCoverUrl: item.workCoverUrl,
+          items: [],
+          queued: 0,
+          paused: 0,
+          running: 0,
+        };
+        map.set(item.workId, group);
+      }
+      group.items.push(item);
+      if (item.status === "PAUSED") group.paused += 1;
+      else if (item.status === "RUNNING") group.running += 1;
+      else group.queued += 1;
+    }
+    const groups = Array.from(map.values());
+    for (const group of groups) {
+      group.items.sort((a, b) =>
+        compareChapterNumbers(a.chapterNumber, b.chapterNumber),
+      );
+    }
+    groups.sort((a, b) => {
+      if (b.items.length !== a.items.length) {
+        return b.items.length - a.items.length;
+      }
+      return a.workTitle.localeCompare(b.workTitle, "es");
+    });
+    return groups;
+  }, [queuedItems]);
 
   function toggleWorkGroup(workId: string) {
     setExpandedWorkIds((prev) => {
@@ -1360,16 +1421,16 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
           }}
         >
           <section
-            className="pub-modal pub-modal-errors"
+            className="pub-modal pub-modal-errors flex max-h-[84vh] flex-col overflow-hidden"
             role="dialog"
             aria-modal="true"
             aria-labelledby="studio-queue-modal-title"
           >
-            <div className="pub-modal-head">
+            <div className="pub-modal-head shrink-0">
               <div>
                 <h2 id="studio-queue-modal-title">Trabajos en cola</h2>
                 <p>
-                  {queuedCount} en espera/procesando · {pausedCount} pausado(s)
+                  {queuedWorkGroups.length} obra(s) · {queuedCount} en espera/procesando · {pausedCount} pausado(s)
                 </p>
               </div>
               <button
@@ -1382,64 +1443,145 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
               </button>
             </div>
 
-            <div className="pub-error-modal-body">
-              {queuedItems.length === 0 ? (
+            <div className="pub-error-modal-body min-h-0 flex-1 overflow-y-auto">
+              {queuedWorkGroups.length === 0 ? (
                 <p className="pub-empty-hint">
                   No hay trabajos en cola ni pausados en este momento.
                 </p>
               ) : (
-                <div className="pub-error-list">
-                  {queuedItems.map((item) => (
-                    <div
-                      key={`${item.workId}:${item.chapterId}`}
-                      className="pub-error-item"
-                    >
-                      <div className="pub-error-item-main">
-                        <span className="pub-error-item-title">
-                          {item.workTitle} · Cap. {item.chapterNumber}
-                          {item.chapterTitle ? ` — ${item.chapterTitle}` : ""}
-                        </span>
-                        <span className="pub-error-item-subtitle">
-                          {item.status === "PAUSED"
-                            ? "Pausado"
-                            : item.status === "RUNNING"
-                              ? "Procesando ahora"
-                              : "En cola"}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {item.status === "QUEUED" && (
+                <div className="pub-error-groups">
+                  {queuedWorkGroups.map((group) => {
+                    const isExpanded = expandedQueueWorkIds.has(group.workId);
+                    const panelId = `queue-group-${group.workId}`;
+                    const summaryParts: string[] = [];
+                    if (group.running > 0) summaryParts.push(`${group.running} procesando`);
+                    if (group.queued > 0) summaryParts.push(`${group.queued} en cola`);
+                    if (group.paused > 0) summaryParts.push(`${group.paused} pausado(s)`);
+                    return (
+                      <div key={group.workId} className="pub-error-group">
+                        <div className="pub-error-group-head flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
-                            className="pub-secondary min-h-8 px-2.5 text-[12px]"
-                            onClick={() =>
-                              void model.pauseChapterJob(item.chapterId)
-                            }
+                            className="pub-error-group-toggle min-w-0 flex-1"
+                            aria-expanded={isExpanded}
+                            aria-controls={panelId}
+                            onClick={() => toggleQueueWorkGroup(group.workId)}
                           >
-                            <Pause size={13} aria-hidden="true" />
-                            Pausar
+                            {isExpanded ? (
+                              <ChevronDown size={16} aria-hidden="true" />
+                            ) : (
+                              <ChevronRight size={16} aria-hidden="true" />
+                            )}
+                            <span className="pub-error-cover">
+                              {group.workCoverUrl ? (
+                                <img
+                                  src={group.workCoverUrl}
+                                  alt=""
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <ImageIcon size={14} />
+                              )}
+                            </span>
+                            <span className="pub-error-group-info">
+                              <span className="pub-error-group-title">
+                                {group.workTitle}
+                              </span>
+                              <span className="pub-imgwarn-pill">
+                                {summaryParts.join(" · ")}
+                              </span>
+                            </span>
                           </button>
-                        )}
-                        {item.status === "PAUSED" && (
-                          <button
-                            type="button"
-                            className="pub-secondary min-h-8 px-2.5 text-[12px]"
-                            onClick={() =>
-                              void model.resumeChapterJob(item.chapterId)
-                            }
-                          >
-                            <Play size={13} aria-hidden="true" />
-                            Reanudar
-                          </button>
+                          <div className="flex shrink-0 items-center gap-1.5 pr-2">
+                            {group.queued > 0 && (
+                              <button
+                                type="button"
+                                className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                                onClick={() =>
+                                  void model.pauseWorkJobs(group.workId)
+                                }
+                              >
+                                <Pause size={13} aria-hidden="true" />
+                                Pausar obra
+                              </button>
+                            )}
+                            {group.paused > 0 && (
+                              <button
+                                type="button"
+                                className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                                onClick={() =>
+                                  void model.resumeWorkJobs(group.workId)
+                                }
+                              >
+                                <Play size={13} aria-hidden="true" />
+                                Reanudar obra
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div id={panelId} className="pub-error-list">
+                            {group.items.map((item) => (
+                              <div
+                                key={`${item.workId}:${item.chapterId}`}
+                                className="pub-error-item"
+                              >
+                                <div className="pub-error-item-main">
+                                  <span className="pub-error-item-title">
+                                    Cap. {item.chapterNumber}
+                                    {item.chapterTitle
+                                      ? ` — ${item.chapterTitle}`
+                                      : ""}
+                                  </span>
+                                  <span className="pub-error-item-subtitle">
+                                    {item.status === "PAUSED"
+                                      ? "Pausado"
+                                      : item.status === "RUNNING"
+                                        ? "Procesando ahora"
+                                        : "En cola"}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {item.status === "QUEUED" && (
+                                    <button
+                                      type="button"
+                                      className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                                      onClick={() =>
+                                        void model.pauseChapterJob(item.chapterId)
+                                      }
+                                    >
+                                      <Pause size={13} aria-hidden="true" />
+                                      Pausar
+                                    </button>
+                                  )}
+                                  {item.status === "PAUSED" && (
+                                    <button
+                                      type="button"
+                                      className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                                      onClick={() =>
+                                        void model.resumeChapterJob(
+                                          item.chapterId,
+                                        )
+                                      }
+                                    >
+                                      <Play size={13} aria-hidden="true" />
+                                      Reanudar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            <div className="pub-modal-actions">
+            <div className="pub-modal-actions shrink-0">
               {queuedCount > 0 && (
                 <button
                   type="button"

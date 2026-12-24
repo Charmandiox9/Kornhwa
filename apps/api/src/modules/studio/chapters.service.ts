@@ -1523,6 +1523,48 @@ export class ChaptersService {
     });
   }
 
+  async pauseWorkJobs(req: IncomingMessage, workId: string) {
+    const u = await this.access.user(req, true);
+    await this.access.assigned(workId, u.id, u.admin);
+    const result = await this.db.job.updateMany({
+      where: { workId, type: "IMPORT_PROCESSING", status: "QUEUED" },
+      data: { status: "PAUSED" },
+    });
+    if (result.count > 0) {
+      await this.db.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_JOBS_PAUSED",
+          subjectType: "Work",
+          subjectId: workId,
+          metadata: { count: result.count },
+        },
+      });
+    }
+    return { workId, paused: result.count };
+  }
+
+  async resumeWorkJobs(req: IncomingMessage, workId: string) {
+    const u = await this.access.user(req, true);
+    await this.access.assigned(workId, u.id, u.admin);
+    const result = await this.db.job.updateMany({
+      where: { workId, type: "IMPORT_PROCESSING", status: "PAUSED" },
+      data: { status: "QUEUED" },
+    });
+    if (result.count > 0) {
+      await this.db.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_JOBS_RESUMED",
+          subjectType: "Work",
+          subjectId: workId,
+          metadata: { count: result.count },
+        },
+      });
+    }
+    return { workId, resumed: result.count };
+  }
+
   async pauseQueuedJobs(req: IncomingMessage) {
     const u = await this.access.user(req, true);
     const where: Prisma.JobWhereInput = u.admin

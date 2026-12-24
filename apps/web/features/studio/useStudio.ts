@@ -1507,7 +1507,7 @@ export function useStudio({
     async (pageId: string, targetChapterId?: string) => {
       try {
         await request(
-          `/api/studio/pages/${encodeURIComponent(pageId)}/warning`,
+          `/pages/${encodeURIComponent(pageId)}/warning`,
           { method: "DELETE" },
         );
         setWorks((prev) =>
@@ -1548,7 +1548,7 @@ export function useStudio({
     async (targetChapterId: string) => {
       try {
         const res = (await request(
-          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/warnings`,
+          `/chapters/${encodeURIComponent(targetChapterId)}/warnings`,
           { method: "DELETE" },
         )) as { dismissed?: number };
         setWorks((prev) =>
@@ -1591,7 +1591,7 @@ export function useStudio({
     async (targetChapterId: string) => {
       try {
         await request(
-          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/job/pause`,
+          `/chapters/${encodeURIComponent(targetChapterId)}/job/pause`,
           { method: "POST" },
         );
         setWorks((prev) =>
@@ -1620,7 +1620,7 @@ export function useStudio({
     async (targetChapterId: string) => {
       try {
         await request(
-          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/job/resume`,
+          `/chapters/${encodeURIComponent(targetChapterId)}/job/resume`,
           { method: "POST" },
         );
         setWorks((prev) =>
@@ -1647,7 +1647,7 @@ export function useStudio({
 
   const pauseAllQueuedJobs = useCallback(async () => {
     try {
-      const res = (await request("/api/studio/jobs/pause-queued", {
+      const res = (await request("/jobs/pause-queued", {
         method: "POST",
       })) as { paused?: number };
       setWorks((prev) =>
@@ -1676,7 +1676,7 @@ export function useStudio({
 
   const resumeAllPausedJobs = useCallback(async () => {
     try {
-      const res = (await request("/api/studio/jobs/resume-paused", {
+      const res = (await request("/jobs/resume-paused", {
         method: "POST",
       })) as { resumed?: number };
       setWorks((prev) =>
@@ -1702,6 +1702,80 @@ export function useStudio({
       });
     }
   }, [notify]);
+
+  const pauseWorkJobs = useCallback(
+    async (targetWorkId: string) => {
+      try {
+        const res = (await request(
+          `/works/${encodeURIComponent(targetWorkId)}/jobs/pause`,
+          { method: "POST" },
+        )) as { paused?: number };
+        setWorks((prev) =>
+          prev.map((w) =>
+            w.id === targetWorkId
+              ? {
+                  ...w,
+                  chapters: w.chapters.map((c) =>
+                    c.job?.status === "QUEUED"
+                      ? { ...c, job: { ...c.job, status: "PAUSED" } }
+                      : c,
+                  ),
+                }
+              : w,
+          ),
+        );
+        notify({
+          kind: "info",
+          title: "Trabajos de la obra pausados",
+          message: `${res?.paused ?? 0} trabajo(s) en pausa.`,
+        });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudieron pausar los trabajos",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
+
+  const resumeWorkJobs = useCallback(
+    async (targetWorkId: string) => {
+      try {
+        const res = (await request(
+          `/works/${encodeURIComponent(targetWorkId)}/jobs/resume`,
+          { method: "POST" },
+        )) as { resumed?: number };
+        setWorks((prev) =>
+          prev.map((w) =>
+            w.id === targetWorkId
+              ? {
+                  ...w,
+                  chapters: w.chapters.map((c) =>
+                    c.job?.status === "PAUSED"
+                      ? { ...c, job: { ...c.job, status: "QUEUED" } }
+                      : c,
+                  ),
+                }
+              : w,
+          ),
+        );
+        notify({
+          kind: "success",
+          title: "Trabajos de la obra reanudados",
+          message: `${res?.resumed ?? 0} trabajo(s) en cola.`,
+        });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudieron reanudar los trabajos",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
 
   const importWorkZip = useCallback(
     async (targetWorkId: string, file: File) => {
@@ -1906,6 +1980,8 @@ export function useStudio({
     dismissChapterWarnings,
     pauseChapterJob,
     resumeChapterJob,
+    pauseWorkJobs,
+    resumeWorkJobs,
     pauseAllQueuedJobs,
     resumeAllPausedJobs,
     importWorkZip,

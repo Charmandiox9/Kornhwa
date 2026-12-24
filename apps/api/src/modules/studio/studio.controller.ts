@@ -196,6 +196,22 @@ export class StudioController {
     return this.chapterService.resumeJob(req, id);
   }
 
+  @Post("works/:workId/jobs/pause")
+  async pauseWorkJobs(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.chapterService.pauseWorkJobs(req, workId);
+  }
+
+  @Post("works/:workId/jobs/resume")
+  async resumeWorkJobs(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.chapterService.resumeWorkJobs(req, workId);
+  }
+
   @Post("jobs/pause-queued")
   async pauseQueuedJobs(@Req() req: IncomingMessage) {
     return this.chapterService.pauseQueuedJobs(req);
