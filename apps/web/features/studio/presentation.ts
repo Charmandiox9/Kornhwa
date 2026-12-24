@@ -116,6 +116,9 @@ export function getChapterLiveStatus(chapter: Chapter): {
     chapter.revisionId &&
     chapter.currentRevisionId !== chapter.revisionId,
   );
+  if (chapter.job?.status === "PAUSED") {
+    return { label: "En pausa", tone: "paused", hasPendingCorrection };
+  }
   if (chapter.job?.status === "QUEUED") {
     return { label: "En cola", tone: "queued", hasPendingCorrection };
   }
@@ -147,10 +150,12 @@ export function getChapterLiveStatus(chapter: Chapter): {
 
 export function getWorkJobSummary(work: Work) {
   let queued = 0;
+  let paused = 0;
   let running = 0;
   let failed = 0;
   for (const c of work.chapters) {
-    if (c.job?.status === "QUEUED") queued += 1;
+    if (c.job?.status === "PAUSED") paused += 1;
+    else if (c.job?.status === "QUEUED") queued += 1;
     else if (
       c.job?.status === "RUNNING" ||
       (!c.job && c.revisionStatus === "PROCESSING")
@@ -165,6 +170,7 @@ export function getWorkJobSummary(work: Work) {
   }
   return {
     queued,
+    paused,
     running,
     active: queued + running,
     failed,

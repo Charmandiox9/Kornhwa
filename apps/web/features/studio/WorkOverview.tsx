@@ -7,7 +7,9 @@ import {
   Image as ImageIcon,
   ImagePlus,
   LoaderCircle,
+  Pause,
   Pencil,
+  Play,
   Plus,
   Send,
   Upload,
@@ -22,6 +24,7 @@ import {
   workTypeLabel,
   workStatusTone,
   getChapterLiveStatus,
+  getWorkJobSummary,
   formatPagesCount,
   formatPublishedChaptersSummary,
   appendCacheBust,
@@ -59,6 +62,9 @@ export function WorkOverview({
   const hasPublishedChapters =
     work?.chapters.some((c) => c.status === "PUBLISHED" && c.currentRevisionId) ??
     false;
+  const jobSummary = work
+    ? getWorkJobSummary(work)
+    : { queued: 0, paused: 0, running: 0, active: 0, failed: 0 };
   if (!work) return null;
   const coverDisabled = work.status === "WITHDRAWN" || uploadingCover;
   const readyCount = getReadyChaptersForBulkPublish(work).length;
@@ -202,6 +208,11 @@ export function WorkOverview({
             <span className="pub-status">
               {work.downloadsEnabled ? "Descargas activas" : "Solo lectura"}
             </span>
+            {jobSummary.paused > 0 && (
+              <span className="pub-live-pill is-paused">
+                {jobSummary.paused} en pausa
+              </span>
+            )}
           </div>
           <h2>{work.title}</h2>
           {work.aliases && work.aliases.length > 0 && (
@@ -302,6 +313,26 @@ export function WorkOverview({
               <FileDown size={16} aria-hidden="true" />
               Exportar obra (.zip)
             </a>
+            {jobSummary.paused > 0 && (
+              <button
+                type="button"
+                className="pub-secondary"
+                onClick={() => void model.resumeWorkJobs(work.id)}
+              >
+                <Play size={15} aria-hidden="true" />
+                Reanudar obra ({jobSummary.paused})
+              </button>
+            )}
+            {jobSummary.queued > 0 && (
+              <button
+                type="button"
+                className="pub-secondary"
+                onClick={() => void model.pauseWorkJobs(work.id)}
+              >
+                <Pause size={15} aria-hidden="true" />
+                Pausar cola ({jobSummary.queued})
+              </button>
+            )}
             <button
               type="button"
               className="pub-secondary"
@@ -417,6 +448,26 @@ export function WorkOverview({
                     </div>
                   </div>
                   <div className="pub-chapter-row-actions flex items-center gap-2">
+                    {c.job?.status === "PAUSED" && (
+                      <button
+                        type="button"
+                        className="pub-secondary pub-btn-sm"
+                        onClick={() => void model.resumeChapterJob(c.id)}
+                      >
+                        <Play size={13} aria-hidden="true" />
+                        Reanudar
+                      </button>
+                    )}
+                    {c.job?.status === "QUEUED" && (
+                      <button
+                        type="button"
+                        className="pub-secondary pub-btn-sm"
+                        onClick={() => void model.pauseChapterJob(c.id)}
+                      >
+                        <Pause size={13} aria-hidden="true" />
+                        Pausar
+                      </button>
+                    )}
                     {c.status === "PUBLISHED" && c.currentRevisionId && (
                       <a
                         className="pub-secondary pub-btn-sm"

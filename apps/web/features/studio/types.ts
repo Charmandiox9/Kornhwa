@@ -54,6 +54,7 @@ export type Work = {
 
 export type LiveStatusTone =
   | "queued"
+  | "paused"
   | "processing"
   | "ready"
   | "published"
