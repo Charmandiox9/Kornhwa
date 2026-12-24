@@ -6,6 +6,12 @@ import { IdentityService } from "./identity.service";
 export class IdentityController {
   constructor(private readonly service: IdentityService) {}
 
+  @Get("account/config")
+  @Header("Cache-Control", "no-store")
+  accountConfig(): { requireEmailVerification: boolean } {
+    return this.service.accountConfig();
+  }
+
   @Get("me")
   @Header("Cache-Control", "no-store")
   async me(@Headers() headers: Record<string, string | string[] | undefined>) {

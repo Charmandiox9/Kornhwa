@@ -64,6 +64,12 @@ export class IdentityService {
     };
   }
 
+  accountConfig(): { requireEmailVerification: boolean } {
+    return {
+      requireEmailVerification: this.auth.requireEmailVerification,
+    };
+  }
+
   async me(headers: Record<string, string | string[] | undefined>) {
     const user = await this.currentUser(headers);
     return { ...user, roles: user.roles.length ? user.roles : ["READER"] };

@@ -12,12 +12,18 @@ const required = (name: string): string => {
   return value;
 };
 
+function isEmailVerificationRequired(): boolean {
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpPort = process.env.SMTP_PORT?.trim();
+  const smtpEnabled = Boolean(smtpHost && smtpPort);
+  return smtpEnabled && process.env.REQUIRE_EMAIL_VERIFICATION !== "false";
+}
+
 function createAuth(database: DatabaseService) {
   const smtpHost = process.env.SMTP_HOST?.trim();
   const smtpPort = process.env.SMTP_PORT?.trim();
   const smtpEnabled = Boolean(smtpHost && smtpPort);
-  const requireEmailVerification =
-    smtpEnabled && process.env.REQUIRE_EMAIL_VERIFICATION !== "false";
+  const requireEmailVerification = isEmailVerificationRequired();
   const mailer = smtpEnabled
     ? nodemailer.createTransport({
         host: smtpHost,
@@ -78,7 +84,9 @@ function createAuth(database: DatabaseService) {
 export class AuthService {
   private readonly auth: ReturnType<typeof createAuth>;
   readonly handler: ReturnType<typeof toNodeHandler>;
+  readonly requireEmailVerification: boolean;
   constructor(database: DatabaseService) {
+    this.requireEmailVerification = isEmailVerificationRequired();
     this.auth = createAuth(database);
     this.handler = toNodeHandler(this.auth);
   }

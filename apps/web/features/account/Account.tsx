@@ -27,7 +27,11 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-type AuthResult = { message?: string; error?: { message?: string } };
+type AuthResult = {
+  message?: string;
+  token?: string | null;
+  error?: { message?: string };
+};
 
 const roleLabels: Record<string, string> = {
   READER: "Lector",
@@ -78,6 +82,9 @@ export default function Account({ section, user, refresh }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [requireEmailVerification, setRequireEmailVerification] = useState<
+    boolean | null
+  >(null);
   useEffect(() => {
     setProfileName(user?.name ?? "");
   }, [user?.name]);
@@ -95,6 +102,23 @@ export default function Account({ section, user, refresh }: Props) {
   }, []);
 
   const page = section.replace(/^#?\/?/, "").split("/")[0];
+  useEffect(() => {
+    if (page !== "registro") return;
+    let active = true;
+    fetch("/api/account/config", { credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { requireEmailVerification?: unknown } | null) => {
+        if (active && typeof data?.requireEmailVerification === "boolean") {
+          setRequireEmailVerification(data.requireEmailVerification);
+        }
+      })
+      .catch(() => {
+        // Fallback neutral si la API no responde el flag de configuración.
+      });
+    return () => {
+      active = false;
+    };
+  }, [page]);
   const title =
     page === "registro"
       ? "Crear cuenta"
@@ -113,14 +137,18 @@ export default function Account({ section, user, refresh }: Props) {
     setBusy(true);
     try {
       if (page === "registro") {
-        await auth("sign-up/email", {
+        const result = await auth("sign-up/email", {
           name: name.trim(),
           email: email.trim(),
           password,
           callbackURL: `${location.origin}/ingresar`,
         });
+        const needsVerification =
+          requireEmailVerification === true && !result.token;
         setMessage(
-          "Te enviamos un enlace de verificación. Confirma tu correo para activar la cuenta y luego inicia sesión.",
+          needsVerification
+            ? "Te enviamos un enlace de verificación. Confirma tu correo para activar la cuenta y luego inicia sesión."
+            : "Cuenta creada. Ya puedes iniciar sesión.",
         );
         setPassword("");
       } else if (page === "recuperar") {
@@ -543,7 +571,9 @@ export default function Account({ section, user, refresh }: Props) {
         </h1>
         <p className="mt-0 mb-6 text-[14px] text-[#c4c1ce]">
           {page === "registro"
-            ? "Confirma tu correo para activar tu cuenta."
+            ? requireEmailVerification
+              ? "Confirma tu correo para activar tu cuenta."
+              : "Crea tu cuenta de Kornhwa."
             : page === "recuperar"
               ? "Te enviaremos un enlace seguro a tu correo."
               : page === "restablecer"

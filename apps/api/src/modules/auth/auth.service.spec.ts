@@ -74,4 +74,24 @@ describe("AuthService", () => {
     expect(headers).toBeInstanceOf(Headers);
     expect(headers.get("authorization")).toBe("Bearer test-token");
   });
+
+  it("disables requireEmailVerification when SMTP is not configured", () => {
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_PORT;
+    delete process.env.REQUIRE_EMAIL_VERIFICATION;
+
+    const service = new AuthService({} as DatabaseService);
+
+    expect(service.requireEmailVerification).toBe(false);
+  });
+
+  it("enables requireEmailVerification when SMTP is configured and not disabled", () => {
+    process.env.SMTP_HOST = "smtp.example.com";
+    process.env.SMTP_PORT = "465";
+    delete process.env.REQUIRE_EMAIL_VERIFICATION;
+
+    const service = new AuthService({} as DatabaseService);
+
+    expect(service.requireEmailVerification).toBe(true);
+  });
 });
