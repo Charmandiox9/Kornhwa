@@ -91,6 +91,7 @@ services:
 
   seaweedfs-init:
     image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
+    pull_policy: always
     restart: "no"
     working_dir: /app/apps/api
     depends_on:
@@ -151,6 +152,7 @@ services:
 
   migrate:
     image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
+    pull_policy: always
     restart: "no"
     working_dir: /app
     depends_on:
@@ -165,6 +167,7 @@ services:
 
   api:
     image: ${API_IMAGE:-ghcr.io/charmandiox9/kornhwa-api:latest}
+    pull_policy: always
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *default-logging
@@ -218,6 +221,7 @@ services:
 
   worker:
     image: ${WORKER_IMAGE:-ghcr.io/charmandiox9/kornhwa-worker:latest}
+    pull_policy: always
     restart: unless-stopped
     stop_grace_period: 30s
     logging: *default-logging
@@ -267,6 +271,7 @@ services:
 
   web:
     image: ${WEB_IMAGE:-ghcr.io/charmandiox9/kornhwa-web:latest}
+    pull_policy: always
     restart: unless-stopped
     logging: *default-logging
     depends_on:
