@@ -1467,12 +1467,17 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                             aria-controls={panelId}
                             onClick={() => toggleQueueWorkGroup(group.workId)}
                           >
-                            {isExpanded ? (
-                              <ChevronDown size={16} aria-hidden="true" />
-                            ) : (
-                              <ChevronRight size={16} aria-hidden="true" />
-                            )}
-                            <span className="pub-error-cover">
+                            <span className="pub-error-group-chevron">
+                              {isExpanded ? (
+                                <ChevronDown size={16} aria-hidden="true" />
+                              ) : (
+                                <ChevronRight size={16} aria-hidden="true" />
+                              )}
+                            </span>
+                            <span
+                              className="pub-error-group-thumb"
+                              aria-hidden="true"
+                            >
                               {group.workCoverUrl ? (
                                 <img
                                   src={group.workCoverUrl}
