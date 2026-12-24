@@ -1,7 +1,9 @@
 import { UpdateMeDto } from "./identity.dto";
 import { Body, Controller, Get, Header, Headers, Patch } from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
 import { IdentityService } from "./identity.service";
 
+@ApiTags("Identidad")
 @Controller()
 export class IdentityController {
   constructor(private readonly service: IdentityService) {}

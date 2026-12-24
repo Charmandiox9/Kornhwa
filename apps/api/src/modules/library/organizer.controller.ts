@@ -13,6 +13,9 @@ import {
   Req,
 } from "@nestjs/common";
 import { OrganizerService } from "./organizer.service";
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Biblioteca")
 @Controller("library")
 export class OrganizerController {
   constructor(private readonly service: OrganizerService) {}

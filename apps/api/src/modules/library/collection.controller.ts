@@ -16,6 +16,9 @@ import {
   Req,
 } from "@nestjs/common";
 import { CollectionService } from "./collection.service";
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Biblioteca")
 @Controller("library")
 export class CollectionController {
   constructor(private readonly service: CollectionService) {}

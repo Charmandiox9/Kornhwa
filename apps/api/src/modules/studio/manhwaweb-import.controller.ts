@@ -13,6 +13,9 @@ import {
 import type { IncomingMessage } from "node:http";
 import { ManhwaWebImportService } from "./manhwaweb-import.service";
 
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Importación ManhwaWeb")
 @Controller("studio/imports/manhwaweb")
 export class ManhwaWebImportController {
   constructor(private readonly importService: ManhwaWebImportService) {}

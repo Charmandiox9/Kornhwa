@@ -12,6 +12,9 @@ import {
   Req,
 } from "@nestjs/common";
 import { ReadingService } from "./reading.service";
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Biblioteca")
 @Controller("library")
 export class ReadingController {
   constructor(private readonly service: ReadingService) {}

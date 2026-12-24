@@ -25,6 +25,9 @@ import {
 } from "@nestjs/common";
 import { AdminService } from "./admin.service";
 
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Administración")
 @Controller("admin")
 export class AdminController {
   constructor(private readonly service: AdminService) {}

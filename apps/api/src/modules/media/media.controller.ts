@@ -2,6 +2,9 @@ import { Controller, Get, Param, Header, Req, Res } from "@nestjs/common";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { MediaService } from "./media.service";
 
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Medios")
 @Controller("media")
 export class MediaController {
   constructor(private readonly service: MediaService) {}

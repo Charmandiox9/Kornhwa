@@ -1,7 +1,9 @@
 import { Controller, Get, Headers, Param, Res } from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
 import type { ServerResponse } from "node:http";
 import { DownloadsService } from "./downloads.service";
 
+@ApiTags("Descargas")
 @Controller("downloads")
 export class DownloadsController {
   constructor(private readonly service: DownloadsService) {}

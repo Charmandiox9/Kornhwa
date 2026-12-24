@@ -11,6 +11,9 @@ import {
 } from "@nestjs/common";
 import { CatalogService } from "./catalog.service";
 
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Catálogo")
 @Controller("catalog")
 export class CatalogController {
   constructor(

@@ -2,6 +2,7 @@ import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module";
 import { AuthService } from "./modules/auth/auth.service";
 import { createJsonCompressionMiddleware } from "./infrastructure/http/compression.middleware";
+import { setupSwagger } from "./infrastructure/http/swagger";
 import type { IncomingMessage, ServerResponse } from "node:http";
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
@@ -34,6 +35,7 @@ async function bootstrap(): Promise<void> {
   );
   app.use(createJsonCompressionMiddleware());
   app.setGlobalPrefix("api");
+  setupSwagger(app);
   await app.listen(Number(process.env.PORT ?? 4000), "0.0.0.0");
 }
 

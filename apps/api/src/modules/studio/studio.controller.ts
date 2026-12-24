@@ -31,6 +31,9 @@ import {
 } from "./works.service";
 import { ChaptersService } from "./chapters.service";
 
+import { ApiTags } from "@nestjs/swagger";
+
+@ApiTags("Estudio")
 @Controller("studio")
 export class StudioController {
   constructor(
