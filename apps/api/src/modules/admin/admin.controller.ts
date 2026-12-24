@@ -25,7 +25,7 @@ import {
 } from "@nestjs/common";
 import { AdminService } from "./admin.service";
 
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Administración")
 @Controller("admin")
@@ -78,6 +78,12 @@ export class AdminController {
 
   @Post("users/:id/roles")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { role: "PUBLISHER" },
+    },
+  })
   async grantRole(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Param("id") id: string,
@@ -106,6 +112,12 @@ export class AdminController {
 
   @Patch("works/:workId/featured")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { featured: true },
+    },
+  })
   async setWorkFeatured(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Param("workId") workId: string,
@@ -116,6 +128,12 @@ export class AdminController {
 
   @Post("works/:workId/assignments")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { userId: "user_id_1" },
+    },
+  })
   async assignWork(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Param("workId") workId: string,
@@ -156,6 +174,17 @@ export class AdminController {
 
   @Post("notes")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        kind: "PENDING_IMPORT",
+        title: "Obra pendiente",
+        content: "Revisar capítulos disponibles",
+        linkUrl: "https://manhwaweb.com/manhwa/ejemplo",
+      },
+    },
+  })
   async createNote(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Body() body: CreateAdminNoteDto,
@@ -165,6 +194,15 @@ export class AdminController {
 
   @Patch("notes/:id")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        title: "Obra pendiente (actualizado)",
+        status: "DONE",
+      },
+    },
+  })
   async updateNote(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Param("id") id: string,
@@ -202,6 +240,17 @@ export class AdminController {
 
   @Post("storage/orphans/cleanup")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        confirm: true,
+        graceHours: 24,
+        prefix: "originals/",
+        maxPages: 5,
+      },
+    },
+  })
   async cleanupStorageOrphans(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Body() body?: CleanupStorageOrphansDto,

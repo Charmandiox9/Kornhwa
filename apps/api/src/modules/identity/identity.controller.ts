@@ -1,6 +1,6 @@
 import { UpdateMeDto } from "./identity.dto";
 import { Body, Controller, Get, Header, Headers, Patch } from "@nestjs/common";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 import { IdentityService } from "./identity.service";
 
 @ApiTags("Identidad")
@@ -22,6 +22,16 @@ export class IdentityController {
 
   @Patch("me")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", example: "Lector Kornhwa" },
+        showAdultContent: { type: "boolean", example: false },
+      },
+      example: { name: "Lector Kornhwa", showAdultContent: false },
+    },
+  })
   async updateMe(
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Body() body: UpdateMeDto,

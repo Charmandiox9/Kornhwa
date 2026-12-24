@@ -16,7 +16,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { CollectionService } from "./collection.service";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Biblioteca")
 @Controller("library")
@@ -31,6 +31,12 @@ export class CollectionController {
 
   @Put("collection/:workId")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { status: "READING", note: "Buen ritmo hasta el cap. 20" },
+    },
+  })
   async upsertCollection(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,
@@ -41,6 +47,16 @@ export class CollectionController {
 
   @Post("collection/batch")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        workIds: ["work_id_1", "work_id_2"],
+        action: "SET_STATUS",
+        status: "COMPLETED",
+      },
+    },
+  })
   async batchCollection(
     @Req() req: IncomingMessage,
     @Body() body: BatchCollectionDto,
@@ -65,6 +81,17 @@ export class CollectionController {
 
   @Post("import")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        collection: [
+          { workId: "work_id_1", status: "FOLLOWING", note: "Pendiente" },
+        ],
+        favorites: ["work_id_1"],
+      },
+    },
+  })
   async importLibrary(
     @Req() req: IncomingMessage,
     @Body() body: ImportLibraryDto,

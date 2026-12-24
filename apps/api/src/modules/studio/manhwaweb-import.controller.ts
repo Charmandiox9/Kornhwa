@@ -13,7 +13,7 @@ import {
 import type { IncomingMessage } from "node:http";
 import { ManhwaWebImportService } from "./manhwaweb-import.service";
 
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Importación ManhwaWeb")
 @Controller("studio/imports/manhwaweb")
@@ -47,6 +47,15 @@ export class ManhwaWebImportController {
   }
 
   @Post()
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        sourceId: "solo_leveling_1",
+        chapters: ["1", "2", "3"],
+      },
+    },
+  })
   importWork(@Req() req: IncomingMessage, @Body() body: unknown) {
     return this.importService.importWork(req, body);
   }

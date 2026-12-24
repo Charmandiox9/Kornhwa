@@ -13,7 +13,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { OrganizerService } from "./organizer.service";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Biblioteca")
 @Controller("library")
@@ -28,6 +28,12 @@ export class OrganizerController {
 
   @Put("ratings/:workId")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { score: 9 },
+    },
+  })
   async upsertRating(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,
@@ -77,6 +83,12 @@ export class OrganizerController {
 
   @Post("lists")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { name: "Favoritos de fantasía" },
+    },
+  })
   async createPersonalList(
     @Req() req: IncomingMessage,
     @Body() body: PersonalListNameDto,
@@ -86,6 +98,12 @@ export class OrganizerController {
 
   @Patch("lists/:listId")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { name: "Lecturas de fin de semana" },
+    },
+  })
   async renamePersonalList(
     @Req() req: IncomingMessage,
     @Param("listId") listId: string,

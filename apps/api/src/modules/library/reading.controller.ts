@@ -12,7 +12,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { ReadingService } from "./reading.service";
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Biblioteca")
 @Controller("library")
@@ -57,6 +57,18 @@ export class ReadingController {
 
   @Put("progress/:workId")
   @Header("Cache-Control", "no-store")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        chapterId: "chapter_id_1",
+        pageId: "page_id_5",
+        position: 0.42,
+        pageOffset: 0.15,
+        version: 1,
+      },
+    },
+  })
   async updateProgress(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,

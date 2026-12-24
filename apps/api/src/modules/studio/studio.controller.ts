@@ -33,7 +33,7 @@ import {
 import { ChaptersService } from "./chapters.service";
 import { WorkBundleService } from "./work-bundle.service";
 
-import { ApiTags } from "@nestjs/swagger";
+import { ApiBody, ApiTags } from "@nestjs/swagger";
 
 @ApiTags("Estudio")
 @Controller("studio")
@@ -92,6 +92,25 @@ export class StudioController {
   }
 
   @Post("works")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        title: "Ejemplo de obra",
+        synopsis: "Una sinopsis de ejemplo.",
+        author: "Autor Ejemplo",
+        artist: "Ilustrador Ejemplo",
+        demography: "Seinen",
+        category: "Webtoon",
+        contentRating: "Todo público",
+        releaseYear: 2026,
+        type: "MANHWA",
+        genres: ["Acción", "Fantasía"],
+        aliases: ["Example Work"],
+        downloadsEnabled: false,
+      },
+    },
+  })
   async createWork(
     @Req() req: IncomingMessage,
     @Body()
@@ -101,6 +120,17 @@ export class StudioController {
   }
 
   @Patch("works/:id")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        title: "Ejemplo actualizado",
+        status: "ONGOING",
+        downloadsEnabled: true,
+        genres: ["Acción", "Drama"],
+      },
+    },
+  })
   async updateWork(
     @Req() req: IncomingMessage,
     @Param("id") id: string,
@@ -122,6 +152,12 @@ export class StudioController {
   }
 
   @Post("works/:workId/chapters")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: { number: "1", title: "Prólogo" },
+    },
+  })
   async createChapter(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,
@@ -131,6 +167,17 @@ export class StudioController {
   }
 
   @Post("works/:workId/chapters/batch")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        chapters: [
+          { number: "1", title: "Inicio" },
+          { number: "2", title: null },
+        ],
+      },
+    },
+  })
   async createChaptersBatch(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,
@@ -288,6 +335,16 @@ export class StudioController {
   }
 
   @Put("chapters/:id/pages")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        revisionId: "rev_id_1",
+        version: 2,
+        pageIds: ["page_1", "page_2", "page_3"],
+      },
+    },
+  })
   async reorder(
     @Req() req: IncomingMessage,
     @Param("id") id: string,
@@ -297,6 +354,16 @@ export class StudioController {
   }
 
   @Post("chapters/:id/publish")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        revisionId: "rev_id_1",
+        version: 2,
+        confirmed: true,
+      },
+    },
+  })
   async publish(
     @Req() req: IncomingMessage,
     @Param("id") id: string,
@@ -306,6 +373,18 @@ export class StudioController {
   }
 
   @Post("works/:workId/chapters/publish-batch")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        confirmed: true,
+        chapters: [
+          { chapterId: "ch_1", revisionId: "rev_1", version: 1 },
+          { chapterId: "ch_2", revisionId: "rev_2", version: 1 },
+        ],
+      },
+    },
+  })
   async publishBatch(
     @Req() req: IncomingMessage,
     @Param("workId") workId: string,
@@ -315,6 +394,17 @@ export class StudioController {
   }
 
   @Post("chapters/:id/schedule")
+  @ApiBody({
+    schema: {
+      type: "object",
+      example: {
+        revisionId: "rev_id_1",
+        version: 2,
+        scheduledAt: "2026-12-31T20:00:00.000Z",
+        timezone: "America/Santiago",
+      },
+    },
+  })
   async schedulePublish(
     @Req() req: IncomingMessage,
     @Param("id") id: string,
