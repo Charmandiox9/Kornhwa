@@ -132,6 +132,12 @@ El [plan de fases 7 a 13](FASES-7-13.md) parte de la revisión de la versión `6
 - **UI.** Modales de importación y reporte, toasts con Sileo (`sileo@^0.1.6`: éxito, aviso, error, información; cierre deslizando, pausa al pasar el cursor y ancho adaptable), estados de carga/vacío/error con reintento y adaptación a 360/768/1440 px.
 - **Evidencia local.** Typecheck, 16 pruebas API, 11 pruebas worker, build, `pnpm test:manhwaweb` (flujo real contra ManhwaWeb con worker), `test:media`, `test:auth`, `test:studio`, `test:library`, `test:phase5` y `test:web` (8/8, incluidos los 3 de `e2e/import.spec.ts`), más prueba de navegador real con capturas. Se actualizaron `test:library` y `e2e/prototype.spec.ts` para esperar las rutas reales (`/obra/...`, `/leer/...`) en lugar de los antiguos enlaces hash; el `curl (7)` inicial de CI era solo el primer reintento antes de que Next terminara de arrancar.
 
+## Importación desde múltiples fuentes (MangaDex, Komiwa y SomosTMO)
+
+- **Producto.** Búsqueda agregada en **Importar** con resultados agrupados por obra y desplegable por fuentes (fuente, URL, capítulos, estado, información y botón Importar por fuente). Enlace directo admitido para las cuatro fuentes. «Actualizar obras» usa la fuente vinculada de cada obra y mantiene la coincidencia por título contra ManhwaWeb para obras manuales. Detalle en [IMPORTACION-FUENTES.md](IMPORTACION-FUENTES.md).
+- **API y worker.** `GET/POST /api/studio/imports/{search,refresh,:source/works/:id,:source,:source/image}`; las rutas `/imports/manhwaweb/*` existentes delegan en el servicio multi-fuente. Payload remoto genérico `remote-images` con `source` y `chapterRef`; el worker resuelve imágenes por fuente (MangaDex at-home, Komiwa y SomosTMO desde el lector) y conserva portadas de capítulo con fallback a la primera página. Sin migración nueva.
+- **Verificación.** Typecheck API/worker/web; 138 pruebas API; 46 pruebas worker; `e2e/import.spec.ts` 3/3 a 360/768/1440 px; prueba real acotada de los adaptadores (Berserk en MangaDex, One Piece en Komiwa, Jinx en SomosTMO). Pendiente `pnpm test:manhwaweb` y prueba integrada completa con Docker activo.
+
 ## Auditoría de fase 13 (validación local parcial · VM pendiente)
 
 - **Validación de configuración.** `docker compose -f compose.prod.yaml config --quiet` validó correctamente con variables de prueba (`exit 0`).
