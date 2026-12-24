@@ -201,6 +201,25 @@ export default function Publisher(props: Parameters<typeof useStudio>[0]) {
             <Download size={16} aria-hidden="true" />
             Importar
           </button>
+          <label
+            className="pub-secondary cursor-pointer"
+            title="Importar una obra completa desde un archivo .zip exportado en Kornhwa"
+          >
+            <input
+              type="file"
+              accept=".zip,application/zip"
+              hidden
+              disabled={model.importingBundle}
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                if (file) void model.importWorkBundle(file);
+              }}
+            />
+            {model.importingBundle
+              ? `Importando bundle${model.progress !== null ? ` (${model.progress}%)` : "…"}`
+              : "Importar obra (.zip)"}
+          </label>
           <button
             type="button"
             className="pub-primary"

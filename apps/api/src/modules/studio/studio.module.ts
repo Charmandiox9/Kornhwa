@@ -8,6 +8,7 @@ import { StudioAccessService } from "./studio-access.service";
 import { ManhwaWebImportController } from "./manhwaweb-import.controller";
 import { ManhwaWebImportService } from "./manhwaweb-import.service";
 import { ManhwaWebClient } from "./manhwaweb.client";
+import { WorkBundleService } from "./work-bundle.service";
 
 @Module({
   imports: [DatabaseModule, AuthModule],
@@ -16,6 +17,7 @@ import { ManhwaWebClient } from "./manhwaweb.client";
     StudioAccessService,
     WorksService,
     ChaptersService,
+    WorkBundleService,
     ManhwaWebClient,
     ManhwaWebImportService,
   ],

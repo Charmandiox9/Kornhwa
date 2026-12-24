@@ -1502,6 +1502,7 @@ export function useStudio({
   const chapterLiveStatus = chapter ? getChapterLiveStatus(chapter) : null;
 
   const [importingZip, setImportingZip] = useState(false);
+  const [importingBundle, setImportingBundle] = useState(false);
 
   const dismissPageWarning = useCallback(
     async (pageId: string, targetChapterId?: string) => {
@@ -1875,6 +1876,99 @@ export function useStudio({
     [importingZip, notify, refresh],
   );
 
+  const importWorkBundle = useCallback(
+    async (file: File) => {
+      if (importingBundle) return;
+      if (!/\.zip$/i.test(file.name)) {
+        notify({
+          kind: "warning",
+          title: "Selecciona un archivo .zip exportado desde Kornhwa.",
+        });
+        return;
+      }
+      setImportingBundle(true);
+      setError("");
+      setProgress(0);
+      try {
+        const result = await new Promise<{
+          workId: string;
+          title: string;
+          chaptersQueued: number;
+          coverImported: boolean;
+          totalImages: number;
+        }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", "/api/studio/works/import-bundle");
+          xhr.withCredentials = true;
+          xhr.setRequestHeader("X-Kornhwa", "studio");
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && ev.total > 0) {
+              setProgress(Math.round((ev.loaded / ev.total) * 100));
+            }
+          };
+          xhr.onload = () => {
+            let parsed: Record<string, unknown> = {};
+            try {
+              parsed = JSON.parse(xhr.responseText || "{}") as Record<
+                string,
+                unknown
+              >;
+            } catch {
+              // ignore
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(
+                parsed as {
+                  workId: string;
+                  title: string;
+                  chaptersQueued: number;
+                  coverImported: boolean;
+                  totalImages: number;
+                },
+              );
+            } else {
+              reject(
+                new Error(
+                  typeof parsed.message === "string"
+                    ? parsed.message
+                    : "No se pudo importar la obra desde el bundle ZIP.",
+                ),
+              );
+            }
+          };
+          xhr.onerror = () =>
+            reject(new Error("Error de red al subir el bundle ZIP."));
+          const formData = new FormData();
+          formData.append("file", file);
+          xhr.send(formData);
+        });
+        notify({
+          kind: "success",
+          title: `Obra importada: ${result.title}`,
+          message: `${result.chaptersQueued} capítulo(s) en cola (${result.totalImages} imágenes).`,
+        });
+        await refresh();
+        setWorkId(result.workId);
+        setChapterId("");
+      } catch (e) {
+        const msg =
+          e instanceof Error
+            ? e.message
+            : "No se pudo importar la obra desde el bundle ZIP.";
+        setError(msg);
+        notify({
+          kind: "error",
+          title: "Error al importar obra",
+          message: msg,
+        });
+      } finally {
+        setImportingBundle(false);
+        setProgress(null);
+      }
+    },
+    [importingBundle, notify, refresh],
+  );
+
   return {
     works,
     refresh,
@@ -1976,6 +2070,7 @@ export function useStudio({
     modalDisplayedCover,
     chapterLiveStatus,
     importingZip,
+    importingBundle,
     dismissPageWarning,
     dismissChapterWarnings,
     pauseChapterJob,
@@ -1985,6 +2080,7 @@ export function useStudio({
     pauseAllQueuedJobs,
     resumeAllPausedJobs,
     importWorkZip,
+    importWorkBundle,
   };
 }
 export type PublisherModel = ReturnType<typeof useStudio>;

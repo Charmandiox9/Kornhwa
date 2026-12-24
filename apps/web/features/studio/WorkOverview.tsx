@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import {
   ClipboardPaste,
   Download,
+  FileDown,
   FolderArchive,
   Image as ImageIcon,
   ImagePlus,
@@ -292,6 +293,15 @@ export function WorkOverview({
                 Descargar obra (.zip)
               </a>
             )}
+            <a
+              className="pub-secondary"
+              href={`/api/studio/works/${encodeURIComponent(work.id)}/export`}
+              download
+              title="Exportar metadatos, portada, capítulos e imágenes/portadas en un ZIP portátil"
+            >
+              <FileDown size={16} aria-hidden="true" />
+              Exportar obra (.zip)
+            </a>
             <button
               type="button"
               className="pub-secondary"
@@ -407,6 +417,17 @@ export function WorkOverview({
                     </div>
                   </div>
                   <div className="pub-chapter-row-actions flex items-center gap-2">
+                    {c.status === "PUBLISHED" && c.currentRevisionId && (
+                      <a
+                        className="pub-secondary pub-btn-sm"
+                        href={`/api/downloads/chapters/${encodeURIComponent(c.id)}`}
+                        download
+                        title={`Descargar capítulo ${c.number} (.zip)`}
+                        aria-label={`Descargar capítulo ${c.number}`}
+                      >
+                        <Download size={14} aria-hidden="true" />
+                      </a>
+                    )}
                     <button
                       type="button"
                       className="pub-secondary pub-btn-sm"

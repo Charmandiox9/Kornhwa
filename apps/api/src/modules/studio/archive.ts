@@ -589,3 +589,237 @@ export function extractWorkZipChapters(
   return chapters;
 }
 
+export type WorkBundleManifest = {
+  format: "kornhwa-work-bundle";
+  version: number;
+  exportedAt: string;
+  work: {
+    title: string;
+    synopsis: string;
+    author: string | null;
+    artist: string | null;
+    demography: string | null;
+    category: string | null;
+    contentRating: string | null;
+    releaseYear: number | null;
+    language: string;
+    type: string;
+    status: string;
+    downloadsEnabled: boolean;
+    source: string | null;
+    sourceId: string | null;
+    genres: string[];
+    aliases: string[];
+    coverFile: string | null;
+  };
+  chapters: Array<{
+    number: string;
+    title: string | null;
+    editorialOrder: number;
+    status: string;
+    publishedAt: string | null;
+    folder: string;
+    coverFile: string | null;
+    pageCount: number;
+  }>;
+};
+
+export type ExtractedWorkBundle = {
+  manifest: WorkBundleManifest;
+  cover: Buffer | null;
+  chapters: Array<{
+    number: string;
+    title: string | null;
+    editorialOrder: number;
+    cover: Buffer | null;
+    images: Array<{ name: string; data: Buffer }>;
+  }>;
+};
+
+export function extractWorkBundleZip(archiveBuffer: Buffer): ExtractedWorkBundle {
+  const limitError = () =>
+    new PayloadTooLargeException(
+      "Máximo 500 MB, 5000 imágenes en total y 15 MB por imagen.",
+    );
+  const eocdOffset = findZipEocdOffset(archiveBuffer);
+  const diskNumber = archiveBuffer.readUInt16LE(eocdOffset + 4);
+  const cdDisk = archiveBuffer.readUInt16LE(eocdOffset + 6);
+  const diskEntries = archiveBuffer.readUInt16LE(eocdOffset + 8);
+  const totalEntries = archiveBuffer.readUInt16LE(eocdOffset + 10);
+  const cdSize = archiveBuffer.readUInt32LE(eocdOffset + 12);
+  const cdOffset = archiveBuffer.readUInt32LE(eocdOffset + 16);
+
+  if (diskNumber !== 0 || cdDisk !== 0 || diskEntries !== totalEntries) {
+    throw new BadRequestException("No se admiten archivos ZIP multivolumen.");
+  }
+  if (
+    totalEntries === 0xffff ||
+    cdSize === 0xffffffff ||
+    cdOffset === 0xffffffff ||
+    cdOffset + cdSize > eocdOffset
+  ) {
+    throw new BadRequestException("El archivo ZIP está dañado o es ZIP64.");
+  }
+
+  const byPath = new Map<string, ZipImageEntry>();
+  let cursor = cdOffset;
+  let declaredBytes = 0;
+
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (
+      cursor + 46 > cdOffset + cdSize ||
+      archiveBuffer.readUInt32LE(cursor) !== 0x02014b50
+    ) {
+      throw new BadRequestException("El archivo ZIP está dañado.");
+    }
+    const flags = archiveBuffer.readUInt16LE(cursor + 8);
+    const compressionMethod = archiveBuffer.readUInt16LE(cursor + 10);
+    const compressedSize = archiveBuffer.readUInt32LE(cursor + 20);
+    const uncompressedSize = archiveBuffer.readUInt32LE(cursor + 24);
+    const fileNameLen = archiveBuffer.readUInt16LE(cursor + 28);
+    const extraLen = archiveBuffer.readUInt16LE(cursor + 30);
+    const commentLen = archiveBuffer.readUInt16LE(cursor + 32);
+    const localHeaderOffset = archiveBuffer.readUInt32LE(cursor + 42);
+    const recordEnd = cursor + 46 + fileNameLen + extraLen + commentLen;
+    if (recordEnd > cdOffset + cdSize) {
+      throw new BadRequestException("El archivo ZIP está dañado.");
+    }
+    const nameBytes = archiveBuffer.subarray(
+      cursor + 46,
+      cursor + 46 + fileNameLen,
+    );
+    const normalizedPath = decodeZipEntryName(nameBytes, flags)
+      .replace(/\\/g, "/")
+      .replace(/^(\.\/)+/, "");
+    cursor = recordEnd;
+    if (
+      !normalizedPath ||
+      normalizedPath.endsWith("/") ||
+      normalizedPath.includes("\0") ||
+      normalizedPath.startsWith("/") ||
+      normalizedPath.split("/").includes("..")
+    ) {
+      continue;
+    }
+    if ((flags & 0x0041) !== 0) {
+      throw new BadRequestException("El archivo ZIP está encriptado.");
+    }
+    if (compressionMethod !== 0 && compressionMethod !== 8) {
+      throw new BadRequestException(
+        "El archivo ZIP usa un método de compresión no soportado.",
+      );
+    }
+    declaredBytes += uncompressedSize;
+    if (declaredBytes > MAX_WORK_ZIP_TOTAL_BYTES) {
+      throw limitError();
+    }
+    byPath.set(normalizedPath, {
+      sortKey: normalizedPath,
+      baseName: normalizedPath.split("/").pop() ?? normalizedPath,
+      compressionMethod,
+      compressedSize,
+      uncompressedSize,
+      localHeaderOffset,
+    });
+  }
+
+  const readEntry = (entry: ZipImageEntry, maxOut: number): Buffer => {
+    if (
+      entry.localHeaderOffset + 30 > cdOffset ||
+      archiveBuffer.readUInt32LE(entry.localHeaderOffset) !== 0x04034b50
+    ) {
+      throw new BadRequestException("El archivo ZIP está dañado.");
+    }
+    const lfhNameLen = archiveBuffer.readUInt16LE(entry.localHeaderOffset + 26);
+    const lfhExtraLen = archiveBuffer.readUInt16LE(
+      entry.localHeaderOffset + 28,
+    );
+    const dataStart = entry.localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
+    const dataEnd = dataStart + entry.compressedSize;
+    if (dataStart > dataEnd || dataEnd > cdOffset) {
+      throw new BadRequestException("El archivo ZIP está dañado.");
+    }
+    const slice = archiveBuffer.subarray(dataStart, dataEnd);
+    return entry.compressionMethod === 0
+      ? Buffer.from(slice)
+      : inflateRawSync(slice, { maxOutputLength: maxOut });
+  };
+
+  const manifestEntry = byPath.get("kornhwa-work.json");
+  if (!manifestEntry) {
+    throw new BadRequestException(
+      "El ZIP no contiene kornhwa-work.json. Usa un archivo exportado desde Kornhwa.",
+    );
+  }
+  let manifest: WorkBundleManifest;
+  try {
+    manifest = JSON.parse(
+      readEntry(manifestEntry, 5 * MB).toString("utf8"),
+    ) as WorkBundleManifest;
+  } catch {
+    throw new BadRequestException("El archivo kornhwa-work.json no es válido.");
+  }
+  if (
+    !manifest ||
+    manifest.format !== "kornhwa-work-bundle" ||
+    !manifest.work?.title
+  ) {
+    throw new BadRequestException(
+      "El formato del archivo exportado no es compatible.",
+    );
+  }
+
+  let cover: Buffer | null = null;
+  if (manifest.work.coverFile) {
+    const coverEntry = byPath.get(manifest.work.coverFile);
+    if (coverEntry) {
+      cover = readEntry(coverEntry, 10 * MB);
+    }
+  }
+
+  let totalImages = 0;
+  const chapters: ExtractedWorkBundle["chapters"] = [];
+  for (const ch of manifest.chapters ?? []) {
+    const prefix = ch.folder.replace(/\/+$/, "") + "/";
+    let chapterCover: Buffer | null = null;
+    if (ch.coverFile) {
+      const chCoverEntry = byPath.get(ch.coverFile);
+      if (chCoverEntry) {
+        chapterCover = readEntry(chCoverEntry, 10 * MB);
+      }
+    }
+    const pageEntries = [...byPath.entries()]
+      .filter(
+        ([pathKey]) =>
+          pathKey.startsWith(prefix) &&
+          pathKey !== ch.coverFile &&
+          /\.(jpe?g|png|webp)$/i.test(pathKey),
+      )
+      .sort(([a], [b]) => naturalCollator.compare(a, b));
+
+    const images: Array<{ name: string; data: Buffer }> = [];
+    for (const [, entry] of pageEntries) {
+      totalImages += 1;
+      if (totalImages > MAX_WORK_ZIP_PAGES) {
+        throw limitError();
+      }
+      const data = readEntry(entry, MAX_ZIP_IMAGE_BYTES);
+      if (!detectImageFormat(data)) {
+        throw new BadRequestException(
+          `La imagen "${entry.baseName}" del capítulo "${ch.number}" no es válida.`,
+        );
+      }
+      images.push({ name: entry.baseName, data });
+    }
+    chapters.push({
+      number: ch.number,
+      title: ch.title ?? null,
+      editorialOrder: ch.editorialOrder,
+      cover: chapterCover,
+      images,
+    });
+  }
+
+  return { manifest, cover, chapters };
+}
+

@@ -20,9 +20,10 @@ import {
   Put,
   Body,
   Req,
+  Res,
   Query,
 } from "@nestjs/common";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { StudioWorkDto } from "./studio.mapper";
 import {
   WorksService,
@@ -30,6 +31,7 @@ import {
   type StudioWorksPageDto,
 } from "./works.service";
 import { ChaptersService } from "./chapters.service";
+import { WorkBundleService } from "./work-bundle.service";
 
 import { ApiTags } from "@nestjs/swagger";
 
@@ -39,6 +41,7 @@ export class StudioController {
   constructor(
     private readonly workService: WorksService,
     private readonly chapterService: ChaptersService,
+    private readonly bundleService: WorkBundleService,
   ) {}
 
   @Get("summary")
@@ -61,6 +64,21 @@ export class StudioController {
       return this.workService.worksPage(req, isLight, { page, pageSize, q });
     }
     return this.workService.works(req, isLight);
+  }
+
+  @Post("works/import-bundle")
+  @HttpCode(202)
+  async importWorkBundle(@Req() req: IncomingMessage) {
+    return this.bundleService.importWorkBundle(req);
+  }
+
+  @Get("works/:id/export")
+  async exportWorkBundle(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+    @Res() res: ServerResponse,
+  ) {
+    return this.bundleService.exportWorkBundle(req, id, res);
   }
 
   @Get("works/:id")
