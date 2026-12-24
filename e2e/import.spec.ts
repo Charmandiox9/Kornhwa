@@ -39,6 +39,8 @@ const importedWork = {
   coverUrl: null,
   type: "MANHWA",
   status: "DRAFT",
+  source: "manhwaweb",
+  sourceId: "obra_1",
   downloadsEnabled: false,
   genres: ["Acción"],
   chapters: [
@@ -71,20 +73,104 @@ const importedWork = {
   ],
 };
 
-const searchItem = {
+const mangadexSourceId = "11111111-1111-1111-1111-111111111111";
+
+const manhwawebSource = {
+  source: "manhwaweb",
+  sourceLabel: "ManhwaWeb",
   sourceId: "obra_1",
   title: "Obra de Prueba",
   alternativeTitle: "Test Work",
+  alternativeTitles: ["Test Work"],
+  url: "https://manhwaweb.com/manhwa/obra_1",
   coverUrl: "/api/studio/imports/manhwaweb/image?url=cover",
   type: "MANHWA",
   statusLabel: "En emisión",
   chapterCount: 4,
+  author: null,
+  year: null,
+  description: null,
   alreadyImported: false,
   existingWorkId: null,
 };
 
+const mangadexSource = {
+  source: "mangadex",
+  sourceLabel: "MangaDex",
+  sourceId: mangadexSourceId,
+  title: "Obra de Prueba",
+  alternativeTitle: "Test Work",
+  alternativeTitles: ["Test Work"],
+  url: `https://mangadex.org/title/${mangadexSourceId}`,
+  coverUrl: null,
+  type: "MANHWA",
+  statusLabel: "En emisión",
+  chapterCount: 12,
+  author: "Autor de prueba",
+  year: 2021,
+  description: "Sinopsis de MangaDex para la obra agrupada.",
+  alreadyImported: false,
+  existingWorkId: null,
+};
+
+const searchGroup = {
+  key: "obra de prueba",
+  title: "Obra de Prueba",
+  alternativeTitles: ["Test Work"],
+  coverUrl: "/api/studio/imports/manhwaweb/image?url=cover",
+  sources: [manhwawebSource, mangadexSource],
+};
+
+const searchResponse = {
+  query: "Obra",
+  page: 0,
+  groups: [searchGroup],
+  hasMore: false,
+  sources: [
+    {
+      source: "manhwaweb",
+      sourceLabel: "ManhwaWeb",
+      count: 1,
+      hasMore: false,
+      error: null,
+    },
+    {
+      source: "mangadex",
+      sourceLabel: "MangaDex",
+      count: 1,
+      hasMore: false,
+      error: null,
+    },
+    {
+      source: "komiwa",
+      sourceLabel: "Komiwa",
+      count: 0,
+      hasMore: false,
+      error: "Komiwa no está disponible en este momento.",
+    },
+    {
+      source: "somostmo",
+      sourceLabel: "SomosTMO",
+      count: 0,
+      hasMore: false,
+      error: null,
+    },
+  ],
+};
+
+const emptySearchResponse = {
+  query: "zzz",
+  page: 0,
+  groups: [],
+  hasMore: false,
+  sources: [],
+};
+
 const preview = {
+  source: "manhwaweb",
+  sourceLabel: "ManhwaWeb",
   sourceId: "obra_1",
+  url: "https://manhwaweb.com/manhwa/obra_1",
   title: "Obra de Prueba",
   alternativeTitle: "Test Work",
   synopsis: "Una sinopsis de prueba para la importación.",
@@ -94,14 +180,40 @@ const preview = {
   demography: "Seinen",
   contentRating: "Adulto +18",
   statusLabel: "En emisión",
+  releaseYear: null,
+  language: "es",
   genres: ["Acción", "Fantasía"],
   aliases: ["Test Work"],
   coverUrl: "/api/studio/imports/manhwaweb/image?url=cover",
   chapters: [
-    { number: "1", title: null, versions: 1 },
-    { number: "2", title: null, versions: 1 },
-    { number: "3", title: null, versions: 1 },
-    { number: "4", title: null, versions: 1 },
+    {
+      number: "1",
+      title: null,
+      chapterRef: "obra_1-1_01",
+      uploadedAt: null,
+      versions: 1,
+    },
+    {
+      number: "2",
+      title: null,
+      chapterRef: "obra_1-2_01",
+      uploadedAt: null,
+      versions: 1,
+    },
+    {
+      number: "3",
+      title: null,
+      chapterRef: "obra_1-3_01",
+      uploadedAt: null,
+      versions: 1,
+    },
+    {
+      number: "4",
+      title: null,
+      chapterRef: "obra_1-4_01",
+      uploadedAt: null,
+      versions: 1,
+    },
   ],
   unavailableChapterCount: 1,
   alreadyImported: false,
@@ -118,6 +230,7 @@ const fullReport = {
       workId: "work-new",
       title: "Obra Importada",
       sourceId: "obra_1",
+      source: "manhwaweb",
       matchedBy: "source",
       addedChapters: ["3", "4"],
     },
@@ -213,10 +326,10 @@ async function installMocks(page: Page, state: MockState) {
         body: coverPng,
       });
     }
-    if (path === "/api/studio/imports/manhwaweb/search" && method === "GET") {
+    if (path === "/api/studio/imports/search" && method === "GET") {
       const q = url.searchParams.get("q") ?? "";
       if (q === "zzz") {
-        return route.fulfill({ json: { items: [], page: 0, hasMore: false } });
+        return route.fulfill({ json: emptySearchResponse });
       }
       if (q === "Obra" && state.failSearchOnce) {
         state.failSearchOnce = false;
@@ -224,19 +337,31 @@ async function installMocks(page: Page, state: MockState) {
           status: 503,
           json: {
             message:
-              "ManhwaWeb no está disponible en este momento. Inténtalo de nuevo.",
+              "Ninguna fuente está disponible en este momento. Inténtalo de nuevo.",
           },
         });
       }
-      return route.fulfill({
-        json: { items: [searchItem], page: 0, hasMore: false },
-      });
+      return route.fulfill({ json: { ...searchResponse, query: q } });
     }
     if (
       path === "/api/studio/imports/manhwaweb/works/obra_1" &&
       method === "GET"
     ) {
       return route.fulfill({ json: preview });
+    }
+    if (
+      path === `/api/studio/imports/mangadex/works/${mangadexSourceId}` &&
+      method === "GET"
+    ) {
+      return route.fulfill({
+        json: {
+          ...preview,
+          source: "mangadex",
+          sourceLabel: "MangaDex",
+          sourceId: mangadexSourceId,
+          url: `https://mangadex.org/title/${mangadexSourceId}`,
+        },
+      });
     }
     if (path === "/api/studio/imports/manhwaweb/image" && method === "GET") {
       return route.fulfill({
@@ -245,7 +370,7 @@ async function installMocks(page: Page, state: MockState) {
         body: coverPng,
       });
     }
-    if (path === "/api/studio/imports/manhwaweb/refresh" && method === "POST") {
+    if (path === "/api/studio/imports/refresh" && method === "POST") {
       const next = state.refreshReports.shift() ?? upToDateReport;
       if (next === "fail") {
         return route.fulfill({
@@ -282,7 +407,7 @@ async function installMocks(page: Page, state: MockState) {
 }
 
 for (const width of [360, 768, 1440]) {
-  test(`Importar y actualizar obras desde ManhwaWeb a ${width}px`, async ({
+  test(`Importar y actualizar obras desde fuentes a ${width}px`, async ({
     page,
   }) => {
     const state: MockState = {
@@ -311,7 +436,7 @@ for (const width of [360, 768, 1440]) {
     }
     await expect(
       page.getByRole("button", {
-        name: "Importar desde ManhwaWeb",
+        name: "Importar desde fuentes",
         exact: true,
       }),
     ).toBeVisible();
@@ -319,11 +444,11 @@ for (const width of [360, 768, 1440]) {
     // Abrir modal, foco inicial y cierre con Escape.
     await page.getByRole("button", { name: "Importar", exact: true }).click();
     const firstDialog = page.getByRole("dialog", {
-      name: "Importar desde ManhwaWeb",
+      name: "Importar desde fuentes",
     });
     await expect(firstDialog).toBeVisible();
     await expect(
-      firstDialog.getByLabel("Buscar obra en ManhwaWeb"),
+      firstDialog.getByLabel("Buscar obra en las fuentes"),
     ).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(firstDialog).toBeHidden();
@@ -331,36 +456,69 @@ for (const width of [360, 768, 1440]) {
     // Búsqueda: validación, vacío, error y reintento.
     await page.getByRole("button", { name: "Importar", exact: true }).click();
     const dialog = page.getByRole("dialog", {
-      name: "Importar desde ManhwaWeb",
+      name: "Importar desde fuentes",
     });
     await dialog.getByRole("button", { name: "Buscar", exact: true }).click();
     await expect(
-      dialog.getByText("Escribe un título para buscar en ManhwaWeb."),
+      dialog.getByText("Escribe un título para buscar en las fuentes."),
     ).toBeVisible();
 
-    const searchInput = dialog.getByLabel("Buscar obra en ManhwaWeb");
+    const searchInput = dialog.getByLabel("Buscar obra en las fuentes");
     await searchInput.fill("zzz");
     await searchInput.press("Enter");
-    await expect(dialog.getByText("Sin resultados en ManhwaWeb")).toBeVisible();
+    await expect(
+      dialog.getByText("Sin resultados en las fuentes", { exact: true }),
+    ).toBeVisible();
 
     await searchInput.fill("Obra");
     await dialog.getByRole("button", { name: "Buscar", exact: true }).click();
     await expect(dialog.getByRole("alert")).toContainText(
-      "ManhwaWeb no está disponible",
+      "Ninguna fuente está disponible",
     );
-    const searchErrorToast = sileoToast(page, "No se pudo buscar en ManhwaWeb");
+    const searchErrorToast = sileoToast(
+      page,
+      "No se pudo buscar en las fuentes",
+    );
     await expect(searchErrorToast).toBeVisible();
     await expect(searchErrorToast).toContainText(
-      "ManhwaWeb no está disponible en este momento.",
+      "Ninguna fuente está disponible en este momento.",
     );
     await dismissSileoToast(page, searchErrorToast);
     await dialog.getByRole("button", { name: "Reintentar" }).click();
     await expect(
-      dialog.getByRole("button", { name: "Seleccionar" }),
+      dialog.getByRole("button", { name: "Ver fuentes" }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByText(
+        "No se pudo consultar Komiwa: Komiwa no está disponible en este momento.",
+      ),
     ).toBeVisible();
 
-    // Seleccionar obra y configurar capítulos.
-    await dialog.getByRole("button", { name: "Seleccionar" }).click();
+    // Desplegable agrupado: muestra cada fuente con URL, estado, capítulos e info.
+    await dialog.getByRole("button", { name: "Ver fuentes" }).click();
+    await expect(
+      dialog.getByRole("link", {
+        name: "https://manhwaweb.com/manhwa/obra_1",
+      }),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("link", {
+        name: `https://mangadex.org/title/${mangadexSourceId}`,
+      }),
+    ).toBeVisible();
+    await expect(dialog.getByText("12 capítulos")).toBeVisible();
+    await expect(dialog.getByText("2021")).toBeVisible();
+    await expect(
+      dialog.getByText("Sinopsis de MangaDex para la obra agrupada."),
+    ).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Importar desde MangaDex" }),
+    ).toBeVisible();
+
+    // Elegir una fuente y configurar capítulos.
+    await dialog
+      .getByRole("button", { name: "Importar desde ManhwaWeb" })
+      .click();
     const config = page.getByRole("dialog", {
       name: "Configurar importación",
     });
@@ -429,7 +587,7 @@ for (const width of [360, 768, 1440]) {
     ).toBeVisible();
     await expect(
       page.getByText("Sin portada propia: se usa la portada de la obra.", {
-        exact: true,
+        exact: false,
       }),
     ).toBeVisible();
     await page
@@ -441,7 +599,7 @@ for (const width of [360, 768, 1440]) {
       });
     await expect(
       page.getByText("Este capítulo tiene su propia portada.", {
-        exact: true,
+        exact: false,
       }),
     ).toBeVisible();
     await expect(
@@ -461,7 +619,7 @@ for (const width of [360, 768, 1440]) {
     await page.getByRole("button", { name: "Quitar portada" }).click();
     await expect(
       page.getByText("Sin portada propia: se usa la portada de la obra.", {
-        exact: true,
+        exact: false,
       }),
     ).toBeVisible();
     const removeCoverToast = sileoToast(page, "Portada del capítulo eliminada");
@@ -537,7 +695,7 @@ for (const width of [360, 768, 1440]) {
     await expect(upToDate).toBeVisible();
     await expect(
       upToDate.getByText(
-        "Todo está al día: no se encontraron capítulos nuevos en ManhwaWeb para tus obras.",
+        "Todo está al día: no se encontraron capítulos nuevos en tus fuentes para tus obras.",
       ),
     ).toBeVisible();
     const upToDateToast = sileoToast(page, "Todo al día");

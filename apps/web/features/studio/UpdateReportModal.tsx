@@ -1,6 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import { AlertTriangle, CheckCircle2, RefreshCw, X } from "lucide-react";
+import { IMPORT_SOURCE_LABELS } from "./presentation";
 import type { WorksRefreshReport } from "./types";
 
 export function UpdateReportModal({
@@ -39,7 +40,7 @@ export function UpdateReportModal({
       >
         <div className="pub-modal-head">
           <div>
-            <span className="pub-kicker">ACTUALIZACIÓN · MANHWAWEB</span>
+            <span className="pub-kicker">ACTUALIZACIÓN · FUENTES</span>
             <h2 id="pub-refresh-title">Resultado de la actualización</h2>
           </div>
           <button
@@ -58,9 +59,9 @@ export function UpdateReportModal({
               <RefreshCw size={24} aria-hidden="true" />
               <strong>No hay obras activas para actualizar</strong>
               <span>
-                Cuando tengas obras en el Estudio (importadas o creadas con el
-                mismo título que en ManhwaWeb), podrás traer aquí sus capítulos
-                nuevos.
+                Cuando tengas obras en el Estudio importadas de una fuente o
+                creadas con el mismo título que en ManhwaWeb, podrás traer aquí
+                sus capítulos nuevos.
               </span>
             </div>
           ) : (
@@ -94,8 +95,8 @@ export function UpdateReportModal({
 
               {allUpToDate && (
                 <p className="pub-import-note">
-                  Todo está al día: no se encontraron capítulos nuevos en
-                  ManhwaWeb para tus obras.
+                  Todo está al día: no se encontraron capítulos nuevos en tus
+                  fuentes para tus obras.
                 </p>
               )}
 
@@ -107,10 +108,18 @@ export function UpdateReportModal({
                       <li className="pub-import-report-item" key={item.workId}>
                         <div className="pub-import-report-head">
                           <strong>{item.title}</strong>
-                          <span className="pub-status pub-status-accent">
-                            {item.matchedBy === "source"
-                              ? "Importada"
-                              : "Coincidencia por título"}
+                          <span className="pub-import-report-tags">
+                            {item.source && (
+                              <span className="pub-status">
+                                {IMPORT_SOURCE_LABELS[item.source] ??
+                                  item.source}
+                              </span>
+                            )}
+                            <span className="pub-status pub-status-accent">
+                              {item.matchedBy === "source"
+                                ? "Importada"
+                                : "Coincidencia por título"}
+                            </span>
                           </span>
                         </div>
                         <div className="pub-import-added">

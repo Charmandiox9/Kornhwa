@@ -47,6 +47,8 @@ export type Work = {
   coverUrl?: string | null;
   type: string;
   status: string;
+  source?: string | null;
+  sourceId?: string | null;
   downloadsEnabled: boolean;
   genres: string[];
   chapters: Chapter[];
@@ -118,6 +120,86 @@ export type ManhwaWebImportResult = {
   warnings: string[];
 };
 
+export type ImportSourceKey = "manhwaweb" | "mangadex" | "somostmo" | "komiwa";
+
+export type ImportSourceSearchItem = {
+  source: ImportSourceKey;
+  sourceLabel: string;
+  sourceId: string;
+  title: string;
+  alternativeTitle: string | null;
+  alternativeTitles: string[];
+  url: string;
+  coverUrl: string | null;
+  type: string;
+  statusLabel: string | null;
+  chapterCount: number | null;
+  author: string | null;
+  year: number | null;
+  description: string | null;
+  alreadyImported: boolean;
+  existingWorkId: string | null;
+};
+
+export type ImportSearchGroup = {
+  key: string;
+  title: string;
+  alternativeTitles: string[];
+  coverUrl: string | null;
+  sources: ImportSourceSearchItem[];
+};
+
+export type ImportSearchSourceStatus = {
+  source: ImportSourceKey;
+  sourceLabel: string;
+  count: number;
+  hasMore: boolean;
+  error: string | null;
+};
+
+export type ImportSearchResponse = {
+  query: string;
+  page: number;
+  groups: ImportSearchGroup[];
+  hasMore: boolean;
+  sources: ImportSearchSourceStatus[];
+};
+
+export type ImportChapterOption = {
+  number: string;
+  title: string | null;
+  chapterRef: string;
+  uploadedAt: string | null;
+  versions: number;
+};
+
+export type ImportWorkPreview = {
+  source: ImportSourceKey;
+  sourceLabel: string;
+  sourceId: string;
+  url: string;
+  title: string;
+  alternativeTitle: string | null;
+  synopsis: string;
+  author: string;
+  artist: string | null;
+  type: string;
+  demography: string | null;
+  contentRating: string | null;
+  statusLabel: string | null;
+  releaseYear: number | null;
+  language: string;
+  genres: string[];
+  aliases: string[];
+  coverUrl: string | null;
+  chapters: ImportChapterOption[];
+  unavailableChapterCount: number;
+  alreadyImported: boolean;
+  existingWorkId: string | null;
+};
+
+export type ImportResult = ManhwaWebImportResult;
+
 export type ToastKind = "success" | "error" | "info" | "warning";
 
 export type StudioToastInput = {
@@ -135,6 +217,7 @@ export type WorksRefreshReport = {
     workId: string;
     title: string;
     sourceId: string;
+    source?: ImportSourceKey;
     matchedBy: "source" | "title";
     addedChapters: string[];
   }>;

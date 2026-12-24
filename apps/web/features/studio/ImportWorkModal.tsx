@@ -2,6 +2,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ChevronDown,
+  ExternalLink,
   Image as ImageIcon,
   Info,
   Link2,
@@ -10,12 +12,15 @@ import {
   X,
 } from "lucide-react";
 import { request } from "./api";
-import { workTypeLabel } from "./presentation";
+import { IMPORT_SOURCE_LABELS, workTypeLabel } from "./presentation";
 import type {
-  ManhwaWebImportResult,
-  ManhwaWebSearchItem,
-  ManhwaWebSearchResponse,
-  ManhwaWebWorkPreview,
+  ImportResult,
+  ImportSearchGroup,
+  ImportSearchResponse,
+  ImportSearchSourceStatus,
+  ImportSourceKey,
+  ImportSourceSearchItem,
+  ImportWorkPreview,
   StudioToastInput,
 } from "./types";
 
@@ -52,6 +57,11 @@ function ImportCover({
 }
 
 const DIRECT_SLUG_PATTERN = /^[a-zA-Z0-9._-]{2,200}$/;
+const SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,150}$/;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SOMOSTMO_ID_PATTERN =
+  /^(manhwa|manga|manhua)[:/]([a-zA-Z0-9][a-zA-Z0-9_-]{0,150})$/;
 
 function isValidSourceId(candidate: string): boolean {
   return (
@@ -94,9 +104,144 @@ export function extractManhwaWebSourceId(raw: string): string | null {
   return isValidSourceId(trimmed) ? trimmed : null;
 }
 
+export type DirectImportTarget = {
+  source: ImportSourceKey;
+  sourceId: string;
+};
+
+export function extractDirectImportTarget(
+  raw: string,
+): DirectImportTarget | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (host === "manhwaweb.com" || host.endsWith(".manhwaweb.com")) {
+      const last = segments.at(-1);
+      if (!last) return null;
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(last).trim();
+      } catch {
+        return null;
+      }
+      return isValidSourceId(decoded)
+        ? { source: "manhwaweb", sourceId: decoded }
+        : null;
+    }
+    if (host === "mangadex.org" || host.endsWith(".mangadex.org")) {
+      const titleIndex = segments.indexOf("title");
+      const candidate = titleIndex >= 0 ? segments[titleIndex + 1] : undefined;
+      if (candidate && UUID_PATTERN.test(candidate)) {
+        return { source: "mangadex", sourceId: candidate };
+      }
+      return null;
+    }
+    if (host === "komiwa.net" || host.endsWith(".komiwa.net")) {
+      const mangaIndex = segments.indexOf("manga");
+      const candidate = mangaIndex >= 0 ? segments[mangaIndex + 1] : undefined;
+      if (candidate && SLUG_PATTERN.test(candidate)) {
+        return { source: "komiwa", sourceId: candidate };
+      }
+      return null;
+    }
+    if (host === "somostmo.lat" || host.endsWith(".somostmo.lat")) {
+      const typeSegment = segments[0]?.toLowerCase();
+      const slug = segments[1];
+      if (
+        (typeSegment === "manhwa" ||
+          typeSegment === "manga" ||
+          typeSegment === "manhua") &&
+        slug &&
+        SLUG_PATTERN.test(slug)
+      ) {
+        return { source: "somostmo", sourceId: `${typeSegment}:${slug}` };
+      }
+      return null;
+    }
+    return null;
+  }
+
+  if (UUID_PATTERN.test(trimmed)) {
+    return { source: "mangadex", sourceId: trimmed };
+  }
+  const somosMatch = SOMOSTMO_ID_PATTERN.exec(trimmed);
+  if (somosMatch) {
+    return {
+      source: "somostmo",
+      sourceId: `${somosMatch[1]}:${somosMatch[2]}`,
+    };
+  }
+  const manhwawebSlug = extractManhwaWebSourceId(trimmed);
+  if (manhwawebSlug) {
+    return { source: "manhwaweb", sourceId: manhwawebSlug };
+  }
+  return null;
+}
+
+function mergeGroups(
+  current: ImportSearchGroup[],
+  incoming: ImportSearchGroup[],
+): ImportSearchGroup[] {
+  if (!current.length) return incoming;
+  const result = current.map((group) => ({
+    ...group,
+    alternativeTitles: [...group.alternativeTitles],
+    sources: [...group.sources],
+  }));
+  const indexByKey = new Map(result.map((group, index) => [group.key, index]));
+  for (const group of incoming) {
+    const index = indexByKey.get(group.key);
+    if (index === undefined) {
+      indexByKey.set(group.key, result.length);
+      result.push({
+        ...group,
+        alternativeTitles: [...group.alternativeTitles],
+        sources: [...group.sources],
+      });
+      continue;
+    }
+    const existing = result[index]!;
+    const seen = new Set(
+      existing.sources.map((item) => `${item.source}:${item.sourceId}`),
+    );
+    for (const item of group.sources) {
+      const key = `${item.source}:${item.sourceId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      existing.sources.push(item);
+    }
+    if (!existing.coverUrl && group.coverUrl) {
+      existing.coverUrl = group.coverUrl;
+    }
+    for (const alternative of group.alternativeTitles) {
+      if (!existing.alternativeTitles.includes(alternative)) {
+        existing.alternativeTitles.push(alternative);
+      }
+    }
+  }
+  return result;
+}
+
+function sourceBadgeClass(source: ImportSourceKey): string {
+  return `pub-status pub-import-source-badge is-${source}`;
+}
+
+function countChaptersLabel(count: number): string {
+  return count === 1 ? "1 capítulo" : `${count} capítulos`;
+}
+
 type Props = {
   onClose: () => void;
-  onImported: (result: ManhwaWebImportResult) => Promise<void> | void;
+  onImported: (result: ImportResult) => Promise<void> | void;
   onOpenExisting: (workId: string) => void;
   onNotify: (toast: StudioToastInput) => void;
 };
@@ -114,16 +259,23 @@ export function ImportWorkModal({
   const [directError, setDirectError] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [searched, setSearched] = useState(false);
-  const [results, setResults] = useState<ManhwaWebSearchItem[]>([]);
+  const [groups, setGroups] = useState<ImportSearchGroup[]>([]);
+  const [sourceStatuses, setSourceStatuses] = useState<
+    ImportSearchSourceStatus[]
+  >([]);
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [searchError, setSearchError] = useState("");
   const [failedQuery, setFailedQuery] = useState<string | null>(null);
-  const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [loadingPreviewKey, setLoadingPreviewKey] = useState<string | null>(
+    null,
+  );
   const [previewError, setPreviewError] = useState("");
-  const [failedPreviewItem, setFailedPreviewItem] =
-    useState<ManhwaWebSearchItem | null>(null);
-  const [preview, setPreview] = useState<ManhwaWebWorkPreview | null>(null);
+  const [failedPreview, setFailedPreview] = useState<DirectImportTarget | null>(
+    null,
+  );
+  const [preview, setPreview] = useState<ImportWorkPreview | null>(null);
   const [selectedChapters, setSelectedChapters] = useState<Set<string>>(
     new Set(),
   );
@@ -158,7 +310,7 @@ export function ImportWorkModal({
   ) {
     const q = rawQuery.trim();
     if (!q) {
-      setSearchError("Escribe un título para buscar en ManhwaWeb.");
+      setSearchError("Escribe un título para buscar en las fuentes.");
       setFailedQuery(null);
       return;
     }
@@ -169,28 +321,26 @@ export function ImportWorkModal({
     } else {
       setSearching(true);
       setSearched(false);
-      setResults([]);
+      setGroups([]);
+      setSourceStatuses([]);
+      setExpandedKeys(new Set());
       setPreview(null);
       setPreviewError("");
       setDirectError("");
-      setFailedPreviewItem(null);
+      setFailedPreview(null);
       setSubmitError("");
     }
     try {
-      const response = await request<ManhwaWebSearchResponse>(
-        `/imports/manhwaweb/search?q=${encodeURIComponent(q)}&page=${pageToLoad}`,
+      const response = await request<ImportSearchResponse>(
+        `/imports/search?q=${encodeURIComponent(q)}&page=${pageToLoad}`,
       );
       setSearched(true);
       setPage(response.page);
       setHasMore(response.hasMore);
-      setResults((current) => {
-        if (!append) return response.items;
-        const seen = new Set(current.map((item) => item.sourceId));
-        return [
-          ...current,
-          ...response.items.filter((item) => !seen.has(item.sourceId)),
-        ];
-      });
+      setSourceStatuses(response.sources);
+      setGroups((current) =>
+        append ? mergeGroups(current, response.groups) : response.groups,
+      );
     } catch (error) {
       const message = (error as Error).message;
       setSearchError(message);
@@ -198,7 +348,7 @@ export function ImportWorkModal({
       if (!append) setSearched(false);
       onNotify({
         kind: "error",
-        title: "No se pudo buscar en ManhwaWeb",
+        title: "No se pudo buscar en las fuentes",
         message,
       });
     } finally {
@@ -213,52 +363,16 @@ export function ImportWorkModal({
     void loadResults(query, 0, false);
   }
 
-  async function submitDirectLink(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (loadingDirect || loadingPreviewId || submitting) return;
-    const sourceId = extractManhwaWebSourceId(directInput);
-    if (!sourceId) {
-      setDirectError(
-        "Pega un enlace válido de manhwaweb.com (por ejemplo, https://manhwaweb.com/manhwa/...) o su identificador.",
-      );
-      return;
-    }
-    setDirectError("");
-    setPreviewError("");
-    setFailedPreviewItem(null);
-    setSubmitError("");
-    setLoadingDirect(true);
-    try {
-      const data = await request<ManhwaWebWorkPreview>(
-        `/imports/manhwaweb/works/${encodeURIComponent(sourceId)}`,
-      );
-      setPreview(data);
-      setSelectedChapters(
-        new Set(data.chapters.map((chapter) => chapter.number)),
-      );
-    } catch (error) {
-      const message = (error as Error).message;
-      setDirectError(message);
-      onNotify({
-        kind: "error",
-        title: "No se pudo cargar la obra",
-        message,
-      });
-    } finally {
-      setLoadingDirect(false);
-    }
-  }
-
-  async function selectWork(item: ManhwaWebSearchItem) {
-    if (loadingPreviewId || loadingDirect) return;
+  async function openPreview(source: ImportSourceKey, sourceId: string) {
+    if (loadingPreviewKey || loadingDirect || submitting) return;
     setPreviewError("");
     setDirectError("");
-    setFailedPreviewItem(null);
+    setFailedPreview(null);
     setSubmitError("");
-    setLoadingPreviewId(item.sourceId);
+    setLoadingPreviewKey(`${source}:${sourceId}`);
     try {
-      const data = await request<ManhwaWebWorkPreview>(
-        `/imports/manhwaweb/works/${encodeURIComponent(item.sourceId)}`,
+      const data = await request<ImportWorkPreview>(
+        `/imports/${source}/works/${encodeURIComponent(sourceId)}`,
       );
       setPreview(data);
       setSelectedChapters(
@@ -267,15 +381,43 @@ export function ImportWorkModal({
     } catch (error) {
       const message = (error as Error).message;
       setPreviewError(message);
-      setFailedPreviewItem(item);
+      setFailedPreview({ source, sourceId });
       onNotify({
         kind: "error",
         title: "No se pudo cargar la obra",
         message,
       });
     } finally {
-      setLoadingPreviewId(null);
+      setLoadingPreviewKey(null);
     }
+  }
+
+  async function submitDirectLink(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loadingDirect || loadingPreviewKey || submitting) return;
+    const target = extractDirectImportTarget(directInput);
+    if (!target) {
+      setDirectError(
+        "Pega un enlace válido de ManhwaWeb, MangaDex, Komiwa o SomosTMO, o su identificador.",
+      );
+      return;
+    }
+    setDirectError("");
+    setLoadingDirect(true);
+    try {
+      await openPreview(target.source, target.sourceId);
+    } finally {
+      setLoadingDirect(false);
+    }
+  }
+
+  function toggleGroup(key: string) {
+    setExpandedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   }
 
   function backToResults() {
@@ -314,16 +456,13 @@ export function ImportWorkModal({
       .filter((chapter) => selectedChapters.has(chapter.number))
       .map((chapter) => chapter.number);
     try {
-      const result = await request<ManhwaWebImportResult>(
-        "/imports/manhwaweb",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            sourceId: preview.sourceId,
-            chapterNumbers: chapterNumbersToSend,
-          }),
-        },
-      );
+      const result = await request<ImportResult>(`/imports/${preview.source}`, {
+        method: "POST",
+        body: JSON.stringify({
+          sourceId: preview.sourceId,
+          chapterNumbers: chapterNumbersToSend,
+        }),
+      });
       await onImported(result);
     } catch (error) {
       const message = (error as Error).message;
@@ -343,6 +482,14 @@ export function ImportWorkModal({
         selectedChapters.size === 1 ? "capítulo" : "capítulos"
       }`;
 
+  const failedSources = sourceStatuses.filter((status) => status.error);
+  const allSourcesFailed =
+    searched &&
+    groups.length === 0 &&
+    sourceStatuses.length > 0 &&
+    failedSources.length === sourceStatuses.length;
+  const previewLoading = loadingPreviewKey !== null || loadingDirect;
+
   return (
     <div className="pub-modal-backdrop">
       <section
@@ -353,9 +500,11 @@ export function ImportWorkModal({
       >
         <div className="pub-modal-head">
           <div>
-            <span className="pub-kicker">FUENTE EXTERNA · MANHWAWEB</span>
+            <span className="pub-kicker">
+              FUENTES EXTERNAS · MANHWAWEB · MANGADEX · KOMIWA · SOMOSTMO
+            </span>
             <h2 id="pub-import-title">
-              {preview ? "Configurar importación" : "Importar desde ManhwaWeb"}
+              {preview ? "Configurar importación" : "Importar desde fuentes"}
             </h2>
           </div>
           <button
@@ -381,8 +530,8 @@ export function ImportWorkModal({
                     value={query}
                     maxLength={100}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Título de la obra en ManhwaWeb…"
-                    aria-label="Buscar obra en ManhwaWeb"
+                    placeholder="Título de la obra…"
+                    aria-label="Buscar obra en las fuentes"
                     disabled={submitting}
                   />
                   {query.length > 0 && (
@@ -426,7 +575,8 @@ export function ImportWorkModal({
                   htmlFor="pub-import-direct-input"
                   className="pub-import-direct-label"
                 >
-                  O pega un enlace directo de ManhwaWeb
+                  O pega un enlace directo de ManhwaWeb, MangaDex, Komiwa o
+                  SomosTMO
                 </label>
                 <div className="pub-import-direct-row">
                   <div className="pub-search-field">
@@ -440,8 +590,8 @@ export function ImportWorkModal({
                         setDirectInput(event.target.value);
                         if (directError) setDirectError("");
                       }}
-                      placeholder="https://manhwaweb.com/manhwa/... o slug"
-                      aria-label="Enlace directo de obra en ManhwaWeb"
+                      placeholder="https://mangadex.org/title/… o slug"
+                      aria-label="Enlace directo de obra"
                       disabled={submitting || loadingDirect}
                     />
                     {directInput.length > 0 && (
@@ -462,11 +612,7 @@ export function ImportWorkModal({
                   <button
                     type="submit"
                     className="pub-secondary"
-                    disabled={
-                      loadingDirect ||
-                      loadingPreviewId !== null ||
-                      directInput.trim().length === 0
-                    }
+                    disabled={previewLoading || directInput.trim().length === 0}
                   >
                     {loadingDirect ? (
                       <LoaderCircle
@@ -507,9 +653,10 @@ export function ImportWorkModal({
                 <p className="pub-import-hint">
                   <Info size={16} aria-hidden="true" />
                   <span>
-                    Busca por título en ManhwaWeb, elige una obra y selecciona
-                    los capítulos que quieres traer al Estudio. Se crearán como
-                    borradores para que los revises y publiques.
+                    Busca por título en ManhwaWeb, MangaDex, Komiwa y SomosTMO.
+                    Si varias fuentes tienen la misma obra se agruparán: abre el
+                    desplegable para ver cada fuente, su URL, estado, capítulos
+                    e información, e importa desde la que prefieras.
                   </span>
                 </p>
               )}
@@ -521,11 +668,11 @@ export function ImportWorkModal({
                     className="pub-spin"
                     aria-hidden="true"
                   />
-                  <span>Buscando en ManhwaWeb…</span>
+                  <span>Buscando en las fuentes…</span>
                 </div>
               )}
 
-              {loadingPreviewId && !searching && (
+              {previewLoading && !searching && (
                 <div className="pub-import-state" role="status">
                   <LoaderCircle
                     size={20}
@@ -539,12 +686,17 @@ export function ImportWorkModal({
               {previewError && (
                 <div className="pub-import-error-row" role="alert">
                   <p className="pub-form-error">{previewError}</p>
-                  {failedPreviewItem && (
+                  {failedPreview && (
                     <button
                       type="button"
                       className="pub-secondary pub-btn-sm"
-                      disabled={loadingPreviewId !== null}
-                      onClick={() => void selectWork(failedPreviewItem)}
+                      disabled={previewLoading}
+                      onClick={() =>
+                        void openPreview(
+                          failedPreview.source,
+                          failedPreview.sourceId,
+                        )
+                      }
                     >
                       Reintentar
                     </button>
@@ -552,88 +704,231 @@ export function ImportWorkModal({
                 </div>
               )}
 
-              {!searching && searched && results.length === 0 && (
+              {!searching &&
+                searched &&
+                failedSources.length > 0 &&
+                !allSourcesFailed && (
+                  <div className="pub-import-source-warnings" role="status">
+                    {failedSources.map((status) => (
+                      <p key={status.source}>
+                        No se pudo consultar {status.sourceLabel}:{" "}
+                        {status.error}
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+              {!searching && searched && groups.length === 0 && (
                 <div className="pub-import-state is-empty">
                   <Search size={24} aria-hidden="true" />
-                  <strong>Sin resultados en ManhwaWeb</strong>
+                  <strong>Sin resultados en las fuentes</strong>
                   <span>
-                    No encontramos obras con ese título. Prueba con otras
-                    palabras o revisa la ortografía.
+                    {allSourcesFailed
+                      ? "Ninguna fuente respondió a la búsqueda. Inténtalo de nuevo en unos segundos."
+                      : "No encontramos obras con ese título. Prueba con otras palabras o revisa la ortografía."}
                   </span>
                 </div>
               )}
 
-              {results.length > 0 && (
-                <ul className="pub-import-results" aria-label="Resultados">
-                  {results.map((item) => (
-                    <li className="pub-import-result" key={item.sourceId}>
-                      <ImportCover
-                        src={item.coverUrl}
-                        title={item.title}
-                        decorative
-                      />
-                      <div className="pub-import-result-info">
-                        <strong>{item.title}</strong>
-                        {item.alternativeTitle && (
-                          <span className="pub-import-alt">
-                            {item.alternativeTitle}
-                          </span>
-                        )}
-                        <div className="pub-import-badges">
-                          <span className="pub-status">
-                            {workTypeLabel[item.type] ?? item.type}
-                          </span>
-                          {item.statusLabel && (
-                            <span className="pub-status">
-                              {item.statusLabel}
+              {groups.length > 0 && (
+                <ul className="pub-import-groups" aria-label="Resultados">
+                  {groups.map((group) => {
+                    const expanded = expandedKeys.has(group.key);
+                    const panelId = `pub-import-group-${group.key.replace(
+                      /[^a-zA-Z0-9_-]/g,
+                      "_",
+                    )}`;
+                    const sourceNames = group.sources.map(
+                      (item) => item.sourceLabel,
+                    );
+                    const uniqueSourceNames = [...new Set(sourceNames)];
+                    return (
+                      <li
+                        className={`pub-import-group${
+                          expanded ? " is-expanded" : ""
+                        }`}
+                        key={group.key}
+                      >
+                        <div className="pub-import-group-head">
+                          <ImportCover
+                            src={group.coverUrl}
+                            title={group.title}
+                            decorative
+                          />
+                          <div className="pub-import-group-info">
+                            <strong>{group.title}</strong>
+                            {group.alternativeTitles.length > 0 && (
+                              <span className="pub-import-alt">
+                                {group.alternativeTitles
+                                  .slice(0, 2)
+                                  .join(" · ")}
+                              </span>
+                            )}
+                            <div className="pub-import-badges">
+                              {uniqueSourceNames.map((label) => (
+                                <span
+                                  className="pub-status pub-import-source-chip"
+                                  key={label}
+                                >
+                                  {label}
+                                </span>
+                              ))}
+                              <span className="pub-muted-sm">
+                                {group.sources.length === 1
+                                  ? "1 fuente"
+                                  : `${group.sources.length} fuentes`}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="pub-secondary pub-btn-sm pub-import-group-toggle"
+                            aria-expanded={expanded}
+                            aria-controls={panelId}
+                            disabled={submitting}
+                            onClick={() => toggleGroup(group.key)}
+                          >
+                            <span>
+                              {expanded ? "Ocultar fuentes" : "Ver fuentes"}
                             </span>
-                          )}
-                          {item.chapterCount !== null && (
-                            <span className="pub-muted-sm">
-                              {item.chapterCount === 1
-                                ? "1 capítulo"
-                                : `${item.chapterCount} capítulos`}
-                            </span>
-                          )}
-                          {item.alreadyImported && (
-                            <span className="pub-status pub-status-accent">
-                              Ya importada
-                            </span>
-                          )}
+                            <ChevronDown
+                              size={15}
+                              aria-hidden="true"
+                              className={expanded ? "is-open" : undefined}
+                            />
+                          </button>
                         </div>
-                      </div>
-                      <div className="pub-import-result-actions">
-                        {item.alreadyImported && item.existingWorkId ? (
-                          <button
-                            type="button"
-                            className="pub-secondary pub-btn-sm"
-                            onClick={() =>
-                              onOpenExisting(item.existingWorkId as string)
-                            }
-                          >
-                            Abrir en el estudio
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="pub-primary pub-btn-sm"
-                            disabled={
-                              loadingPreviewId !== null || loadingDirect
-                            }
-                            onClick={() => void selectWork(item)}
-                          >
-                            {loadingPreviewId === item.sourceId
-                              ? "Cargando…"
-                              : "Seleccionar"}
-                          </button>
+                        {expanded && (
+                          <div className="pub-import-group-panel" id={panelId}>
+                            {group.sources.map((item) => {
+                              const itemKey = `${item.source}:${item.sourceId}`;
+                              const loadingThis = loadingPreviewKey === itemKey;
+                              return (
+                                <article
+                                  className="pub-import-source"
+                                  key={itemKey}
+                                >
+                                  <div className="pub-import-source-head">
+                                    <span
+                                      className={sourceBadgeClass(item.source)}
+                                    >
+                                      {item.sourceLabel}
+                                    </span>
+                                    <strong className="pub-import-source-title">
+                                      {item.title}
+                                    </strong>
+                                    {item.alreadyImported && (
+                                      <span className="pub-status pub-status-accent">
+                                        Ya importada
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="pub-import-badges">
+                                    <span className="pub-status">
+                                      {workTypeLabel[item.type] ?? item.type}
+                                    </span>
+                                    {item.statusLabel && (
+                                      <span className="pub-status">
+                                        {item.statusLabel}
+                                      </span>
+                                    )}
+                                    {item.chapterCount !== null && (
+                                      <span className="pub-muted-sm">
+                                        {countChaptersLabel(item.chapterCount)}
+                                      </span>
+                                    )}
+                                    {item.year !== null && (
+                                      <span className="pub-muted-sm">
+                                        {item.year}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {(item.author ||
+                                    (item.alternativeTitle &&
+                                      item.alternativeTitle !==
+                                        group.title)) && (
+                                    <p className="pub-import-meta">
+                                      {item.author
+                                        ? `Autoría: ${item.author}`
+                                        : ""}
+                                      {item.author &&
+                                      item.alternativeTitle &&
+                                      item.alternativeTitle !== group.title
+                                        ? " · "
+                                        : ""}
+                                      {item.alternativeTitle &&
+                                      item.alternativeTitle !== group.title
+                                        ? `También conocida como: ${item.alternativeTitle}`
+                                        : ""}
+                                    </p>
+                                  )}
+                                  <a
+                                    className="pub-import-source-url"
+                                    href={item.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <span>{item.url}</span>
+                                    <ExternalLink
+                                      size={13}
+                                      aria-hidden="true"
+                                    />
+                                  </a>
+                                  {item.description && (
+                                    <p className="pub-import-source-desc">
+                                      {item.description}
+                                    </p>
+                                  )}
+                                  <div className="pub-import-source-actions">
+                                    {item.alreadyImported &&
+                                    item.existingWorkId ? (
+                                      <button
+                                        type="button"
+                                        className="pub-secondary pub-btn-sm"
+                                        onClick={() =>
+                                          onOpenExisting(
+                                            item.existingWorkId as string,
+                                          )
+                                        }
+                                      >
+                                        Abrir en el estudio
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="pub-primary pub-btn-sm"
+                                        aria-label={`Importar desde ${item.sourceLabel}`}
+                                        disabled={previewLoading || submitting}
+                                        onClick={() =>
+                                          void openPreview(
+                                            item.source,
+                                            item.sourceId,
+                                          )
+                                        }
+                                      >
+                                        {loadingThis && (
+                                          <LoaderCircle
+                                            size={14}
+                                            className="pub-spin"
+                                            aria-hidden="true"
+                                          />
+                                        )}
+                                        {loadingThis ? "Cargando…" : "Importar"}
+                                      </button>
+                                    )}
+                                  </div>
+                                </article>
+                              );
+                            })}
+                          </div>
                         )}
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
 
-              {hasMore && results.length > 0 && (
+              {hasMore && groups.length > 0 && (
                 <div className="pub-import-more">
                   <button
                     type="button"
@@ -672,6 +967,9 @@ export function ImportWorkModal({
                     <p className="pub-import-alt">{preview.alternativeTitle}</p>
                   )}
                   <div className="pub-import-badges">
+                    <span className={sourceBadgeClass(preview.source)}>
+                      {preview.sourceLabel}
+                    </span>
                     <span className="pub-status">
                       {workTypeLabel[preview.type] ?? preview.type}
                     </span>
@@ -688,18 +986,31 @@ export function ImportWorkModal({
                         {preview.contentRating}
                       </span>
                     )}
+                    {preview.releaseYear !== null && (
+                      <span className="pub-status">{preview.releaseYear}</span>
+                    )}
                   </div>
                   <p className="pub-import-meta">
                     {preview.author}
                     {preview.artist && preview.artist !== preview.author
                       ? ` · Ilust. ${preview.artist}`
                       : ""}
+                    {preview.language ? ` · ${preview.language}` : ""}
                   </p>
                   {preview.aliases.length > 0 && (
                     <p className="pub-import-meta">
                       También conocida como: {preview.aliases.join(" · ")}
                     </p>
                   )}
+                  <a
+                    className="pub-import-source-url"
+                    href={preview.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span>{preview.url}</span>
+                    <ExternalLink size={13} aria-hidden="true" />
+                  </a>
                 </div>
               </div>
 
@@ -723,7 +1034,10 @@ export function ImportWorkModal({
               {preview.alreadyImported ? (
                 <div className="pub-import-callout">
                   <div>
-                    <strong>Esta obra ya fue importada en el estudio.</strong>
+                    <strong>
+                      Esta obra ya fue importada en el estudio desde{" "}
+                      {preview.sourceLabel}.
+                    </strong>
                     <span>
                       Puedes abrirla para gestionar sus capítulos o usar
                       «Actualizar obras» para traer los nuevos.
@@ -744,16 +1058,16 @@ export function ImportWorkModal({
               ) : (
                 <>
                   <p className="pub-import-note">
-                    Se creará como borrador privado con la ficha y la portada de
-                    ManhwaWeb. Los capítulos se procesan en segundo plano, en
-                    cola, y quedarán listos para revisar y publicar.
+                    Se creará como borrador privado con la ficha y la portada de{" "}
+                    {preview.sourceLabel}. Los capítulos se procesan en segundo
+                    plano, en cola, y quedarán listos para revisar y publicar.
                   </p>
 
                   {preview.unavailableChapterCount > 0 && (
                     <p className="pub-import-warning">
                       {preview.unavailableChapterCount === 1
-                        ? "1 capítulo solo tiene enlaces externos y no se puede importar."
-                        : `${preview.unavailableChapterCount} capítulos solo tienen enlaces externos y no se pueden importar.`}
+                        ? "1 capítulo no tiene páginas importables y no se puede importar."
+                        : `${preview.unavailableChapterCount} capítulos no tienen páginas importables y no se pueden importar.`}
                     </p>
                   )}
 
@@ -761,8 +1075,8 @@ export function ImportWorkModal({
                     <div className="pub-import-state is-empty">
                       <strong>Sin capítulos importables</strong>
                       <span>
-                        Esta obra no tiene capítulos alojados en ManhwaWeb que
-                        se puedan importar.
+                        Esta obra no tiene capítulos con páginas importables en{" "}
+                        {preview.sourceLabel}.
                       </span>
                     </div>
                   ) : (
@@ -823,6 +1137,11 @@ export function ImportWorkModal({
                                 onChange={() => toggleChapter(chapter.number)}
                               />
                               <span>Cap. {chapter.number}</span>
+                              {chapter.title && (
+                                <small className="pub-import-chapter-title">
+                                  {chapter.title}
+                                </small>
+                              )}
                               {chapter.versions > 1 && (
                                 <small>
                                   {chapter.versions} versiones · se usa la

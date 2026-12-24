@@ -278,7 +278,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
               {preview ? "Editar" : "Previsualizar"}
             </button>
           )}
-          {work.status !== "WITHDRAWN" && (
+          {work.status !== "WITHDRAWN" && work.source === "manhwaweb" && (
             <button
               type="button"
               className="pub-secondary"
@@ -585,7 +585,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           onClose={() => setLightboxIndex(null)}
         />
       )}
-      {compareOpen && (
+      {compareOpen && work.source === "manhwaweb" && (
         <ChapterUpdateCompareModal
           chapterId={chapter.id}
           chapterNumber={chapter.number}

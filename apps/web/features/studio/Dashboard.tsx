@@ -90,8 +90,9 @@ export function Dashboard({ model }: { model: PublisherModel }) {
           <h2>Aún no hay obras en tu estudio</h2>
           <p>
             Crea tu primera obra con su ficha completa y portada, o importa una
-            obra y sus capítulos desde ManhwaWeb. También puedes subir capítulos
-            desde PDF, imágenes o archivos .cbz / .zip.
+            obra y sus capítulos desde ManhwaWeb, MangaDex, Komiwa o SomosTMO.
+            También puedes subir capítulos desde PDF, imágenes o archivos .cbz /
+            .zip.
           </p>
           <div className="pub-empty-actions flex flex-wrap justify-center gap-2.5">
             <button
@@ -107,7 +108,7 @@ export function Dashboard({ model }: { model: PublisherModel }) {
               onClick={openImportModal}
             >
               <Download size={16} aria-hidden="true" />
-              Importar desde ManhwaWeb
+              Importar desde fuentes
             </button>
           </div>
         </div>

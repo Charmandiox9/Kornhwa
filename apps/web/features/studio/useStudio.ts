@@ -8,7 +8,7 @@ import {
   Work,
   WithdrawTarget,
   WorksRefreshReport,
-  ManhwaWebImportResult,
+  ImportResult,
   StudioToastInput,
 } from "./types";
 import {
@@ -699,7 +699,7 @@ export function useStudio({
     setNotice("");
   }
 
-  async function handleImportedWork(result: ManhwaWebImportResult) {
+  async function handleImportedWork(result: ImportResult) {
     setImportOpen(false);
     setWorkId(result.workId);
     setChapterId("");
@@ -739,7 +739,7 @@ export function useStudio({
     setUpdatingWorks(true);
     try {
       const report = await request<WorksRefreshReport>(
-        `/imports/manhwaweb/refresh${onlyOngoing ? "?onlyOngoing=true" : ""}`,
+        `/imports/refresh${onlyOngoing ? "?onlyOngoing=true" : ""}`,
         { method: "POST", body: "{}" },
       );
       setUpdateReport(report);
@@ -752,7 +752,7 @@ export function useStudio({
             ? "No hay obras en emisión para actualizar"
             : "No hay obras para actualizar",
           message: onlyOngoing
-            ? "Ninguna obra importada de ManhwaWeb está marcada como en emisión."
+            ? "Ninguna obra importada de las fuentes está marcada como en emisión."
             : "Crea o importa una obra antes de actualizar.",
         });
       } else if (updatedCount > 0) {
@@ -787,7 +787,7 @@ export function useStudio({
             report.skipped.length === 1
               ? "obra sin coincidencia"
               : "obras sin coincidencia"
-          } en ManhwaWeb. Revisa el reporte.`,
+          } en las fuentes. Revisa el reporte.`,
         });
       } else {
         notify({

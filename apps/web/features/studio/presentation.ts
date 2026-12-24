@@ -17,6 +17,13 @@ export const stateLabel: Record<string, string> = {
   SUCCEEDED: "Completado",
 };
 
+export const IMPORT_SOURCE_LABELS: Record<string, string> = {
+  manhwaweb: "ManhwaWeb",
+  mangadex: "MangaDex",
+  somostmo: "SomosTMO",
+  komiwa: "Komiwa",
+};
+
 export const workTypeLabel: Record<string, string> = {
   MANHWA: "Manhwa",
   MANGA: "Manga",

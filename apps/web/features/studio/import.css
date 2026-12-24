@@ -340,6 +340,120 @@
   color: var(--pub-muted);
 }
 
+.pub-import-groups {
+  @apply grid gap-2.5 m-0 p-0 list-none;
+}
+.pub-import-group {
+  @apply grid gap-0 rounded-[12px] min-w-0 overflow-hidden;
+  border: 1px solid var(--pub-line);
+  background: #191720;
+}
+.pub-import-group:hover {
+  border-color: #5b4b80;
+}
+.pub-import-group.is-expanded {
+  border-color: #5a4788;
+  background: #1b1824;
+}
+.pub-import-group-head {
+  @apply grid items-start gap-3 p-3;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.pub-import-group-info {
+  @apply grid gap-1 min-w-0;
+}
+.pub-import-group-info > strong {
+  @apply text-[15px] leading-[1.3] text-[#f7f4ff] wrap-anywhere;
+}
+.pub-import-source-chip {
+  @apply text-[11px] py-0.5 px-2;
+}
+.pub-import-group-toggle {
+  @apply inline-flex items-center gap-1.5 whitespace-nowrap self-center;
+}
+.pub-import-group-toggle svg {
+  transition: transform 0.16s ease;
+}
+.pub-import-group-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+.pub-import-group-panel {
+  @apply grid gap-2 p-3;
+  border-top: 1px solid #2c2738;
+  background: #141219;
+}
+.pub-import-source {
+  @apply grid gap-2 p-3 rounded-[10px] min-w-0;
+  border: 1px solid #2c2738;
+  background: #191620;
+}
+.pub-import-source-head {
+  @apply flex flex-wrap items-center gap-2 min-w-0;
+}
+.pub-import-source-title {
+  @apply text-[14px] leading-[1.35] text-[#f4f0fb] wrap-anywhere;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pub-import-source-badge.is-manhwaweb {
+  border-color: #5a4788;
+  background: #2c2145;
+  color: #e2d5ff;
+}
+.pub-import-source-badge.is-mangadex {
+  border-color: #7a4a2b;
+  background: #33221a;
+  color: #ffd8bd;
+}
+.pub-import-source-badge.is-komiwa {
+  border-color: #27636b;
+  background: #142c31;
+  color: #bff3f5;
+}
+.pub-import-source-badge.is-somostmo {
+  border-color: #7b3757;
+  background: #331a27;
+  color: #ffd0e2;
+}
+.pub-import-source-url {
+  @apply inline-flex items-start gap-1.5 text-[12px] leading-[1.45] min-w-0;
+  color: #b9a7ff;
+  text-decoration: none;
+}
+.pub-import-source-url span {
+  @apply wrap-anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pub-import-source-url svg {
+  @apply flex-none mt-0.5 opacity-80;
+}
+.pub-import-source-url:hover {
+  color: #d7ccff;
+}
+.pub-import-source-desc {
+  @apply m-0 text-[12.5px] leading-[1.55] wrap-anywhere;
+  color: var(--pub-muted);
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.pub-import-source-actions {
+  @apply flex justify-end;
+}
+.pub-import-source-warnings {
+  @apply grid gap-1 py-2.5 px-3 rounded-[10px] text-[12.5px] leading-[1.5] text-[#ffe0a8];
+  border: 1px solid #6d542b;
+  background: #2c2316;
+}
+.pub-import-source-warnings p {
+  @apply m-0;
+}
+.pub-import-report-tags {
+  @apply inline-flex flex-wrap items-center gap-1.5;
+}
+
 @media (max-width: 520px) {
   .pub-import-search,
   .pub-import-direct-row {
@@ -382,6 +496,18 @@
   }
   .pub-import-result-actions .pub-primary,
   .pub-import-result-actions .pub-secondary {
+    width: 100%;
+  }
+  .pub-import-group-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pub-import-group-toggle {
+    grid-column: 1 / -1;
+    width: 100%;
+    justify-content: center;
+  }
+  .pub-import-source-actions .pub-primary,
+  .pub-import-source-actions .pub-secondary {
     width: 100%;
   }
   .pub-import-chapters {
