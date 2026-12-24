@@ -589,7 +589,18 @@ export function PageArrangement({
                   {selectedSet.has(p.id) ? "Seleccionada" : "Seleccionar"}
                 </button>
               )}
-              {p.warning && <p className="page-warning">{p.warning}</p>}
+              {p.warning && (
+                <div className="grid gap-1">
+                  <p className="page-warning">{p.warning}</p>
+                  <button
+                    type="button"
+                    className="pub-ghost min-h-8 justify-self-start px-2 text-[12px]"
+                    onClick={() => void model.dismissPageWarning(p.id, chapter?.id)}
+                  >
+                    Descartar aviso
+                  </button>
+                </div>
+              )}
               {editable && (
                 <>
                   <div>

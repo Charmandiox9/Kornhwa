@@ -218,12 +218,16 @@ function createService(options?: {
   sessionUserId?: string | null;
   chapter?: ChapterRecord | null;
   work?: WorkRecord | null;
+  roles?: string[];
+  assigned?: boolean;
 }) {
   const sessionUserId =
     options && "sessionUserId" in options ? options.sessionUserId : "user-1";
   const chapter =
     options && "chapter" in options ? options.chapter : makeChapter();
   const work = options && "work" in options ? options.work : makeWork();
+  const roles = options?.roles ?? [];
+  const assigned = options?.assigned ?? false;
 
   const db = {
     chapter: {
@@ -231,6 +235,12 @@ function createService(options?: {
     },
     work: {
       findUnique: jest.fn().mockResolvedValue(work),
+    },
+    userRole: {
+      findMany: jest.fn().mockResolvedValue(roles.map((role) => ({ role }))),
+    },
+    workAssignment: {
+      findUnique: jest.fn().mockResolvedValue(assigned ? { workId: "work-1" } : null),
     },
     auditEvent: {
       create: jest.fn().mockResolvedValue({ id: "audit-1" }),
@@ -483,6 +493,45 @@ describe("DownloadsService concurrency and authorization", () => {
     await expect(service.downloadWork({}, "work-1", res)).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it("downloadWork allows ADMIN when downloadsEnabled is false", async () => {
+    const stream1 = new PassThrough();
+    const stream2 = new PassThrough();
+    mockedOpenPage
+      .mockResolvedValueOnce(new StreamableFile(stream1))
+      .mockResolvedValueOnce(new StreamableFile(stream2));
+    const { service } = createService({
+      work: makeWork({ downloadsEnabled: false }),
+      roles: ["ADMIN"],
+    });
+    const res = createMockResponse();
+    const promise = service.downloadWork({}, "work-1", res);
+    await flushAsync();
+    stream1.end(Buffer.from("a"));
+    await flushAsync();
+    stream2.end(Buffer.from("b"));
+    await promise;
+    expect(res.writableEnded).toBe(true);
+  });
+
+  it("downloadChapter allows assigned PUBLISHER when downloadsEnabled is false", async () => {
+    const stream = new PassThrough();
+    mockedOpenPage.mockResolvedValueOnce(new StreamableFile(stream));
+    const base = makeChapter();
+    const { service } = createService({
+      chapter: makeChapter({
+        work: { ...base.work, downloadsEnabled: false },
+      }),
+      roles: ["PUBLISHER"],
+      assigned: true,
+    });
+    const res = createMockResponse();
+    const promise = service.downloadChapter({}, "ch-1", res);
+    await flushAsync();
+    stream.end(Buffer.from("a"));
+    await promise;
+    expect(res.writableEnded).toBe(true);
   });
 
   it("downloadWork streams a complete work ZIP with chapter folders and logs WORK_DOWNLOADED", async () => {

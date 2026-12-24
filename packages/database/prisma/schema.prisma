@@ -44,6 +44,7 @@ enum ChapterStatus {
 }
 enum JobStatus {
   QUEUED
+  PAUSED
   RUNNING
   SUCCEEDED
   FAILED

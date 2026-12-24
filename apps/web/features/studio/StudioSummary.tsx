@@ -11,7 +11,10 @@ import {
   Image as ImageIcon,
   ImageOff,
   LoaderCircle,
+  Pause,
+  Play,
   RotateCcw,
+  Trash2,
   X,
 } from "lucide-react";
 import { describeJobError } from "./presentation";
@@ -144,6 +147,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
   const [expandedWarningWorkIds, setExpandedWarningWorkIds] = useState<
     Set<string>
   >(() => new Set());
+  const [queueOpen, setQueueOpen] = useState(false);
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [activeDraftCategory, setActiveDraftCategory] = useState<
     DraftReviewCategory | "ALL"
@@ -154,12 +158,23 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
 
   const {
     queuedCount,
+    pausedCount,
+    queuedItems,
     failedItems,
     imageWarningItems,
     totalWarningPages,
     draftReviewItems,
   } = useMemo(() => {
     let queued = 0;
+    let paused = 0;
+    const queuedList: Array<{
+      workId: string;
+      workTitle: string;
+      chapterId: string;
+      chapterNumber: string;
+      chapterTitle: string | null;
+      status: string;
+    }> = [];
     const failed: FailedChapterItem[] = [];
     const imgWarnings: ImageWarningChapterItem[] = [];
     const drafts: DraftReviewChapterItem[] = [];
@@ -170,9 +185,20 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
         if (
           chapter.job?.status === "QUEUED" ||
           chapter.job?.status === "RUNNING" ||
+          chapter.job?.status === "PAUSED" ||
           chapter.revisionStatus === "PROCESSING"
         ) {
-          queued += 1;
+          const jobStatus = chapter.job?.status ?? chapter.revisionStatus;
+          if (jobStatus === "PAUSED") paused += 1;
+          else queued += 1;
+          queuedList.push({
+            workId: work.id,
+            workTitle: work.title,
+            chapterId: chapter.id,
+            chapterNumber: chapter.number,
+            chapterTitle: chapter.title,
+            status: jobStatus,
+          });
         }
         if (
           chapter.job?.status === "FAILED" ||
@@ -256,6 +282,8 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
 
     return {
       queuedCount: queued,
+      pausedCount: paused,
+      queuedItems: queuedList,
       failedItems: failed,
       imageWarningItems: imgWarnings,
       totalWarningPages: warningPages,
@@ -598,18 +626,28 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
           </small>
         </button>
 
-        <article
-          className={`pub-kpi-card${queuedCount > 0 ? " is-attention" : ""}`}
+        <button
+          type="button"
+          className={`pub-kpi-card is-clickable${
+            queuedCount > 0 || pausedCount > 0 ? " is-attention" : ""
+          }`}
+          onClick={() => setQueueOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={queueOpen}
         >
           <div className="pub-kpi-top">
             <span>Trabajos en cola</span>
             <Activity size={17} aria-hidden="true" />
           </div>
-          <strong>{queuedCount}</strong>
+          <strong>{queuedCount + pausedCount}</strong>
           <small>
-            {queuedCount > 0 ? "Procesando o en espera" : "Cola vacía"}
+            {queuedCount + pausedCount > 0
+              ? pausedCount > 0
+                ? `${queuedCount} en cola · ${pausedCount} pausado(s) →`
+                : "Ver y pausar cola →"
+              : "Cola vacía"}
           </small>
-        </article>
+        </button>
 
         <button
           type="button"
@@ -1001,13 +1039,9 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                                     ? "1 imagen"
                                     : `${count} imágenes`;
                                 return (
-                                  <button
+                                  <div
                                     key={`${item.workId}:${item.chapterId}`}
-                                    type="button"
                                     className="pub-error-item pub-imgwarn-item"
-                                    onClick={() =>
-                                      handleOpenFailedChapter(item)
-                                    }
                                   >
                                     <div className="pub-error-item-main">
                                       <div className="pub-error-item-row">
@@ -1036,18 +1070,50 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                                             <span className="pub-imgwarn-text">
                                               {w.warning}
                                             </span>
+                                            <button
+                                              type="button"
+                                              className="pub-ghost ml-auto min-h-7 px-2 text-[12px]"
+                                              onClick={() =>
+                                                void model.dismissPageWarning(
+                                                  w.id,
+                                                  item.chapterId,
+                                                )
+                                              }
+                                            >
+                                              Descartar
+                                            </button>
                                           </li>
                                         ))}
                                       </ul>
                                     </div>
-                                    <span className="pub-error-action pub-imgwarn-action">
-                                      Ir al capítulo
-                                      <ArrowRight
-                                        size={14}
-                                        aria-hidden="true"
-                                      />
-                                    </span>
-                                  </button>
+                                    <div className="grid shrink-0 justify-items-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                                        onClick={() =>
+                                          void model.dismissChapterWarnings(
+                                            item.chapterId,
+                                          )
+                                        }
+                                      >
+                                        <Trash2 size={13} aria-hidden="true" />
+                                        Descartar capítulo
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="pub-error-action pub-imgwarn-action"
+                                        onClick={() =>
+                                          handleOpenFailedChapter(item)
+                                        }
+                                      >
+                                        Ir al capítulo
+                                        <ArrowRight
+                                          size={14}
+                                          aria-hidden="true"
+                                        />
+                                      </button>
+                                    </div>
+                                  </div>
                                 );
                               })}
                             </div>
@@ -1277,6 +1343,127 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                 type="button"
                 className="pub-ghost"
                 onClick={() => setDraftsOpen(false)}
+              >
+                Cerrar
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {queueOpen && (
+        <div
+          className="pub-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQueueOpen(false);
+          }}
+        >
+          <section
+            className="pub-modal pub-modal-errors"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="studio-queue-modal-title"
+          >
+            <div className="pub-modal-head">
+              <div>
+                <h2 id="studio-queue-modal-title">Trabajos en cola</h2>
+                <p>
+                  {queuedCount} en espera/procesando · {pausedCount} pausado(s)
+                </p>
+              </div>
+              <button
+                type="button"
+                className="pub-icon-btn"
+                aria-label="Cerrar"
+                onClick={() => setQueueOpen(false)}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="pub-error-modal-body">
+              {queuedItems.length === 0 ? (
+                <p className="pub-empty-hint">
+                  No hay trabajos en cola ni pausados en este momento.
+                </p>
+              ) : (
+                <div className="pub-error-list">
+                  {queuedItems.map((item) => (
+                    <div
+                      key={`${item.workId}:${item.chapterId}`}
+                      className="pub-error-item"
+                    >
+                      <div className="pub-error-item-main">
+                        <span className="pub-error-item-title">
+                          {item.workTitle} · Cap. {item.chapterNumber}
+                          {item.chapterTitle ? ` — ${item.chapterTitle}` : ""}
+                        </span>
+                        <span className="pub-error-item-subtitle">
+                          {item.status === "PAUSED"
+                            ? "Pausado"
+                            : item.status === "RUNNING"
+                              ? "Procesando ahora"
+                              : "En cola"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {item.status === "QUEUED" && (
+                          <button
+                            type="button"
+                            className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                            onClick={() =>
+                              void model.pauseChapterJob(item.chapterId)
+                            }
+                          >
+                            <Pause size={13} aria-hidden="true" />
+                            Pausar
+                          </button>
+                        )}
+                        {item.status === "PAUSED" && (
+                          <button
+                            type="button"
+                            className="pub-secondary min-h-8 px-2.5 text-[12px]"
+                            onClick={() =>
+                              void model.resumeChapterJob(item.chapterId)
+                            }
+                          >
+                            <Play size={13} aria-hidden="true" />
+                            Reanudar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pub-modal-actions">
+              {queuedCount > 0 && (
+                <button
+                  type="button"
+                  className="pub-secondary"
+                  onClick={() => void model.pauseAllQueuedJobs()}
+                >
+                  <Pause size={14} aria-hidden="true" />
+                  Pausar en cola
+                </button>
+              )}
+              {pausedCount > 0 && (
+                <button
+                  type="button"
+                  className="pub-secondary"
+                  onClick={() => void model.resumeAllPausedJobs()}
+                >
+                  <Play size={14} aria-hidden="true" />
+                  Reanudar pausados
+                </button>
+              )}
+              <button
+                type="button"
+                className="pub-ghost"
+                onClick={() => setQueueOpen(false)}
               >
                 Cerrar
               </button>

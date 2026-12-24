@@ -12,6 +12,7 @@ export const stateLabel: Record<string, string> = {
   WITHDRAWN: "Retirado",
   FAILED: "Fallido",
   QUEUED: "En espera",
+  PAUSED: "Pausado",
   RUNNING: "Procesando",
   SUCCEEDED: "Completado",
 };

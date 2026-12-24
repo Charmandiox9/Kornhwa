@@ -17,7 +17,8 @@ import {
 import type { IncomingMessage } from "node:http";
 import { DatabaseService } from "../../infrastructure/database/database.service";
 import { CacheService } from "../../infrastructure/cache/cache.service";
-import { receiveFiles } from "./uploads";
+import { receiveFiles, receiveWorkZip } from "./uploads";
+import { randomUUID } from "node:crypto";
 import {
   copyObject,
   openPage,
@@ -1317,5 +1318,338 @@ export class ChaptersService {
     });
     await this.cache?.bumpNamespace("catalog");
     return { withdrawn: true };
+  }
+
+  async importWorkZip(req: IncomingMessage, workId: string) {
+    const u = await this.access.user(req, true);
+    await this.access.assigned(workId, u.id, u.admin);
+    const batches = await receiveWorkZip(req);
+
+    const createdChapters: string[] = [];
+    const updatedChapters: string[] = [];
+    const skippedChapters: Array<{ number: string; reason: string }> = [];
+    const unusedKeys: Array<{ key: string }> = [];
+    let totalImages = 0;
+
+    await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, workId, u.id);
+      const last = await tx.chapter.findFirst({
+        where: { workId },
+        orderBy: { editorialOrder: "desc" },
+        select: { editorialOrder: true },
+      });
+      let nextOrder = (last?.editorialOrder ?? 0) + 1;
+
+      for (const batch of batches) {
+        const chapterNum = Number(batch.number);
+        const existing = await tx.chapter.findUnique({
+          where: { workId_number: { workId, number: chapterNum } },
+          include: {
+            revisions: { orderBy: { revision: "desc" }, take: 1 },
+          },
+        });
+
+        let chapterId: string;
+        let revisionId: string;
+
+        if (!existing) {
+          const created = await tx.chapter.create({
+            data: {
+              workId,
+              number: chapterNum,
+              editorialOrder: nextOrder,
+              status: "PROCESSING",
+              revisions: {
+                create: {
+                  revision: 1,
+                  status: "PROCESSING",
+                  createdById: u.id,
+                },
+              },
+            },
+            include: { revisions: true },
+          });
+          nextOrder += 1;
+          chapterId = created.id;
+          revisionId = created.revisions[0]!.id;
+          createdChapters.push(batch.number);
+        } else {
+          const activeJob = await tx.job.findFirst({
+            where: {
+              chapterId: existing.id,
+              type: "IMPORT_PROCESSING",
+              status: { in: ["QUEUED", "PAUSED", "RUNNING"] },
+            },
+            select: { id: true },
+          });
+          if (activeJob) {
+            skippedChapters.push({
+              number: batch.number,
+              reason: "Ya tiene un procesamiento pendiente o en curso.",
+            });
+            for (const f of batch.files) unusedKeys.push({ key: f.key });
+            continue;
+          }
+          const latestRev = existing.revisions[0];
+          const nextRevNumber = (latestRev?.revision ?? 0) + 1;
+          const createdRev = await tx.chapterRevision.create({
+            data: {
+              chapterId: existing.id,
+              revision: nextRevNumber,
+              status: "PROCESSING",
+              createdById: u.id,
+            },
+          });
+          chapterId = existing.id;
+          revisionId = createdRev.id;
+          updatedChapters.push(batch.number);
+        }
+
+        await tx.job.create({
+          data: {
+            type: "IMPORT_PROCESSING",
+            status: "QUEUED",
+            idempotencyKey: `work-zip:${workId}:${chapterId}:${revisionId}:${randomUUID()}`,
+            ownerId: u.id,
+            workId,
+            chapterId,
+            revisionId,
+            payload: {
+              files: batch.files,
+              kind: "images",
+              source: "work-zip",
+              folder: batch.folder,
+            },
+          },
+        });
+        totalImages += batch.files.length;
+      }
+
+      if (createdChapters.length > 0 || updatedChapters.length > 0) {
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "WORK_ZIP_IMPORTED",
+            subjectType: "Work",
+            subjectId: workId,
+            metadata: {
+              createdCount: createdChapters.length,
+              updatedCount: updatedChapters.length,
+              skippedCount: skippedChapters.length,
+              totalImages,
+            },
+          },
+        });
+      }
+    });
+
+    if (unusedKeys.length > 0) {
+      await discardFiles(unusedKeys).catch(() => undefined);
+    }
+
+    return {
+      createdChapters,
+      updatedChapters,
+      skippedChapters,
+      totalChapters: createdChapters.length + updatedChapters.length,
+      totalImages,
+    };
+  }
+
+  async pauseJob(req: IncomingMessage, chapterId: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(chapterId, u.id, u.admin);
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      const job = await tx.job.findFirst({
+        where: { chapterId, type: "IMPORT_PROCESSING", status: "QUEUED" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (!job) {
+        throw new ConflictException(
+          "Solo se pueden pausar trabajos que están en cola.",
+        );
+      }
+      const updated = await tx.job.updateMany({
+        where: { id: job.id, status: "QUEUED" },
+        data: { status: "PAUSED" },
+      });
+      if (!updated.count) {
+        throw new ConflictException(
+          "El trabajo ya empezó a procesarse y no se pudo pausar.",
+        );
+      }
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "JOB_PAUSED",
+          subjectType: "Chapter",
+          subjectId: chapterId,
+          metadata: { jobId: job.id },
+        },
+      });
+      return { id: job.id, status: "PAUSED" };
+    });
+  }
+
+  async resumeJob(req: IncomingMessage, chapterId: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(chapterId, u.id, u.admin);
+    return this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      const job = await tx.job.findFirst({
+        where: { chapterId, type: "IMPORT_PROCESSING", status: "PAUSED" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true },
+      });
+      if (!job) {
+        throw new ConflictException("No hay un trabajo pausado en este capítulo.");
+      }
+      await tx.job.update({
+        where: { id: job.id },
+        data: { status: "QUEUED" },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "JOB_RESUMED",
+          subjectType: "Chapter",
+          subjectId: chapterId,
+          metadata: { jobId: job.id },
+        },
+      });
+      return { id: job.id, status: "QUEUED" };
+    });
+  }
+
+  async pauseQueuedJobs(req: IncomingMessage) {
+    const u = await this.access.user(req, true);
+    const where: Prisma.JobWhereInput = u.admin
+      ? { type: "IMPORT_PROCESSING", status: "QUEUED" }
+      : {
+          type: "IMPORT_PROCESSING",
+          status: "QUEUED",
+          ownerId: u.id,
+        };
+    const result = await this.db.job.updateMany({
+      where,
+      data: { status: "PAUSED" },
+    });
+    if (result.count > 0) {
+      await this.db.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "JOBS_BATCH_PAUSED",
+          subjectType: "Job",
+          metadata: { count: result.count },
+        },
+      });
+    }
+    return { paused: result.count };
+  }
+
+  async resumePausedJobs(req: IncomingMessage) {
+    const u = await this.access.user(req, true);
+    const where: Prisma.JobWhereInput = u.admin
+      ? { type: "IMPORT_PROCESSING", status: "PAUSED" }
+      : {
+          type: "IMPORT_PROCESSING",
+          status: "PAUSED",
+          ownerId: u.id,
+        };
+    const result = await this.db.job.updateMany({
+      where,
+      data: { status: "QUEUED" },
+    });
+    if (result.count > 0) {
+      await this.db.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "JOBS_BATCH_RESUMED",
+          subjectType: "Job",
+          metadata: { count: result.count },
+        },
+      });
+    }
+    return { resumed: result.count };
+  }
+
+  async dismissPageWarning(req: IncomingMessage, pageId: string) {
+    const u = await this.access.user(req, true);
+    if (!idPattern.test(pageId)) {
+      throw new NotFoundException("No se encontró la página.");
+    }
+    const page = await this.db.page.findUnique({
+      where: { id: pageId },
+      select: {
+        id: true,
+        warning: true,
+        revision: {
+          select: {
+            id: true,
+            chapterId: true,
+            chapter: { select: { workId: true } },
+          },
+        },
+      },
+    });
+    if (!page) {
+      throw new NotFoundException("No se encontró la página.");
+    }
+    await this.access.assigned(page.revision.chapter.workId, u.id, u.admin);
+    await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, page.revision.chapter.workId, u.id);
+      await tx.page.update({
+        where: { id: pageId },
+        data: { warning: null },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "PAGE_WARNING_DISMISSED",
+          subjectType: "Page",
+          subjectId: pageId,
+          metadata: {
+            chapterId: page.revision.chapterId,
+            revisionId: page.revision.id,
+            previousWarning: page.warning,
+          },
+        },
+      });
+    });
+    return { id: pageId, chapterId: page.revision.chapterId, warning: null };
+  }
+
+  async dismissChapterWarnings(req: IncomingMessage, chapterId: string) {
+    const u = await this.access.user(req, true);
+    const c = await this.chapter(chapterId, u.id, u.admin);
+    const revisionIds = c.revisions.map((r) => r.id);
+    if (c.currentRevisionId && !revisionIds.includes(c.currentRevisionId)) {
+      revisionIds.push(c.currentRevisionId);
+    }
+    const result = await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, c.workId, u.id);
+      const updated = await tx.page.updateMany({
+        where: {
+          revisionId: { in: revisionIds },
+          warning: { not: null },
+        },
+        data: { warning: null },
+      });
+      if (updated.count > 0) {
+        await tx.auditEvent.create({
+          data: {
+            actorId: u.id,
+            action: "CHAPTER_WARNINGS_DISMISSED",
+            subjectType: "Chapter",
+            subjectId: chapterId,
+            metadata: { count: updated.count },
+          },
+        });
+      }
+      return updated.count;
+    });
+    return { chapterId, dismissed: result };
   }
 }

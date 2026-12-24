@@ -46,6 +46,23 @@ export class DownloadsService {
     private readonly auth: AuthService,
   ) {}
 
+  private async canBypassDownloadFlag(
+    userId: string,
+    workId: string,
+  ): Promise<boolean> {
+    const roles = await this.db.userRole.findMany({
+      where: { userId },
+      select: { role: true },
+    });
+    if (roles.some((r) => r.role === "ADMIN")) return true;
+    if (!roles.some((r) => r.role === "PUBLISHER")) return false;
+    const assignment = await this.db.workAssignment.findUnique({
+      where: { workId_userId: { workId, userId } },
+      select: { workId: true },
+    });
+    return Boolean(assignment);
+  }
+
   private acquireSlot(userId: string): () => void {
     const userCount = this.activeByUser.get(userId) ?? 0;
     if (
@@ -132,7 +149,10 @@ export class DownloadsService {
       throw new NotFoundException("Este capítulo no está disponible.");
     }
 
-    if (chapter.work.downloadsEnabled !== true) {
+    if (
+      chapter.work.downloadsEnabled !== true &&
+      !(await this.canBypassDownloadFlag(session.user.id, chapter.work.id))
+    ) {
       throw new ForbiddenException(
         "Las descargas están deshabilitadas para esta obra.",
       );
@@ -228,7 +248,10 @@ export class DownloadsService {
       );
     }
 
-    if (work.downloadsEnabled !== true) {
+    if (
+      work.downloadsEnabled !== true &&
+      !(await this.canBypassDownloadFlag(session.user.id, work.id))
+    ) {
       throw new ForbiddenException(
         "Las descargas están deshabilitadas para esta obra.",
       );

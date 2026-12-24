@@ -118,6 +118,15 @@ export class StudioController {
     return this.chapterService.createChaptersBatch(req, workId, b);
   }
 
+  @Post("works/:workId/import-zip")
+  @HttpCode(202)
+  async importWorkZip(
+    @Req() req: IncomingMessage,
+    @Param("workId") workId: string,
+  ) {
+    return this.chapterService.importWorkZip(req, workId);
+  }
+
   @Get("chapters/:id/revisions")
   @Header("Cache-Control", "private, no-store")
   async listRevisions(@Req() req: IncomingMessage, @Param("id") id: string) {
@@ -175,6 +184,42 @@ export class StudioController {
   @Post("chapters/:id/retry")
   async retry(@Req() req: IncomingMessage, @Param("id") id: string) {
     return this.chapterService.retry(req, id);
+  }
+
+  @Post("chapters/:id/job/pause")
+  async pauseJob(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.pauseJob(req, id);
+  }
+
+  @Post("chapters/:id/job/resume")
+  async resumeJob(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.chapterService.resumeJob(req, id);
+  }
+
+  @Post("jobs/pause-queued")
+  async pauseQueuedJobs(@Req() req: IncomingMessage) {
+    return this.chapterService.pauseQueuedJobs(req);
+  }
+
+  @Post("jobs/resume-paused")
+  async resumePausedJobs(@Req() req: IncomingMessage) {
+    return this.chapterService.resumePausedJobs(req);
+  }
+
+  @Delete("pages/:id/warning")
+  async dismissPageWarning(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+  ) {
+    return this.chapterService.dismissPageWarning(req, id);
+  }
+
+  @Delete("chapters/:id/warnings")
+  async dismissChapterWarnings(
+    @Req() req: IncomingMessage,
+    @Param("id") id: string,
+  ) {
+    return this.chapterService.dismissChapterWarnings(req, id);
   }
 
   @Post("chapters/:id/cover")

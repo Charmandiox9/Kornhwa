@@ -1,6 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ClipboardPaste,
+  Download,
+  FolderArchive,
   Image as ImageIcon,
   ImagePlus,
   LoaderCircle,
@@ -52,6 +54,10 @@ export function WorkOverview({
     coverBust,
   } = model;
   const [pastingCover, setPastingCover] = useState(false);
+  const workZipInput = useRef<HTMLInputElement | null>(null);
+  const hasPublishedChapters =
+    work?.chapters.some((c) => c.status === "PUBLISHED" && c.currentRevisionId) ??
+    false;
   if (!work) return null;
   const coverDisabled = work.status === "WITHDRAWN" || uploadingCover;
   const readyCount = getReadyChaptersForBulkPublish(work).length;
@@ -246,6 +252,46 @@ export function WorkOverview({
               <Upload size={16} aria-hidden="true" />
               Subir capítulo
             </button>
+            <button
+              type="button"
+              className="pub-secondary"
+              disabled={work.status === "WITHDRAWN" || model.importingZip}
+              onClick={() => workZipInput.current?.click()}
+            >
+              {model.importingZip ? (
+                <>
+                  <LoaderCircle size={16} className="pub-spin" aria-hidden="true" />
+                  Importando ZIP{model.progress !== null ? ` (${model.progress}%)` : "…"}
+                </>
+              ) : (
+                <>
+                  <FolderArchive size={16} aria-hidden="true" />
+                  Importar ZIP por lotes
+                </>
+              )}
+            </button>
+            <input
+              ref={workZipInput}
+              hidden
+              type="file"
+              accept=".zip,application/zip"
+              aria-label="Seleccionar ZIP de obra completa"
+              onChange={(e) => {
+                const file = e.target.files?.[0] ?? null;
+                e.target.value = "";
+                if (file) void model.importWorkZip(work.id, file);
+              }}
+            />
+            {hasPublishedChapters && (
+              <a
+                className="pub-secondary"
+                href={`/api/downloads/works/${encodeURIComponent(work.id)}`}
+                download
+              >
+                <Download size={16} aria-hidden="true" />
+                Descargar obra (.zip)
+              </a>
+            )}
             <button
               type="button"
               className="pub-secondary"

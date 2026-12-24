@@ -163,6 +163,7 @@ export function useStudio({
 
   const appliedInitialRef = useRef(false);
   const fromPopStateRef = useRef(false);
+  const lastViewKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (appliedInitialRef.current || !initialWorkId || !works.length) return;
     const matchedWork = works.find((w) => w.id === initialWorkId);
@@ -190,6 +191,11 @@ export function useStudio({
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, "", nextPath);
     }
+    const viewKey = `${workId}::${chapterId}`;
+    if (lastViewKeyRef.current !== null && lastViewKeyRef.current !== viewKey) {
+      window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    }
+    lastViewKeyRef.current = viewKey;
   }, [workId, chapterId]);
 
   useEffect(() => {
@@ -1495,6 +1501,306 @@ export function useStudio({
   const modalDisplayedCover = modalCoverPreview ?? existingEditCoverUrl;
   const chapterLiveStatus = chapter ? getChapterLiveStatus(chapter) : null;
 
+  const [importingZip, setImportingZip] = useState(false);
+
+  const dismissPageWarning = useCallback(
+    async (pageId: string, targetChapterId?: string) => {
+      try {
+        await request(
+          `/api/studio/pages/${encodeURIComponent(pageId)}/warning`,
+          { method: "DELETE" },
+        );
+        setWorks((prev) =>
+          prev.map((w) => ({
+            ...w,
+            chapters: w.chapters.map((c) => {
+              if (targetChapterId && c.id !== targetChapterId) return c;
+              return {
+                ...c,
+                pages: c.pages.map((p) =>
+                  p.id === pageId ? { ...p, warning: undefined } : p,
+                ),
+                pageWarnings: c.pageWarnings?.filter((pw) => pw.id !== pageId),
+              };
+            }),
+          })),
+        );
+        setDraftPages((prev) =>
+          prev
+            ? prev.map((p) =>
+                p.id === pageId ? { ...p, warning: undefined } : p,
+              )
+            : prev,
+        );
+        notify({ kind: "success", title: "Aviso descartado" });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudo descartar el aviso",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
+
+  const dismissChapterWarnings = useCallback(
+    async (targetChapterId: string) => {
+      try {
+        const res = (await request(
+          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/warnings`,
+          { method: "DELETE" },
+        )) as { dismissed?: number };
+        setWorks((prev) =>
+          prev.map((w) => ({
+            ...w,
+            chapters: w.chapters.map((c) =>
+              c.id === targetChapterId
+                ? {
+                    ...c,
+                    pages: c.pages.map((p) => ({ ...p, warning: undefined })),
+                    pageWarnings: [],
+                  }
+                : c,
+            ),
+          })),
+        );
+        setDraftPages((prev) =>
+          prev ? prev.map((p) => ({ ...p, warning: undefined })) : prev,
+        );
+        notify({
+          kind: "success",
+          title: "Avisos del capítulo descartados",
+          message:
+            typeof res?.dismissed === "number"
+              ? `${res.dismissed} aviso(s) limpiado(s).`
+              : undefined,
+        });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudieron descartar los avisos",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
+
+  const pauseChapterJob = useCallback(
+    async (targetChapterId: string) => {
+      try {
+        await request(
+          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/job/pause`,
+          { method: "POST" },
+        );
+        setWorks((prev) =>
+          prev.map((w) => ({
+            ...w,
+            chapters: w.chapters.map((c) =>
+              c.id === targetChapterId && c.job
+                ? { ...c, job: { ...c.job, status: "PAUSED" } }
+                : c,
+            ),
+          })),
+        );
+        notify({ kind: "info", title: "Trabajo pausado" });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudo pausar el trabajo",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
+
+  const resumeChapterJob = useCallback(
+    async (targetChapterId: string) => {
+      try {
+        await request(
+          `/api/studio/chapters/${encodeURIComponent(targetChapterId)}/job/resume`,
+          { method: "POST" },
+        );
+        setWorks((prev) =>
+          prev.map((w) => ({
+            ...w,
+            chapters: w.chapters.map((c) =>
+              c.id === targetChapterId && c.job
+                ? { ...c, job: { ...c.job, status: "QUEUED" } }
+                : c,
+            ),
+          })),
+        );
+        notify({ kind: "success", title: "Trabajo reanudado" });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudo reanudar el trabajo",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      }
+    },
+    [notify],
+  );
+
+  const pauseAllQueuedJobs = useCallback(async () => {
+    try {
+      const res = (await request("/api/studio/jobs/pause-queued", {
+        method: "POST",
+      })) as { paused?: number };
+      setWorks((prev) =>
+        prev.map((w) => ({
+          ...w,
+          chapters: w.chapters.map((c) =>
+            c.job?.status === "QUEUED"
+              ? { ...c, job: { ...c.job, status: "PAUSED" } }
+              : c,
+          ),
+        })),
+      );
+      notify({
+        kind: "info",
+        title: "Cola pausada",
+        message: `${res?.paused ?? 0} trabajo(s) en pausa.`,
+      });
+    } catch (e) {
+      notify({
+        kind: "error",
+        title: "No se pudo pausar la cola",
+        message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+      });
+    }
+  }, [notify]);
+
+  const resumeAllPausedJobs = useCallback(async () => {
+    try {
+      const res = (await request("/api/studio/jobs/resume-paused", {
+        method: "POST",
+      })) as { resumed?: number };
+      setWorks((prev) =>
+        prev.map((w) => ({
+          ...w,
+          chapters: w.chapters.map((c) =>
+            c.job?.status === "PAUSED"
+              ? { ...c, job: { ...c.job, status: "QUEUED" } }
+              : c,
+          ),
+        })),
+      );
+      notify({
+        kind: "success",
+        title: "Cola reanudada",
+        message: `${res?.resumed ?? 0} trabajo(s) reanudado(s).`,
+      });
+    } catch (e) {
+      notify({
+        kind: "error",
+        title: "No se pudo reanudar la cola",
+        message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+      });
+    }
+  }, [notify]);
+
+  const importWorkZip = useCallback(
+    async (targetWorkId: string, file: File) => {
+      if (importingZip) return;
+      if (!/\.zip$/i.test(file.name)) {
+        notify({
+          kind: "warning",
+          title: "Selecciona un archivo .zip de obra completa.",
+        });
+        return;
+      }
+      setImportingZip(true);
+      setError("");
+      setProgress(0);
+      try {
+        const result = await new Promise<{
+          createdChapters: string[];
+          updatedChapters: string[];
+          skippedChapters: Array<{ number: string; reason: string }>;
+          totalChapters: number;
+          totalImages: number;
+        }>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open(
+            "POST",
+            `/api/studio/works/${encodeURIComponent(targetWorkId)}/import-zip`,
+          );
+          xhr.withCredentials = true;
+          xhr.setRequestHeader("X-Kornhwa", "studio");
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && ev.total > 0) {
+              setProgress(Math.round((ev.loaded / ev.total) * 100));
+            }
+          };
+          xhr.onload = () => {
+            let parsed: Record<string, unknown> = {};
+            try {
+              parsed = JSON.parse(xhr.responseText || "{}") as Record<
+                string,
+                unknown
+              >;
+            } catch {
+              // ignore
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(
+                parsed as {
+                  createdChapters: string[];
+                  updatedChapters: string[];
+                  skippedChapters: Array<{ number: string; reason: string }>;
+                  totalChapters: number;
+                  totalImages: number;
+                },
+              );
+            } else {
+              reject(
+                new Error(
+                  typeof parsed.message === "string"
+                    ? parsed.message
+                    : "No se pudo importar el ZIP de la obra.",
+                ),
+              );
+            }
+          };
+          xhr.onerror = () =>
+            reject(new Error("Error de red al subir el ZIP."));
+          const formData = new FormData();
+          formData.append("file", file);
+          xhr.send(formData);
+        });
+        const skippedCount = result.skippedChapters?.length ?? 0;
+        notify({
+          kind: skippedCount > 0 ? "warning" : "success",
+          title: `ZIP importado: ${result.totalChapters} capítulo(s) en cola`,
+          message:
+            skippedCount > 0
+              ? `${result.totalImages} imágenes enviadas · ${skippedCount} capítulo(s) omitido(s).`
+              : `${result.totalImages} imágenes enviadas al procesador.`,
+        });
+        await refresh();
+      } catch (e) {
+        const msg =
+          e instanceof Error
+            ? e.message
+            : "No se pudo importar el ZIP de la obra.";
+        setError(msg);
+        notify({
+          kind: "error",
+          title: "Error al importar ZIP",
+          message: msg,
+        });
+      } finally {
+        setImportingZip(false);
+        setProgress(null);
+      }
+    },
+    [importingZip, notify, refresh],
+  );
+
   return {
     works,
     refresh,
@@ -1595,6 +1901,14 @@ export function useStudio({
     canPublish,
     modalDisplayedCover,
     chapterLiveStatus,
+    importingZip,
+    dismissPageWarning,
+    dismissChapterWarnings,
+    pauseChapterJob,
+    resumeChapterJob,
+    pauseAllQueuedJobs,
+    resumeAllPausedJobs,
+    importWorkZip,
   };
 }
 export type PublisherModel = ReturnType<typeof useStudio>;
