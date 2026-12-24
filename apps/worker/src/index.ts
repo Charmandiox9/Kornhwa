@@ -21,7 +21,7 @@ export const DEFAULT_LIMITS: Limits = {
   maxBatchBytes: 150 * 1024 * 1024,
   maxImageBytes: 15 * 1024 * 1024,
   maxPages: 450,
-  maxPixels: 40_000_000,
+  maxPixels: 100_000_000,
   thumbnailWidth: 240,
   maxWidth: 2000,
   webpQuality: 82,
@@ -207,7 +207,7 @@ export async function processImages(
         const bytes = await readFile(file);
         const source = sharp(bytes, {
           limitInputPixels: limits.maxPixels,
-          failOn: "error",
+          failOn: "none",
         });
         const format = (await source.metadata()).format;
         if (format !== "jpeg" && format !== "png" && format !== "webp") {
@@ -225,12 +225,16 @@ export async function processImages(
         validCount += 1;
         return page;
       } catch (error) {
+        const detail =
+          error instanceof Error && error.message
+            ? ` (${error.message.slice(0, 120)})`
+            : "";
         const procError =
           error instanceof ProcessingError
             ? error
             : new ProcessingError(
                 "INVALID",
-                `Imagen ilegible: ${checkedName(file)}`,
+                `Imagen ilegible: ${checkedName(file)}${detail}`,
               );
         if (
           limits.onInvalidPage &&
