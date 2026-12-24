@@ -7,6 +7,7 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  ClipboardPaste,
   GalleryHorizontal,
   LayoutGrid,
   List,
@@ -14,6 +15,10 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import {
+  extractImageFromDataTransfer,
+  readImageFromClipboard,
+} from "./clipboardCover";
 import { useReaderGestures } from "@/features/reader/useReaderGestures";
 import {
   READER_BG_CSS,
@@ -61,6 +66,28 @@ export function PageArrangement({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [compactView, setCompactView] = useState(false);
   const [replaceDropId, setReplaceDropId] = useState<string | null>(null);
+  const [pastingPageId, setPastingPageId] = useState<string | null>(null);
+
+  async function handlePasteReplace(pageId: string) {
+    if (!editable || draftPages || progress !== null || pastingPageId) return;
+    setPastingPageId(pageId);
+    try {
+      const { file, error } = await readImageFromClipboard();
+      if (error) {
+        sileo.warning({ title: error });
+        return;
+      }
+      if (!file || !isSupportedReplaceImage(file)) {
+        sileo.warning({
+          title: "El portapapeles no contiene una imagen JPG, PNG o WebP.",
+        });
+        return;
+      }
+      upload([file], pageId);
+    } finally {
+      setPastingPageId(null);
+    }
+  }
   const { prefs: readerPrefs, ready: readerPrefsReady } = useReaderPrefs(
     work?.id,
     work?.type,
@@ -514,6 +541,21 @@ export function PageArrangement({
                   );
                 }
               }}
+              onPaste={(e) => {
+                if (!editable || draftPages || progress !== null) return;
+                const file = extractImageFromDataTransfer(e.clipboardData);
+                if (!file) return;
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isSupportedReplaceImage(file)) {
+                  sileo.warning({
+                    title:
+                      "Pega una imagen JPG, PNG o WebP para reemplazar esta página.",
+                  });
+                  return;
+                }
+                upload([file], p.id);
+              }}
               onDrop={(e) => {
                 if (editable && drag.current !== -1) {
                   e.preventDefault();
@@ -644,28 +686,45 @@ export function PageArrangement({
                       ))}
                     </select>
                   </label>
-                  <button
-                    type="button"
-                    className="pub-replace"
-                    disabled={!!draftPages || progress !== null}
-                    onClick={(e) =>
-                      e.currentTarget.nextElementSibling instanceof
-                        HTMLInputElement &&
-                      e.currentTarget.nextElementSibling.click()
-                    }
-                  >
-                    Reemplazar
-                  </button>
-                  <input
-                    type="file"
-                    aria-label={"Reemplazar página " + (i + 1)}
-                    hidden
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => {
-                      upload(e.target.files, p.id);
-                      e.target.value = "";
-                    }}
-                  />
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    <button
+                      type="button"
+                      className="pub-replace"
+                      disabled={!!draftPages || progress !== null}
+                      onClick={(e) => {
+                        const input = e.currentTarget.parentElement?.querySelector(
+                          'input[type="file"]',
+                        );
+                        if (input instanceof HTMLInputElement) input.click();
+                      }}
+                    >
+                      Reemplazar
+                    </button>
+                    <button
+                      type="button"
+                      className="pub-replace inline-flex items-center gap-1"
+                      disabled={
+                        !!draftPages ||
+                        progress !== null ||
+                        pastingPageId !== null
+                      }
+                      title="Pegar imagen desde el portapapeles (Ctrl+V)"
+                      onClick={() => void handlePasteReplace(p.id)}
+                    >
+                      <ClipboardPaste size={13} aria-hidden="true" />
+                      {pastingPageId === p.id ? "Pegando…" : "Pegar"}
+                    </button>
+                    <input
+                      type="file"
+                      aria-label={"Reemplazar página " + (i + 1)}
+                      hidden
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={(e) => {
+                        upload(e.target.files, p.id);
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
                 </>
               )}
             </article>
