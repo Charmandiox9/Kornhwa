@@ -172,11 +172,24 @@ export type DownloadedRemoteCover = {
   contentType: "image/jpeg" | "image/png" | "image/webp";
 };
 
-export async function downloadManhwaWebCover(
+export type RemoteImageRequestOptions = {
+  label: string;
+  isAllowed: (value: unknown) => value is string;
+  headers: Record<string, string>;
+};
+
+export const MANHWAWEB_IMAGE_HEADERS: Record<string, string> = {
+  "User-Agent": MANHWAWEB_USER_AGENT,
+  Referer: `${MANHWAWEB_SITE}/`,
+  Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+};
+
+export async function downloadRemoteCover(
   url: string,
+  options: RemoteImageRequestOptions,
   fetchImpl: typeof fetch = fetch,
 ): Promise<DownloadedRemoteCover> {
-  if (!isAllowedManhwaWebImageUrl(url)) {
+  if (!options.isAllowed(url)) {
     throw new SourceImportError(
       "INVALID",
       "La URL de la portada no está permitida.",
@@ -185,11 +198,7 @@ export async function downloadManhwaWebCover(
   let response: Response;
   try {
     response = await fetchImpl(url, {
-      headers: {
-        "User-Agent": MANHWAWEB_USER_AGENT,
-        Referer: `${MANHWAWEB_SITE}/`,
-        Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-      },
+      headers: options.headers,
       redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
@@ -240,6 +249,21 @@ export async function downloadManhwaWebCover(
     throw new SourceImportError("LIMIT", "La portada supera 10 MB.");
   }
   return { bytes, ...format };
+}
+
+export async function downloadManhwaWebCover(
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DownloadedRemoteCover> {
+  return downloadRemoteCover(
+    url,
+    {
+      label: "ManhwaWeb",
+      isAllowed: isAllowedManhwaWebImageUrl,
+      headers: MANHWAWEB_IMAGE_HEADERS,
+    },
+    fetchImpl,
+  );
 }
 
 export type DownloadedRemoteImage = {
@@ -307,6 +331,29 @@ export async function downloadManhwaWebChapter(
   concurrency = 4,
 ): Promise<DownloadedRemoteImage[]> {
   const urls = await fetchManhwaWebChapterImages(slug, fetchImpl);
+  return downloadRemoteChapter(
+    urls,
+    tempDir,
+    {
+      label: "ManhwaWeb",
+      isAllowed: isAllowedManhwaWebImageUrl,
+      headers: MANHWAWEB_IMAGE_HEADERS,
+    },
+    fetchImpl,
+    concurrency,
+  );
+}
+
+export async function downloadRemoteChapter(
+  urls: string[],
+  tempDir: string,
+  options: RemoteImageRequestOptions,
+  fetchImpl: typeof fetch = fetch,
+  concurrency = 4,
+): Promise<DownloadedRemoteImage[]> {
+  if (!urls.length) {
+    throw new SourceImportError("INVALID", "El capítulo no tiene imágenes.");
+  }
   const downloaded = new Array<DownloadedRemoteImage>(urls.length);
   const workerCount = Math.max(
     1,
@@ -327,7 +374,7 @@ export async function downloadManhwaWebChapter(
   const downloadAttempt = async (index: number): Promise<void> => {
     const pageLabel = index + 1;
     const url = urls[index]!;
-    if (!isAllowedManhwaWebImageUrl(url)) {
+    if (!options.isAllowed(url)) {
       throw new SourceImportError(
         "INVALID",
         `La página ${pageLabel} contiene una URL de imagen no permitida.`,
@@ -336,11 +383,7 @@ export async function downloadManhwaWebChapter(
     let response: Response;
     try {
       response = await fetchImpl(url, {
-        headers: {
-          "User-Agent": MANHWAWEB_USER_AGENT,
-          Referer: `${MANHWAWEB_SITE}/`,
-          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-        },
+        headers: options.headers,
         redirect: "error",
         signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
       });

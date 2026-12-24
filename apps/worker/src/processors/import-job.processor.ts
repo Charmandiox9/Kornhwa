@@ -12,12 +12,14 @@ import {
 } from "@aws-sdk/client-s3";
 import sharp from "sharp";
 import { DEFAULT_LIMITS, processImages, processPdf } from "../index.js";
+import { createMissingPagePlaceholder } from "../manhwaweb.js";
 import {
-  createMissingPagePlaceholder,
-  downloadManhwaWebChapter,
-  downloadManhwaWebCover,
-  isValidChapterSlug,
-} from "../manhwaweb.js";
+  downloadRemoteSourceChapter,
+  downloadRemoteSourceCover,
+  isRemoteImportSource,
+  isValidRemoteChapterRef,
+  type RemoteImportSource,
+} from "../import-sources.js";
 import {
   createSemaphore,
   hashStreamBody,
@@ -42,8 +44,9 @@ type UploadedPayload = {
 };
 type RemotePayload = {
   kind: "remote-images";
-  source: "manhwaweb";
-  chapterSlug: string;
+  source: RemoteImportSource;
+  chapterRef?: string;
+  chapterSlug?: string;
   sourceWorkId?: string;
   chapterNumber?: string;
   coverUrl?: string;
@@ -59,10 +62,17 @@ export function validPayload(value: unknown): value is JobPayload {
   if (!value || typeof value !== "object") return false;
   const p = value as Record<string, unknown>;
   if (p.kind === "remote-images") {
+    if (!isRemoteImportSource(p.source)) return false;
+    const chapterRef =
+      p.source === "manhwaweb" ? (p.chapterRef ?? p.chapterSlug) : p.chapterRef;
     return (
-      p.source === "manhwaweb" &&
-      isValidChapterSlug(p.chapterSlug) &&
+      isValidRemoteChapterRef(p.source, chapterRef) &&
       p.replacePageId === undefined &&
+      (p.sourceWorkId === undefined ||
+        (typeof p.sourceWorkId === "string" && p.sourceWorkId.length <= 200)) &&
+      (p.chapterNumber === undefined ||
+        (typeof p.chapterNumber === "string" &&
+          p.chapterNumber.length <= 40)) &&
       (p.coverUrl === undefined ||
         (typeof p.coverUrl === "string" && p.coverUrl.length <= 2000))
     );
@@ -242,10 +252,7 @@ export function createImportJobProcessor(deps: {
       let orderedNames: string[];
       let missingWarnings: (string | undefined)[] = [];
       if (stored.kind === "remote-images") {
-        const downloaded = await downloadManhwaWebChapter(
-          stored.chapterSlug,
-          temp,
-        );
+        const downloaded = await downloadRemoteSourceChapter(stored, temp);
         orderedNames = downloaded.map((file) => file.name);
         missingWarnings = downloaded.map((file) => file.missingWarning);
         inputs.push(...downloaded.map((file) => file.path));
@@ -323,7 +330,10 @@ export function createImportJobProcessor(deps: {
       if (stored.kind === "remote-images" && !chapter.coverObjectKey) {
         if (stored.coverUrl) {
           try {
-            remoteCover = await downloadManhwaWebCover(stored.coverUrl);
+            remoteCover = await downloadRemoteSourceCover(
+              stored.source,
+              stored.coverUrl,
+            );
           } catch (error) {
             logWorker("warn", "remote_cover_download_failed", {
               chapterId: chapter.id,
