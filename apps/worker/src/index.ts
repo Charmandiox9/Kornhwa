@@ -94,6 +94,8 @@ function clampInt(
   return Math.max(min, Math.min(max, Math.round(value)));
 }
 
+const WEBP_MAX_DIMENSION = 16_383;
+
 async function outputPair(
   input: Buffer | RawRgbaInput | Sharp,
   outputDir: string,
@@ -131,7 +133,7 @@ async function outputPair(
   const source = Buffer.isBuffer(input)
     ? sharp(input, {
         limitInputPixels: limits.maxPixels,
-        failOn: "error",
+        failOn: "none",
       }).rotate()
     : "data" in input
       ? sharp(input.data, {
@@ -141,20 +143,28 @@ async function outputPair(
             channels: input.channels,
           },
           limitInputPixels: limits.maxPixels,
-          failOn: "error",
+          failOn: "none",
         })
       : input;
-  const mainPipeline =
-    maxWidth > 0
-      ? source.clone().resize({ width: maxWidth, withoutEnlargement: true })
-      : source.clone();
+  const maxAllowedWidth =
+    maxWidth > 0 ? Math.min(maxWidth, WEBP_MAX_DIMENSION) : WEBP_MAX_DIMENSION;
+  const mainPipeline = source.clone().resize({
+    width: maxAllowedWidth,
+    height: WEBP_MAX_DIMENSION,
+    fit: "inside",
+    withoutEnlargement: true,
+  });
+  const thumbPipeline = source.clone().resize({
+    width: Math.min(limits.thumbnailWidth, WEBP_MAX_DIMENSION),
+    height: WEBP_MAX_DIMENSION,
+    fit: "inside",
+    withoutEnlargement: true,
+  });
   const [info] = await Promise.all([
     mainPipeline
       .webp({ quality: webpQuality, effort: webpEffort })
       .toFile(image),
-    source
-      .clone()
-      .resize({ width: limits.thumbnailWidth, withoutEnlargement: true })
+    thumbPipeline
       .webp({ quality: thumbnailQuality, effort: webpEffort })
       .toFile(thumbnail),
   ]);
