@@ -51,7 +51,7 @@ type BundleWorkStatus =
   | "WITHDRAWN";
 
 const MB = 1024 * 1024;
-const MAX_BUNDLE_BYTES = 500 * MB;
+const MAX_BUNDLE_BYTES = 2048 * MB;
 const UPLOAD_CONCURRENCY = 6;
 const idPattern = /^[a-zA-Z0-9_-]{1,100}$/;
 
@@ -367,7 +367,7 @@ export class WorkBundleService {
     try {
       const limitError = () =>
         new PayloadTooLargeException(
-          "El archivo ZIP exportado no puede superar los 500 MB.",
+          "El archivo ZIP exportado no puede superar los 2 GB.",
         );
       if (Number(req.headers["content-length"]) > MAX_BUNDLE_BYTES + MB) {
         throw limitError();

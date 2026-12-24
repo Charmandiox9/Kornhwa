@@ -287,8 +287,8 @@ export type ExtractedZipChapter = {
   images: Array<{ name: string; data: Buffer }>;
 };
 
-const MAX_WORK_ZIP_PAGES = 5000;
-const MAX_WORK_ZIP_TOTAL_BYTES = 500 * MB;
+const MAX_WORK_ZIP_PAGES = 15000;
+const MAX_WORK_ZIP_TOTAL_BYTES = 2048 * MB;
 
 function parseChapterNumberFromFolder(folder: string): string | null {
   const cleaned = folder.trim().normalize("NFC");
@@ -318,7 +318,7 @@ export function extractWorkZipChapters(
 ): ExtractedZipChapter[] {
   const limitError = () =>
     new PayloadTooLargeException(
-      "Máximo 500 MB, 5000 imágenes en total y 15 MB por imagen.",
+      "Máximo 2 GB, 15000 imágenes en total y 15 MB por imagen.",
     );
   const eocdOffset = findZipEocdOffset(archiveBuffer);
   const diskNumber = archiveBuffer.readUInt16LE(eocdOffset + 4);
@@ -639,7 +639,7 @@ export type ExtractedWorkBundle = {
 export function extractWorkBundleZip(archiveBuffer: Buffer): ExtractedWorkBundle {
   const limitError = () =>
     new PayloadTooLargeException(
-      "Máximo 500 MB, 5000 imágenes en total y 15 MB por imagen.",
+      "Máximo 2 GB, 15000 imágenes en total y 15 MB por imagen.",
     );
   const eocdOffset = findZipEocdOffset(archiveBuffer);
   const diskNumber = archiveBuffer.readUInt16LE(eocdOffset + 4);
