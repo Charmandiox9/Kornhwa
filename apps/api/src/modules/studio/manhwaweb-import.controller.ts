@@ -59,4 +59,22 @@ export class ManhwaWebImportController {
       onlyOngoing === "1" || onlyOngoing === "true",
     );
   }
+
+  @Get("chapters/:chapterId/compare")
+  @Header("Cache-Control", "private, no-store")
+  compareChapter(
+    @Req() req: IncomingMessage,
+    @Param("chapterId") chapterId: string,
+  ) {
+    return this.importService.compareChapter(req, chapterId);
+  }
+
+  @Post("chapters/:chapterId/apply-update")
+  @HttpCode(202)
+  applyChapterUpdate(
+    @Req() req: IncomingMessage,
+    @Param("chapterId") chapterId: string,
+  ) {
+    return this.importService.applyChapterUpdate(req, chapterId);
+  }
 }

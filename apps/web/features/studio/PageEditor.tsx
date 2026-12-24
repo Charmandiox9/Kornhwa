@@ -9,6 +9,7 @@ import {
   Eye,
   FileUp,
   LoaderCircle,
+  RefreshCw,
   RotateCcw,
   Send,
   Trash2,
@@ -21,6 +22,7 @@ import { request } from "./api";
 import { RevisionHistory } from "./RevisionHistory";
 import { SchedulePublishPanel } from "./SchedulePublishPanel";
 import { PageLightbox } from "./PageLightbox";
+import { ChapterUpdateCompareModal } from "./ChapterUpdateCompareModal";
 import { type PublisherModel } from "./useStudio";
 import { type Chapter } from "./types";
 
@@ -125,6 +127,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
     chapterLiveStatus,
   } = model;
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
   const [revisionBusy, setRevisionBusy] = useState<"copy" | "discard" | null>(
     null,
   );
@@ -273,6 +276,17 @@ export function PageEditor({ model }: { model: PublisherModel }) {
             >
               <Eye size={17} />
               {preview ? "Editar" : "Previsualizar"}
+            </button>
+          )}
+          {work.status !== "WITHDRAWN" && (
+            <button
+              type="button"
+              className="pub-secondary"
+              title="Comparar imágenes con ManhwaWeb y actualizar si hay cambios"
+              onClick={() => setCompareOpen(true)}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              Actualizar
             </button>
           )}
           {chapter.currentRevisionId === chapter.revisionId &&
@@ -569,6 +583,21 @@ export function PageEditor({ model }: { model: PublisherModel }) {
           version={chapter.version}
           initialIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
+        />
+      )}
+      {compareOpen && (
+        <ChapterUpdateCompareModal
+          chapterId={chapter.id}
+          chapterNumber={chapter.number}
+          onClose={() => setCompareOpen(false)}
+          onUpdated={async () => {
+            sileo.success({
+              title: "Actualización encolada",
+              description:
+                "El capítulo se actualizará con la versión de ManhwaWeb.",
+            });
+            await model.refresh();
+          }}
         />
       )}
     </>

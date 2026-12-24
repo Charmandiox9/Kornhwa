@@ -886,4 +886,187 @@ export class ManhwaWebImportService {
     }
     return { kind: "upToDate", matched: true };
   }
+
+  private async resolveChapterMatch(
+    req: IncomingMessage,
+    chapterId: string,
+    mutation: boolean,
+  ) {
+    const user = await this.access.user(req, mutation);
+    const chapter = await this.db.chapter.findUnique({
+      where: { id: chapterId },
+      select: {
+        id: true,
+        workId: true,
+        number: true,
+        currentRevisionId: true,
+        work: {
+          select: {
+            id: true,
+            title: true,
+            source: true,
+            sourceId: true,
+          },
+        },
+        revisions: {
+          orderBy: { revision: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            revision: true,
+            pages: {
+              orderBy: { position: "asc" },
+              select: {
+                id: true,
+                position: true,
+                width: true,
+                height: true,
+                bytes: true,
+                originalName: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!chapter) {
+      throw new BadRequestException("No se encontró el capítulo.");
+    }
+    await this.access.assigned(chapter.workId, user.id, user.admin);
+    if (
+      chapter.work.source !== MANHWAWEB_SOURCE ||
+      !chapter.work.sourceId ||
+      !isValidSourceId(chapter.work.sourceId)
+    ) {
+      throw new BadRequestException(
+        "Esta obra no está vinculada a ManhwaWeb.",
+      );
+    }
+
+    const rawWork = await this.client.getWork(chapter.work.sourceId);
+    const mapped = mapManhwaWebWork(rawWork, chapter.work.sourceId);
+    const targetKey = numericKey(Number(chapter.number.toString()));
+    const matched = mapped.chapters.find(
+      (c) => numericKey(c.numeric) === targetKey,
+    );
+    const chapterSlug = matched?.links
+      .map((link) => slugFromLink(link))
+      .find((slug): slug is string => Boolean(slug));
+    if (!matched || !chapterSlug) {
+      throw new BadRequestException(
+        `No se encontró el capítulo ${chapter.number.toString()} en ManhwaWeb.`,
+      );
+    }
+
+    return { user, chapter, matched, chapterSlug, sourceId: chapter.work.sourceId };
+  }
+
+  async compareChapter(req: IncomingMessage, chapterId: string) {
+    const { chapter, chapterSlug, sourceId } = await this.resolveChapterMatch(
+      req,
+      chapterId,
+      false,
+    );
+    const remoteUrls = await this.client.getChapterImages(chapterSlug);
+    const localRev = chapter.revisions[0];
+    const localPages = (localRev?.pages ?? []).map((p) => ({
+      id: p.id,
+      position: p.position,
+      width: p.width,
+      height: p.height,
+      bytes: Number(p.bytes),
+      originalName: p.originalName,
+      previewUrl: `/api/studio/pages/${encodeURIComponent(p.id)}/thumb`,
+    }));
+    const remotePages = remoteUrls.map((url, idx) => ({
+      position: idx + 1,
+      url,
+      proxyUrl: `/api/studio/imports/manhwaweb/image?url=${encodeURIComponent(url)}`,
+    }));
+
+    return {
+      chapterId: chapter.id,
+      chapterNumber: chapter.number.toString(),
+      sourceId,
+      chapterSlug,
+      localCount: localPages.length,
+      remoteCount: remotePages.length,
+      hasCountDifference: localPages.length !== remotePages.length,
+      localPages,
+      remotePages,
+    };
+  }
+
+  async applyChapterUpdate(req: IncomingMessage, chapterId: string) {
+    const { user, chapter, matched, chapterSlug, sourceId } =
+      await this.resolveChapterMatch(req, chapterId, true);
+
+    const created = await this.db.$transaction(async (tx) => {
+      await this.access.authorizeWrite(tx, chapter.workId, user.id);
+      const activeJob = await tx.job.findFirst({
+        where: {
+          chapterId: chapter.id,
+          type: "IMPORT_PROCESSING",
+          status: { in: ["QUEUED", "PAUSED", "RUNNING"] },
+        },
+        select: { id: true },
+      });
+      if (activeJob) {
+        throw new ConflictException(
+          "Este capítulo ya tiene un procesamiento pendiente o en curso.",
+        );
+      }
+      const nextRevisionNumber = (chapter.revisions[0]?.revision ?? 0) + 1;
+      const revision = await tx.chapterRevision.create({
+        data: {
+          chapterId: chapter.id,
+          revision: nextRevisionNumber,
+          status: "PROCESSING",
+          createdById: user.id,
+        },
+      });
+      const job = await tx.job.create({
+        data: {
+          type: "IMPORT_PROCESSING",
+          status: "QUEUED",
+          idempotencyKey: `import:${revision.id}`,
+          ownerId: user.id,
+          workId: chapter.workId,
+          chapterId: chapter.id,
+          revisionId: revision.id,
+          payload: {
+            kind: "remote-images",
+            source: MANHWAWEB_SOURCE,
+            sourceWorkId: sourceId,
+            chapterSlug,
+            chapterNumber: matched.number,
+            ...(matched.coverRemoteUrl
+              ? { coverUrl: matched.coverRemoteUrl }
+              : {}),
+          },
+        },
+      });
+      await tx.auditEvent.create({
+        data: {
+          actorId: user.id,
+          action: "CHAPTER_MANHWAWEB_UPDATE_QUEUED",
+          subjectType: "Chapter",
+          subjectId: chapter.id,
+          metadata: {
+            source: MANHWAWEB_SOURCE,
+            sourceId,
+            chapterSlug,
+            revisionId: revision.id,
+          },
+        },
+      });
+      return { revisionId: revision.id, jobId: job.id };
+    });
+
+    return {
+      queued: true,
+      chapterId: chapter.id,
+      ...created,
+    };
+  }
 }

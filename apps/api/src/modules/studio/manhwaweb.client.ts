@@ -144,6 +144,43 @@ export class ManhwaWebClient {
     return work;
   }
 
+  async getChapterImages(
+    chapterSlug: string,
+    fetchImpl: typeof fetch = fetch,
+  ): Promise<string[]> {
+    if (
+      !chapterSlug ||
+      chapterSlug.length > 300 ||
+      /[\s/\\?#\x00-\x1f]/.test(chapterSlug)
+    ) {
+      throw new BadRequestException("El identificador del capítulo no es válido.");
+    }
+    const cacheKey = `chapter-images:${chapterSlug}`;
+    const cached = this.getCached<string[]>(cacheKey);
+    if (cached) return cached;
+    const body = await this.requestJson(
+      `${MANHWAWEB_API_BASE}/chapters/see_new/${encodeURIComponent(chapterSlug)}`,
+      fetchImpl,
+    );
+    const img = isRecord(body) ? body.img : undefined;
+    if (!Array.isArray(img)) {
+      throw new ServiceUnavailableException(
+        "ManhwaWeb no devolvió imágenes para este capítulo.",
+      );
+    }
+    const urls = img
+      .filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim())
+      .filter((url) => isAllowedManhwaWebImageUrl(url));
+    if (!urls.length) {
+      throw new NotFoundException(
+        "No se encontraron imágenes válidas en ManhwaWeb para este capítulo.",
+      );
+    }
+    this.setCached(cacheKey, urls);
+    return urls;
+  }
+
   async fetchImage(
     url: string,
     fetchImpl: typeof fetch = fetch,
