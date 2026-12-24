@@ -892,6 +892,7 @@
   border-color: #6a4eb8;
   background: #281f42;
 }
+.pub-job-pill.is-paused,
 .pub-live-pill.is-paused {
   @apply text-[#fde68a];
   border-color: #9a6e1f;

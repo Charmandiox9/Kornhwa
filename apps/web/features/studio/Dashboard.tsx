@@ -6,6 +6,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   LoaderCircle,
+  Pause,
   Pencil,
   Plus,
   Search,
@@ -304,6 +305,13 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                               {jobSummary.active} en proceso
                             </span>
                           )}
+                          {jobSummary.paused > 0 && (
+                            <span className="pub-job-pill is-paused">
+                              <Pause size={13} aria-hidden="true" />
+                              {jobSummary.paused} pausado
+                              {jobSummary.paused === 1 ? "" : "s"}
+                            </span>
+                          )}
                           {jobSummary.failed > 0 && (
                             <span className="pub-job-pill is-failed">
                               <AlertTriangle size={13} aria-hidden="true" />
@@ -428,6 +436,13 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                                 {jobSummary.active === 1 ? "" : "s"}
                               </span>
                             )}
+                            {jobSummary.paused > 0 && (
+                              <span className="pub-job-pill is-paused">
+                                <Pause size={13} aria-hidden="true" />
+                                {jobSummary.paused} pausado
+                                {jobSummary.paused === 1 ? "" : "s"}
+                              </span>
+                            )}
                             {jobSummary.failed > 0 && (
                               <span className="pub-job-pill is-failed">
                                 <AlertTriangle size={13} aria-hidden="true" />
@@ -436,6 +451,7 @@ export function Dashboard({ model }: { model: PublisherModel }) {
                               </span>
                             )}
                             {jobSummary.active === 0 &&
+                              jobSummary.paused === 0 &&
                               jobSummary.failed === 0 && (
                                 <span className="pub-muted-sm">Al día</span>
                               )}
