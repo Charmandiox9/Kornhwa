@@ -191,11 +191,10 @@ export function useStudio({
     if (window.location.pathname !== nextPath) {
       window.history.pushState(null, "", nextPath);
     }
-    const viewKey = `${workId}::${chapterId}`;
-    if (lastViewKeyRef.current !== null && lastViewKeyRef.current !== viewKey) {
+    if (lastViewKeyRef.current !== null && lastViewKeyRef.current !== workId) {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     }
-    lastViewKeyRef.current = viewKey;
+    lastViewKeyRef.current = workId;
   }, [workId, chapterId]);
 
   useEffect(() => {
