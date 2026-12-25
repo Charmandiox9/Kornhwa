@@ -134,6 +134,7 @@ function Reader({
   const swipeStartRef = useRef<{ x: number; y: number; id: number } | null>(
     null,
   );
+  const didSwipeRef = useRef(false);
   const step = single && wide && prefs.doublePage ? 2 : 1;
   const total = result.pages.length;
   const [resume] = useState(() => locate(result, library?.progress));
@@ -243,13 +244,8 @@ function Reader({
   });
   useEffect(() => {
     revealControls();
-    const move = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") revealControls();
-    };
-    window.addEventListener("pointermove", move);
     window.addEventListener("keydown", revealControls);
     return () => {
-      window.removeEventListener("pointermove", move);
       window.removeEventListener("keydown", revealControls);
       window.clearTimeout(hideTimerRef.current);
     };
@@ -319,10 +315,44 @@ function Reader({
   ]
     .filter(Boolean)
     .join(" ");
+  function handleReaderSurfaceClick(e: React.MouseEvent<HTMLDivElement>) {
+    if (single || dialog) return;
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false;
+      return;
+    }
+    if ((window.visualViewport?.scale ?? 1) > 1) return;
+    if (window.getSelection()?.toString()) return;
+    if (
+      e.target instanceof Element &&
+      e.target.closest(
+        "button, a, input, select, textarea, dialog, nav, [role='region'], [role='dialog'], .lib-reader-tools, .reader-seek, .lib-reader-banner-wrap, .reader-auto-next-banner, .lib-reader-nav",
+      )
+    ) {
+      return;
+    }
+    const width = window.innerWidth || 1;
+    const ratio = e.clientX / width;
+    if (ratio < 0.25 || ratio > 0.75) {
+      const goNext = (ratio > 0.75) === (prefs.direction === "ltr");
+      if (goNext && result.nextChapterId) {
+        sileo.info({ title: "Abriendo capítulo siguiente…" });
+        location.assign("/leer/" + result.nextChapterId);
+      } else if (!goNext && result.prevChapterId) {
+        sileo.info({ title: "Abriendo capítulo anterior…" });
+        location.assign("/leer/" + result.prevChapterId);
+      } else {
+        toggleControls();
+      }
+      return;
+    }
+    toggleControls();
+  }
   return (
     <div
       className="reader"
       data-night={prefs.nightMode ? "true" : "false"}
+      onClick={handleReaderSurfaceClick}
       style={
         {
           "--reader-bg": prefs.nightMode
@@ -698,6 +728,7 @@ function Reader({
             const dx = e.clientX - start.x;
             const dy = e.clientY - start.y;
             if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+            didSwipeRef.current = true;
             const goNext = prefs.direction === "ltr" ? dx < 0 : dx > 0;
             if (goNext && result.nextChapterId) {
               sileo.info({ title: "Abriendo capítulo siguiente…" });
@@ -709,9 +740,6 @@ function Reader({
           }}
           onPointerCancel={() => {
             swipeStartRef.current = null;
-          }}
-          onClick={(e) => {
-            if (!(e.target as HTMLElement).closest("button")) toggleControls();
           }}
         >
           {result.pages.map((page, i) => (
