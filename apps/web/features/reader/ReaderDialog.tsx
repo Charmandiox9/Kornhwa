@@ -134,11 +134,12 @@ export function ReaderSettings({
   const single = prefs.paged;
   return (
     <>
-      <label className="mb-4 flex min-h-11 items-center gap-3 rounded-lg bg-[#312448] px-3 text-sm">
+      <label className="mb-4 flex min-h-11 items-center gap-3 rounded-lg border border-[#7946e8]/30 bg-[#121215] px-3 text-sm">
         <input
           type="checkbox"
           checked={perWork}
           onChange={(e) => setPerWork(e.target.checked)}
+          className="accent-[#7946e8]"
         />
         Ajustes propios de esta obra
       </label>
@@ -177,8 +178,8 @@ export function ReaderSettings({
               onClick={() => updatePrefs(mode.patch)}
               className={`min-h-11 rounded-[10px] border px-2.5 text-[13px] font-[650] transition-colors motion-reduce:transition-none ${
                 mode.active
-                  ? "border-[var(--color-accent)] bg-[#392859] text-[#e2d4ff]"
-                  : "border-white/15 bg-[#292733de] text-[#f5f2fa] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
+                  ? "border-[#7946e8] bg-[#7946e8]/20 text-[#b497ff]"
+                  : "border-white/15 bg-[#121215] text-[#f5f2fa] hover:border-[#7946e8] hover:text-[#b497ff]"
               }`}
             >
               {mode.label}
@@ -251,14 +252,33 @@ export function ReaderSettings({
         </label>
       </div>
       <div className="mt-4 grid gap-3 border-t border-white/10 pt-3">
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+        <div className="grid gap-1 text-[13px]">
+          <div className="flex items-center justify-between text-[#b8b3c7]">
+            <label htmlFor="reader-zoom-range">Nivel de zoom</label>
+            <div className="flex items-center gap-2">
+              <span>{prefs.zoom}%</span>
+              <button
+                type="button"
+                onClick={() => updatePrefs({ zoom: 100 })}
+                disabled={prefs.zoom === 100}
+                className="rounded-md border border-white/15 bg-[#121215] px-2 py-0.5 text-[11px] font-semibold text-[#b497ff] transition-colors hover:border-[#7946e8] disabled:opacity-40 motion-reduce:transition-none"
+              >
+                100%
+              </button>
+            </div>
+          </div>
           <input
-            type="checkbox"
-            checked={prefs.nightMode}
-            onChange={(e) => updatePrefs({ nightMode: e.target.checked })}
+            id="reader-zoom-range"
+            type="range"
+            aria-label="Nivel de zoom"
+            min={50}
+            max={200}
+            step={10}
+            value={prefs.zoom}
+            onChange={(e) => updatePrefs({ zoom: Number(e.target.value) })}
+            className="h-9 w-full accent-[#7946e8]"
           />
-          Modo de lectura nocturna (filtro cálido)
-        </label>
+        </div>
         <label className="grid gap-1 text-[13px]">
           <span className="flex items-center justify-between text-[#b8b3c7]">
             <span>Brillo de página</span>
@@ -274,8 +294,37 @@ export function ReaderSettings({
             onChange={(e) =>
               updatePrefs({ brightness: Number(e.target.value) })
             }
-            className="h-9 w-full accent-violet-400"
+            className="h-9 w-full accent-[#7946e8]"
           />
+        </label>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            checked={prefs.nightMode}
+            onChange={(e) => updatePrefs({ nightMode: e.target.checked })}
+            className="accent-[#7946e8]"
+          />
+          Modo de lectura nocturna (filtro cálido)
+        </label>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            checked={prefs.autoNextChapter}
+            onChange={(e) =>
+              updatePrefs({ autoNextChapter: e.target.checked })
+            }
+            className="accent-[#7946e8]"
+          />
+          Salto automático al siguiente capítulo (cuenta regresiva de 5 s)
+        </label>
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+          <input
+            type="checkbox"
+            checked={prefs.swipeChapters}
+            onChange={(e) => updatePrefs({ swipeChapters: e.target.checked })}
+            className="accent-[#7946e8]"
+          />
+          Deslizar para cambiar de capítulo
         </label>
       </div>
       {single && (
@@ -284,6 +333,7 @@ export function ReaderSettings({
             type="checkbox"
             checked={prefs.doublePage}
             onChange={(e) => updatePrefs({ doublePage: e.target.checked })}
+            className="accent-[#7946e8]"
           />
           Mostrar doble página en pantallas anchas
         </label>
@@ -296,6 +346,7 @@ export function ReaderSettings({
               type="checkbox"
               checked={prefs.fitScreen}
               onChange={(e) => updatePrefs({ fitScreen: e.target.checked })}
+              className="accent-[#7946e8]"
             />
             Ajustar página a la altura de la pantalla
           </label>
@@ -304,6 +355,7 @@ export function ReaderSettings({
               type="checkbox"
               checked={prefs.gestures}
               onChange={(e) => updatePrefs({ gestures: e.target.checked })}
+              className="accent-[#7946e8]"
             />
             Toques y deslizamientos
           </label>

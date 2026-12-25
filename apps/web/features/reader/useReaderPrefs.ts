@@ -17,6 +17,9 @@ export type ReaderPrefs = {
   gestures: boolean;
   nightMode: boolean;
   brightness: number;
+  zoom: number;
+  autoNextChapter: boolean;
+  swipeChapters: boolean;
 };
 
 const STORAGE_KEY = "kornhwa:reader-prefs:v1";
@@ -45,6 +48,9 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   gestures: true,
   nightMode: false,
   brightness: 100,
+  zoom: 100,
+  autoNextChapter: false,
+  swipeChapters: false,
 };
 
 export function defaultPrefsForWorkType(workType?: string): ReaderPrefs {
@@ -106,6 +112,10 @@ function parsePrefs(raw: string): ReaderPrefs {
     typeof parsed.brightness === "number" && Number.isFinite(parsed.brightness)
       ? Math.max(50, Math.min(100, Math.round(parsed.brightness)))
       : 100;
+  const zoom =
+    typeof parsed.zoom === "number" && Number.isFinite(parsed.zoom)
+      ? Math.max(50, Math.min(200, Math.round(parsed.zoom)))
+      : 100;
   return {
     direction,
     width,
@@ -117,6 +127,9 @@ function parsePrefs(raw: string): ReaderPrefs {
     gestures: typeof parsed.gestures === "boolean" ? parsed.gestures : true,
     nightMode: parsed.nightMode === true,
     brightness,
+    zoom,
+    autoNextChapter: parsed.autoNextChapter === true,
+    swipeChapters: parsed.swipeChapters === true,
   };
 }
 

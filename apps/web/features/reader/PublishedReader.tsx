@@ -9,6 +9,8 @@ import {
   GalleryHorizontal,
   Maximize,
   Minimize,
+  Minus,
+  Plus,
   RotateCcw,
   Rows3,
   SlidersHorizontal,
@@ -24,6 +26,9 @@ import { useReaderGestures } from "./useReaderGestures";
 import { useReaderPreload } from "./useReaderPreload";
 import { locate, useReadingProgress } from "./useReadingProgress";
 import { useReaderPosition } from "./useReaderPosition";
+import { useAutoScroll } from "./useAutoScroll";
+import { ReaderTopProgress } from "./ReaderTopProgress";
+import { ReaderFloatingControls } from "./ReaderFloatingControls";
 import { sileo } from "sileo";
 import { useResource } from "@/hooks/useResource";
 import { ReaderSeek } from "./ReaderSeek";
@@ -116,7 +121,10 @@ function Reader({
   const single = prefs.paged;
   const [dialog, setDialog] = useState<"settings" | "chapters" | null>(null);
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [uiForcedHidden, setUiForcedHidden] = useState(false);
+  const [autoNextSeconds, setAutoNextSeconds] = useState<number | null>(null);
   const [slideDir, setSlideDir] = useState<"next" | "prev" | "none">("none");
+  const autoScroll = useAutoScroll({ disabled: single });
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [wide, setWide] = useState(
@@ -150,7 +158,7 @@ function Reader({
     total,
     single,
     step,
-    prefs.width + ":" + prefs.gap,
+    prefs.width + ":" + prefs.gap + ":" + prefs.zoom,
     resume,
     save,
     markChapterRead,
@@ -194,6 +202,7 @@ function Reader({
   }
   const revealControls = useCallback(() => {
     window.clearTimeout(hideTimerRef.current);
+    setUiForcedHidden(false);
     setControlsVisible(true);
     if (!dialog)
       hideTimerRef.current = window.setTimeout(
@@ -202,10 +211,19 @@ function Reader({
       );
   }, [dialog]);
   function toggleControls() {
-    if (controlsVisible) {
+    if (controlsVisible && !uiForcedHidden) {
       window.clearTimeout(hideTimerRef.current);
       setControlsVisible(false);
     } else revealControls();
+  }
+  function toggleHideUI() {
+    if (!uiForcedHidden && controlsVisible) {
+      window.clearTimeout(hideTimerRef.current);
+      setUiForcedHidden(true);
+      setControlsVisible(false);
+    } else {
+      revealControls();
+    }
   }
   const gestures = useReaderGestures({
     enabled: single && prefs.gestures && !dialog,
@@ -240,7 +258,16 @@ function Reader({
       )
         return;
       if (e.key === "Escape" && !document.fullscreenElement) {
+        if (uiForcedHidden) {
+          revealControls();
+          return;
+        }
         location.assign(link);
+        return;
+      }
+      if ((e.key === "f" || e.key === "F") && canFullscreen) {
+        e.preventDefault();
+        void toggleFullscreen();
         return;
       }
       if (!single) return;
@@ -253,7 +280,30 @@ function Reader({
     window.addEventListener("keydown", navigate);
     return () => window.removeEventListener("keydown", navigate);
   });
-  const hidden = !controlsVisible && !dialog;
+  const hidden = (uiForcedHidden || !controlsVisible) && !dialog;
+  const atChapterEnd = total > 0 && index + step >= total;
+  useEffect(() => {
+    if (!prefs.autoNextChapter || !result.nextChapterId || !atChapterEnd || dialog) {
+      setAutoNextSeconds(null);
+      return;
+    }
+    setAutoNextSeconds((prev) => (prev === null ? 5 : prev));
+  }, [prefs.autoNextChapter, result.nextChapterId, atChapterEnd, dialog]);
+  useEffect(() => {
+    if (autoNextSeconds === null || !result.nextChapterId) return;
+    if (autoNextSeconds <= 0) {
+      location.assign("/leer/" + result.nextChapterId);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setAutoNextSeconds((prev) => (prev === null ? null : prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoNextSeconds, result.nextChapterId]);
+  const computedReaderWidth =
+    prefs.width === "full"
+      ? "100%"
+      : `min(100%, ${Math.round(Number(prefs.width) * (prefs.zoom / 100))}px)`;
   const imageFilter = [
     prefs.brightness < 100 ? `brightness(${prefs.brightness / 100})` : "",
     prefs.nightMode ? "sepia(0.18) contrast(0.95) brightness(0.92)" : "",
@@ -270,12 +320,21 @@ function Reader({
             ? "#08070a"
             : READER_BG_CSS[prefs.background],
           "--reader-filter": imageFilter || "none",
+          "--reader-zoom": String(prefs.zoom / 100),
           "--reader-spread":
             prefs.width === "full" ? "100%" : Number(prefs.width) * 2 + "px",
-          "--reader-width": READER_WIDTH_CSS[prefs.width],
+          "--reader-width": computedReaderWidth,
         } as React.CSSProperties
       }
     >
+      {total > 0 && (
+        <ReaderTopProgress
+          index={index}
+          total={total}
+          hidden={hidden}
+          onJump={(pageIdx) => goTo(pageIdx, 0, true)}
+        />
+      )}
       <div className={`lib-reader-tools${hidden ? " is-hidden" : ""}`}>
         <div className="lib-reader-tools-left">
           <a href={link} aria-label="Volver a la obra">
@@ -374,6 +433,31 @@ function Reader({
             >
               <BookOpen size={15} />
               <span className="max-[641px]:sr-only">Manga (2 págs.)</span>
+            </button>
+          </div>
+          <div className="reader-zoom-pill max-[641px]:hidden" role="group" aria-label="Zoom de lectura">
+            <button
+              type="button"
+              aria-label="Reducir zoom"
+              disabled={prefs.zoom <= 50}
+              onClick={() =>
+                updateWorkPrefs({ zoom: Math.max(50, prefs.zoom - 10) })
+              }
+            >
+              <Minus size={14} aria-hidden="true" />
+            </button>
+            <span className="min-w-10 text-center text-xs font-bold tabular-nums text-neutral-200">
+              {prefs.zoom}%
+            </span>
+            <button
+              type="button"
+              aria-label="Aumentar zoom"
+              disabled={prefs.zoom >= 200}
+              onClick={() =>
+                updateWorkPrefs({ zoom: Math.min(200, prefs.zoom + 10) })
+              }
+            >
+              <Plus size={14} aria-hidden="true" />
             </button>
           </div>
           <button
@@ -644,6 +728,48 @@ function Reader({
           </a>
         )}
       </nav>
+
+      {autoNextSeconds !== null && result.nextChapterId && (
+        <div
+          className="reader-auto-next-banner"
+          role="status"
+          aria-live="polite"
+        >
+          <span>
+            Siguiente capítulo en <strong>{autoNextSeconds}s</strong>
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="secondary min-h-9 px-3 text-xs"
+              onClick={() => setAutoNextSeconds(null)}
+            >
+              Cancelar
+            </button>
+            <a
+              href={"/leer/" + result.nextChapterId}
+              className="primary min-h-9 px-3 text-xs"
+            >
+              Ir ahora
+            </a>
+          </div>
+        </div>
+      )}
+
+      <ReaderFloatingControls
+        chapterNumber={result.number}
+        prevChapterId={result.prevChapterId}
+        nextChapterId={result.nextChapterId}
+        hidden={hidden}
+        isPaged={single}
+        canFullscreen={canFullscreen}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => void toggleFullscreen()}
+        onOpenChapters={() => setDialog("chapters")}
+        onOpenSettings={() => setDialog("settings")}
+        onToggleHideUI={toggleHideUI}
+        autoScroll={autoScroll}
+      />
     </div>
   );
 }
