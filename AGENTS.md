@@ -4,6 +4,15 @@
 - **graphify** (`~/.Codex/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
+## Skills recomendadas
+
+Antes de implementar, leer únicamente las skills instaladas que apliquen a la tarea:
+
+- **Simplicidad y código:** `ponytail` (solución mínima que resuelva el problema, sin sobre-ingeniería), `codebase-design` y `typescript-expert`.
+- **Frontend, diseño, UI y UX:** `ui-ux-pro-max`, `impeccable`, `frontend-design`, `interface-design` (paneles, Estudio y Admin), `unslop-ui` / `redesign-existing-projects` (rediseños y pulido), `emil-design-eng` y `animate` (micro-interacciones y transiciones), `modern-web-guidance`, `tailwind-patterns`, `nextjs-best-practices`, `vercel-react-best-practices` y `web-design-guidelines`.
+- **Backend, API y datos:** `nodejs-backend-patterns`, `api-patterns`, `database-design`, `docker-expert` y `security-audit`.
+- **Depuración, pruebas y revisión:** `diagnosing-bugs` / `systematic-debugging`, `e2e-testing` / `webapp-testing`, `code-review` y `verification-before-completion`.
+
 ## Antes de empezar
 
 - Leer [la definición del sistema](docs/SISTEMA.md), [el plan](docs/PLAN.md) y [la infraestructura](docs/INFRAESTRUCTURA.md). Responder en español. Usar inglés en identificadores de código y español en la interfaz.
