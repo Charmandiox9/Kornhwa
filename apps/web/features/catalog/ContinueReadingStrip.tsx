@@ -58,26 +58,29 @@ export function ContinueReadingStrip({ userId }: { userId: string }) {
   if (items.length === 0) return null;
 
   return (
-    <section aria-label="Continuar leyendo" className="mb-8">
-      <div className="heading">
-        <h2>
-          <PlayCircle aria-hidden="true" />
-          Continuar leyendo
-        </h2>
+    <section aria-label="Continuar leyendo" className="mb-6">
+      <div className="home-section-head">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="home-section-bar" aria-hidden="true" />
+          <h2>
+            <PlayCircle aria-hidden="true" />
+            Continuar leyendo
+          </h2>
+        </div>
         <a
           href="/mi-biblioteca"
-          className="inline-flex min-h-11 items-center gap-1"
+          className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:text-[#d6c2ff]"
         >
-          Mi biblioteca <ArrowRight aria-hidden="true" />
+          Mi biblioteca <ArrowRight size={16} aria-hidden="true" />
         </a>
       </div>
-      <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory md:grid md:grid-cols-3 md:overflow-visible md:pb-0 xl:grid-cols-6">
+      <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:grid md:grid-cols-3 md:overflow-visible md:pb-0 xl:grid-cols-6">
         {items.map((item) => {
           const cover = workCover(item.work);
           return (
             <article
               key={item.work.id}
-              className="flex min-w-[168px] max-w-[196px] shrink-0 snap-start flex-col gap-2 rounded-[14px] border border-white/10 bg-surface p-2.5 md:min-w-0 md:max-w-none"
+              className="flex min-w-[168px] max-w-[196px] shrink-0 snap-start flex-col gap-2 rounded-xl border border-white/10 bg-[#121215] p-2.5 transition-colors hover:border-[#b497ff]/50 md:min-w-0 md:max-w-none"
             >
               <a
                 href={`/obra/${item.work.id}`}

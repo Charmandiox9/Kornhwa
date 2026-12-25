@@ -7,6 +7,8 @@ import type { usePublications } from "./usePublications";
 
 type FeaturedItem = ReturnType<typeof usePublications>["rows"][number];
 
+const AUTO_ADVANCE_MS = 8000;
+
 export function LatestRelease({
   featured,
   items,
@@ -16,8 +18,11 @@ export function LatestRelease({
 }) {
   const slides = items && items.length > 0 ? items : featured ? [featured] : [];
   const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
   const steps = useRef<HTMLDivElement>(null);
   const safeIndex = index >= slides.length ? 0 : index;
+  const hasMultiple = slides.length > 1;
+
   useEffect(() => {
     const strip = steps.current;
     if (!strip) return;
@@ -26,16 +31,38 @@ export function LatestRelease({
       strip.scrollLeft =
         dot.offsetLeft - (strip.clientWidth - dot.offsetWidth) / 2;
   }, [safeIndex, slides.length]);
+
+  useEffect(() => {
+    if (!hasMultiple || paused) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setIndex((prev) => (prev + 1) % slides.length);
+    }, AUTO_ADVANCE_MS);
+    return () => window.clearInterval(timer);
+  }, [hasMultiple, paused, slides.length]);
+
   if (slides.length === 0) return null;
 
   const active = slides[safeIndex];
-  const hasMultiple = slides.length > 1;
 
   return (
     <section
       className="hero release-hero"
       aria-label="Destacados"
       aria-roledescription={hasMultiple ? "carrusel" : undefined}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocusCapture={() => setPaused(true)}
+      onBlurCapture={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setPaused(false);
+        }
+      }}
     >
       <div
         className="release-hero__backdrop"
@@ -44,46 +71,71 @@ export function LatestRelease({
         }}
         aria-hidden="true"
       />
-      <div className="release-hero__copy" aria-live="polite" aria-atomic="true">
-        <div className="release-hero__eyebrow">
-          <Flame size={17} />{" "}
-          {active.w.featured ? "OBRA DESTACADA" : "ÚLTIMA PUBLICACIÓN"}
-        </div>
-        <h1>
-          <a href={"/obra/" + active.w.id}>{active.w.title}</a>
-        </h1>
-        <div className="meta">
-          <b>{WORK_TYPE_LABELS[active.w.type] ?? active.w.type}</b>
-          <span>Cap. {active.c.number}</span>
-          {active.w.ratingAverage != null && !!active.w.ratingCount && (
-            <span
-              className="inline-flex items-center gap-1 font-bold tabular-nums text-amber-200"
-              aria-label={`Valoración ${active.w.ratingAverage.toFixed(1)} de 5`}
-            >
-              <Star className="fill-current" size={14} aria-hidden="true" />
-              {active.w.ratingAverage.toFixed(1)}
+      <div className="release-hero__inner">
+        <div
+          className="release-hero__copy"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <div className="release-hero__eyebrow">
+            <span className="release-hero__badge">
+              <span>
+                <Flame size={13} aria-hidden="true" />
+                {active.w.featured ? "OBRA DESTACADA" : "ÚLTIMA PUBLICACIÓN"}
+              </span>
             </span>
-          )}
+            {hasMultiple && (
+              <span className="release-hero__counter tabular-nums">
+                {String(safeIndex + 1).padStart(2, "0")} /{" "}
+                {String(slides.length).padStart(2, "0")}
+              </span>
+            )}
+          </div>
+          <h1>
+            <a href={"/obra/" + active.w.id}>{active.w.title}</a>
+          </h1>
+          <div className="meta">
+            <b>{WORK_TYPE_LABELS[active.w.type] ?? active.w.type}</b>
+            <span>Cap. {active.c.number}</span>
+            {active.w.ratingAverage != null && !!active.w.ratingCount && (
+              <span
+                className="inline-flex items-center gap-1 font-bold tabular-nums text-amber-200"
+                aria-label={`Valoración ${active.w.ratingAverage.toFixed(1)} de 5`}
+              >
+                <Star className="fill-current" size={14} aria-hidden="true" />
+                {active.w.ratingAverage.toFixed(1)}
+              </span>
+            )}
+          </div>
+          <p className="release-hero__synopsis">{active.w.synopsis}</p>
+          <div className="actions release-hero__actions">
+            <a className="release-hero__cta" href={"/leer/" + active.c.id}>
+              <span>
+                <BookOpen size={17} aria-hidden="true" />
+                Leer capítulo
+              </span>
+            </a>
+            <a
+              className="release-hero__secondary"
+              href={"/obra/" + active.w.id}
+            >
+              Ver ficha
+            </a>
+          </div>
         </div>
-        <p className="release-hero__synopsis">{active.w.synopsis}</p>
-        <div className="actions release-hero__actions">
-          <a className="primary" href={"/leer/" + active.c.id}>
-            <BookOpen />
-            Leer capítulo
-          </a>
-          <a className="secondary" href={"/obra/" + active.w.id}>
-            Ver ficha
-          </a>
-        </div>
+        <a
+          className="release-hero__cover-link"
+          href={"/obra/" + active.w.id}
+          tabIndex={-1}
+          aria-hidden="true"
+        >
+          <img
+            className="release-hero__cover"
+            src={workCover(active.w)}
+            alt=""
+          />
+        </a>
       </div>
-      <a
-        className="release-hero__cover-link"
-        href={"/obra/" + active.w.id}
-        tabIndex={-1}
-        aria-hidden="true"
-      >
-        <img className="release-hero__cover" src={workCover(active.w)} alt="" />
-      </a>
       {hasMultiple && (
         <div
           className="release-hero__controls"

@@ -63,10 +63,10 @@ export function usePublications(
     home ? "/api/catalog/summary?featured=true&limit=6" : null,
   );
   const completed = useResource<Summary>(
-    home ? "/api/catalog/summary?status=COMPLETED&limit=6" : null,
+    home ? "/api/catalog/summary?status=COMPLETED&limit=12" : null,
   );
   const additions = useResource<Summary>(
-    home ? "/api/catalog/summary?sort=new&limit=6" : null,
+    home ? "/api/catalog/summary?sort=new&limit=12" : null,
   );
   const prevSessionKey = useRef(sessionKey);
   useEffect(() => {

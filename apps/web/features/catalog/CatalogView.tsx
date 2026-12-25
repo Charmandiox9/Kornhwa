@@ -23,7 +23,8 @@ import { usePublications, PAGE_SIZE } from "./usePublications";
 import { LatestRelease } from "./LatestRelease";
 import { PublishedCards, type CardLibraryState } from "./PublishedCards";
 import { CardSkeleton } from "./CardSkeleton";
-import { Discovery } from "./Discovery";
+import { Discovery, GenreStrip, TrendingSection } from "./Discovery";
+import { HorizontalShelf } from "./HorizontalShelf";
 import { ContinueReadingStrip } from "./ContinueReadingStrip";
 import { RecommendedForYou } from "./RecommendedForYou";
 import { fetchJson } from "@/lib/http";
@@ -77,7 +78,7 @@ export function CatalogView({
   const { rows, completedRows, featuredItems, newRows } = catalog;
   const landing = home && !query;
   const visibleRows = useMemo(
-    () => (landing ? rows.slice(0, 6) : rows),
+    () => (landing ? rows.slice(0, 12) : rows),
     [landing, rows],
   );
   const totalPages = Math.max(1, Math.ceil(catalog.total / PAGE_SIZE));
@@ -225,6 +226,153 @@ export function CatalogView({
       // Ignorar si sessionStorage no está disponible.
     }
   }, [library, catalog.loading]);
+
+  if (landing) {
+    return (
+      <>
+        {featuredItems.length > 0 && <LatestRelease items={featuredItems} />}
+        <div className="home-container">
+          {user && <ContinueReadingStrip userId={user.id} />}
+          <GenreStrip />
+          {catalog.loading ? (
+            <section aria-label="Últimos capítulos" className="min-w-0">
+              <div className="home-section-head">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="home-section-bar" aria-hidden="true" />
+                  <h2>
+                    <Clock3 aria-hidden="true" />
+                    Últimos capítulos
+                  </h2>
+                </div>
+                <a
+                  href="/ultimos"
+                  className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:text-[#d6c2ff]"
+                >
+                  Ver todos <ArrowRight size={16} aria-hidden="true" />
+                </a>
+              </div>
+              <CardSkeleton count={6} />
+            </section>
+          ) : catalog.failed ? (
+            <section aria-label="Últimos capítulos" className="min-w-0">
+              <div className="home-section-head">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="home-section-bar" aria-hidden="true" />
+                  <h2>
+                    <Clock3 aria-hidden="true" />
+                    Últimos capítulos
+                  </h2>
+                </div>
+              </div>
+              <div className="catalog-state" role="alert">
+                <CloudOff aria-hidden="true" />
+                <strong>No se pudieron cargar las publicaciones.</strong>
+                <button className="secondary" onClick={catalog.reload}>
+                  <RotateCcw size={16} aria-hidden="true" />
+                  Reintentar
+                </button>
+              </div>
+            </section>
+          ) : visibleRows.length === 0 ? (
+            <section aria-label="Últimos capítulos" className="min-w-0">
+              <div className="home-section-head">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="home-section-bar" aria-hidden="true" />
+                  <h2>
+                    <Clock3 aria-hidden="true" />
+                    Últimos capítulos
+                  </h2>
+                </div>
+              </div>
+              <div className="empty catalog-state" role="status">
+                <BookOpen aria-hidden="true" />
+                <strong>Todavía no hay publicaciones.</strong>
+                {user?.roles?.some(
+                  (role) => role === "ADMIN" || role === "PUBLISHER",
+                ) && (
+                  <a href="/estudio" className="secondary">
+                    Ir al Estudio <ArrowRight size={16} />
+                  </a>
+                )}
+              </div>
+            </section>
+          ) : (
+            <HorizontalShelf
+              ariaLabel="Últimos capítulos"
+              title="Últimos capítulos"
+              icon={<Clock3 aria-hidden="true" />}
+              href="/ultimos"
+              hrefLabel="Ver todos"
+            >
+              <PublishedCards
+                rows={visibleRows}
+                states={cardStates}
+                canSave={Boolean(user)}
+                savingIds={savingIds}
+                onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+                onChangeStatus={(id, status) =>
+                  void handleChangeStatus(id, status)
+                }
+              />
+            </HorizontalShelf>
+          )}
+          {visibleRows.length > 0 && <TrendingSection key={adultKey} />}
+          {user && (
+            <RecommendedForYou
+              key={adultKey}
+              userId={user.id}
+              states={cardStates}
+              savingIds={savingIds}
+              onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+              onChangeStatus={(id, status) =>
+                void handleChangeStatus(id, status)
+              }
+            />
+          )}
+          {newRows.length > 0 && (
+            <HorizontalShelf
+              ariaLabel="Recién agregadas"
+              title="Obras nuevas"
+              icon={<Sparkles aria-hidden="true" />}
+              href="/biblioteca?sort=new"
+              hrefLabel="Ver todas"
+            >
+              <PublishedCards
+                rows={newRows}
+                states={cardStates}
+                canSave={Boolean(user)}
+                savingIds={savingIds}
+                onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+                onChangeStatus={(id, status) =>
+                  void handleChangeStatus(id, status)
+                }
+              />
+            </HorizontalShelf>
+          )}
+          {completedRows.length > 0 && (
+            <HorizontalShelf
+              ariaLabel="Obras terminadas"
+              title="Obras terminadas"
+              icon={<CheckCircle2 aria-hidden="true" />}
+              href="/biblioteca?status=COMPLETED"
+              hrefLabel="Ver todas"
+            >
+              <PublishedCards
+                rows={completedRows}
+                states={cardStates}
+                canSave={Boolean(user)}
+                savingIds={savingIds}
+                onToggleSave={(id, saved) => void handleToggleSave(id, saved)}
+                onChangeStatus={(id, status) =>
+                  void handleChangeStatus(id, status)
+                }
+              />
+            </HorizontalShelf>
+          )}
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

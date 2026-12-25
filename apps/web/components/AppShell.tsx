@@ -152,7 +152,8 @@ export default function AppShell({
     return () => window.removeEventListener("keydown", handleSearchKeys);
   }, [menu]);
   const [section, arg, subarg] = path.split("/"),
-    collection = section === "mis-manhwas";
+    collection = section === "mis-manhwas",
+    isHomeLanding = !query && section === "inicio";
   const nav = links.map(([key, label, Icon, href]) => (
     <a
       key={key}
@@ -267,7 +268,11 @@ export default function AppShell({
           )}
         </div>
       </header>
-      <main id="contenido" tabIndex={-1} className="wrap">
+      <main
+        id="contenido"
+        tabIndex={-1}
+        className={isHomeLanding ? "home-main" : "wrap"}
+      >
         {!query && section === "perfil" ? (
           ready ? (
             <Account section="perfil" user={user} refresh={refresh} />
@@ -382,7 +387,7 @@ export default function AppShell({
           />
         )}
       </main>
-      <footer className="wrap">
+      <footer className={isHomeLanding ? "home-container site-footer" : "wrap"}>
         Kornhwa · Manga, manhwa y cómic en español
       </footer>
       <nav aria-label="Principal móvil" className="site-nav mobile">

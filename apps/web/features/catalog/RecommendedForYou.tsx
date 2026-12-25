@@ -129,23 +129,26 @@ export function RecommendedForYou({
 
   return (
     <section aria-label="Recomendado para ti">
-      <div className="heading flex-wrap gap-3">
-        <div>
-          <h2>
-            <Sparkles aria-hidden="true" />
-            Recomendado para ti
-          </h2>
-          {!!result?.basedOnGenres?.length && (
-            <p className="m-0 mt-1 text-xs text-muted">
-              Basado en tus géneros: {result.basedOnGenres.join(" · ")}
-            </p>
-          )}
+      <div className="home-section-head">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="home-section-bar" aria-hidden="true" />
+          <div>
+            <h2>
+              <Sparkles aria-hidden="true" />
+              Recomendado para ti
+            </h2>
+            {!!result?.basedOnGenres?.length && (
+              <p className="m-0 mt-1 text-xs text-neutral-400">
+                Basado en tus géneros: {result.basedOnGenres.join(" · ")}
+              </p>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div
             role="group"
             aria-label="Filtrar recomendaciones por formato"
-            className="flex flex-wrap rounded-xl border border-line bg-surface p-1"
+            className="flex flex-wrap rounded-xl border border-white/10 bg-[#121215] p-1"
           >
             {typeFilters.map(([key, label]) => (
               <button
@@ -153,7 +156,7 @@ export function RecommendedForYou({
                 type="button"
                 aria-pressed={typeFilter === key}
                 onClick={() => setTypeFilter(key)}
-                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-neutral-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#7946e8] aria-pressed:text-white"
               >
                 {label}
               </button>

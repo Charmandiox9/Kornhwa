@@ -1,5 +1,5 @@
 .site-header {
-  @apply border-b border-line bg-[#141418];
+  @apply border-b border-white/10 bg-[#0c0c0f]/95 backdrop-blur-md;
 }
 .bar {
   @apply relative flex h-20 items-center gap-8 max-[1121px]:gap-[18px] max-[641px]:h-[66px] max-[641px]:gap-2.5;
@@ -40,7 +40,8 @@
 .search input {
   @apply w-full min-w-0 border-0 bg-transparent text-[14px] text-white outline-none placeholder:text-muted max-[641px]:text-[13px] max-[641px]:px-0;
 }
-footer.wrap {
+footer.wrap,
+footer.site-footer {
   @apply mt-[62px] mb-5 justify-between border-t border-line py-6 text-[13px] text-[#aaa7b5] max-[911px]:mb-[78px] max-[641px]:text-[11px];
 }
 @media (max-width: 910px) {

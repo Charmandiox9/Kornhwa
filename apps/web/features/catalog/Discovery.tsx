@@ -51,7 +51,7 @@ const discoveryShortcuts = [
   { href: "/biblioteca?status=COMPLETED", label: "Terminadas" },
 ] as const;
 
-export function Discovery() {
+export function TrendingSection() {
   const [period, setPeriod] = useState("week");
   const [typeFilter, setTypeFilter] = useState("");
   const trendingParams = new URLSearchParams({ period, limit: "6" });
@@ -60,154 +60,194 @@ export function Discovery() {
   const trends = useResource<Ranking>(
     `/api/catalog/stats/trending?${trendingParams.toString()}`,
   );
-  const genres = useResource<{ name: string; workCount: number }[]>(
-    "/api/catalog/stats/genres?limit=10",
-  );
   return (
-    <>
-      <section aria-label="Tendencias" className="discovery">
-        <div className="heading flex-wrap gap-3">
+    <section aria-label="Tendencias" className="discovery">
+      <div className="home-section-head">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="home-section-bar" aria-hidden="true" />
           <h2>
             <TrendingUp aria-hidden="true" />
             Tendencias
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="Filtrar tendencias por formato"
-              className="flex flex-wrap rounded-xl border border-line bg-surface p-1"
-            >
-              {typeFilters.map(([key, label]) => (
-                <button
-                  key={key || "all"}
-                  type="button"
-                  aria-pressed={typeFilter === key}
-                  onClick={() => setTypeFilter(key)}
-                  className="min-h-11 rounded-lg px-3 text-sm font-semibold text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div
-              role="group"
-              aria-label="Periodo de tendencias"
-              className="flex rounded-xl border border-line bg-surface p-1"
-            >
-              {periods.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={period === key}
-                  onClick={() => setPeriod(key)}
-                  className="min-h-11 rounded-lg px-4 text-sm font-semibold text-muted transition-colors hover:text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#392859] aria-pressed:text-[#dbcaff]"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Filtrar tendencias por formato"
+            className="flex flex-wrap rounded-xl border border-white/10 bg-[#121215] p-1"
+          >
+            {typeFilters.map(([key, label]) => (
+              <button
+                key={key || "all"}
+                type="button"
+                aria-pressed={typeFilter === key}
+                onClick={() => setTypeFilter(key)}
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-neutral-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#7946e8] aria-pressed:text-white"
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div
+            role="group"
+            aria-label="Periodo de tendencias"
+            className="flex rounded-xl border border-white/10 bg-[#121215] p-1"
+          >
+            {periods.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={period === key}
+                onClick={() => setPeriod(key)}
+                className="min-h-11 rounded-lg px-4 text-sm font-semibold text-neutral-400 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-pressed:bg-[#7946e8] aria-pressed:text-white"
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
-        {trends.loading ? (
-          <Skeleton className="h-24" />
-        ) : trends.failed ? (
-          <button
-            type="button"
-            className="secondary min-h-11"
-            onClick={trends.reload}
-          >
-            Reintentar tendencias
-          </button>
-        ) : trends.result?.items.length ? (
-          <ol className="m-0 grid list-none grid-cols-3 gap-3 p-0 max-[911px]:grid-cols-2 max-[641px]:grid-cols-1">
-            {trends.result.items.map((item, i) => (
-              <li key={item.id} className="min-w-0">
-                <a className="rank-link" href={"/obra/" + item.id}>
-                  <b className="font-display text-2xl font-extrabold text-accent">
-                    {String(i + 1).padStart(2, "0")}
-                  </b>
-                  <img
-                    src={workCover(item)}
-                    loading="lazy"
-                    alt=""
-                    className="h-[76px] w-14 rounded-lg object-cover"
-                  />
-                  <div className="min-w-0">
-                    <strong className="block truncate text-[15px]">
-                      {item.title}
-                    </strong>
-                    <span className="mt-1 block text-xs text-muted">
-                      {WORK_TYPE_LABELS[item.type] ?? item.type}
-                    </span>
-                    <span className="mt-2 flex items-center gap-1.5 text-xs text-accent">
-                      <UsersRound size={14} aria-hidden="true" />
-                      {item.readers}{" "}
-                      {item.readers === 1 ? "lector" : "lectores"}
-                    </span>
-                  </div>
-                </a>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p role="status" className="text-muted">
-            Aún no hay lecturas registradas en este periodo.
-          </p>
-        )}
-      </section>
-      {genres.failed ? (
+      </div>
+      {trends.loading ? (
+        <Skeleton className="h-24" />
+      ) : trends.failed ? (
         <button
           type="button"
-          onClick={genres.reload}
-          className="secondary mt-6 min-h-11"
+          className="secondary min-h-11"
+          onClick={trends.reload}
         >
-          Reintentar géneros
+          Reintentar tendencias
         </button>
-      ) : (
-        !!genres.result?.length && (
-          <section aria-label="Géneros populares">
-            <div className="heading">
-              <h2>
-                <Hash aria-hidden="true" />
-                Géneros populares
-              </h2>
+      ) : trends.result?.items.length ? (
+        <ol className="m-0 grid list-none grid-cols-3 gap-3.5 p-0 max-[911px]:grid-cols-2 max-[641px]:grid-cols-1">
+          {trends.result.items.map((item, i) => (
+            <li key={item.id} className="min-w-0">
               <a
-                href="/biblioteca"
-                className="inline-flex min-h-11 items-center gap-1"
+                className="rank-link flex items-center gap-3.5 rounded-xl border border-white/10 bg-[#121215] p-3 transition-colors hover:border-[#b497ff]/60"
+                href={"/obra/" + item.id}
               >
-                Explorar <ArrowRight aria-hidden="true" />
+                <b
+                  className={
+                    i < 3
+                      ? "w-9 shrink-0 text-center font-display text-3xl font-black italic tabular-nums text-[#b497ff]"
+                      : "w-9 shrink-0 text-center font-display text-3xl font-black italic tabular-nums text-[#7946e8]/80"
+                  }
+                >
+                  {String(i + 1).padStart(2, "0")}
+                </b>
+                <img
+                  src={workCover(item)}
+                  loading="lazy"
+                  alt=""
+                  className="aspect-[2/3] w-14 shrink-0 rounded-lg border border-white/10 object-cover"
+                />
+                <div className="min-w-0">
+                  <strong className="line-clamp-2 font-display text-[15px] font-bold text-white">
+                    {item.title}
+                  </strong>
+                  <span className="mt-1 block text-xs font-semibold uppercase tracking-[0.04em] text-neutral-400">
+                    {WORK_TYPE_LABELS[item.type] ?? item.type}
+                  </span>
+                  <span className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-accent">
+                    <UsersRound size={14} aria-hidden="true" />
+                    {item.readers} {item.readers === 1 ? "lector" : "lectores"}
+                  </span>
+                </div>
               </a>
-            </div>
-            <div
-              className="mb-3 flex flex-wrap gap-2"
-              aria-label="Accesos rápidos de descubrimiento"
-            >
-              {discoveryShortcuts.map((shortcut) => (
-                <a
-                  key={shortcut.href}
-                  href={shortcut.href}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-line bg-[#1d172c] px-4 text-sm font-semibold text-[#dbcaff] transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                >
-                  {shortcut.label}
-                  <ArrowRight size={14} aria-hidden="true" />
-                </a>
-              ))}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {genres.result.map((g) => (
-                <a
-                  key={g.name}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-surface px-4 text-sm font-semibold hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-                  href={"/biblioteca?genre=" + encodeURIComponent(g.name)}
-                >
-                  {g.name}
-                  <span className="text-xs text-accent">{g.workCount}</span>
-                </a>
-              ))}
-            </div>
-          </section>
-        )
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p role="status" className="text-muted">
+          Aún no hay lecturas registradas en este periodo.
+        </p>
       )}
+    </section>
+  );
+}
+
+export function GenreStrip() {
+  const genres = useResource<{ name: string; workCount: number }[]>(
+    "/api/catalog/stats/genres?limit=14",
+  );
+  if (genres.failed) {
+    return (
+      <button
+        type="button"
+        onClick={genres.reload}
+        className="secondary mt-6 min-h-11"
+      >
+        Reintentar géneros
+      </button>
+    );
+  }
+  if (genres.loading) {
+    return (
+      <section
+        aria-label="Géneros populares"
+        className="home-genre-strip mt-8 mb-2"
+      >
+        <Skeleton className="h-12 w-full rounded-xl" />
+      </section>
+    );
+  }
+  if (!genres.result?.length) return null;
+
+  return (
+    <section
+      aria-label="Géneros populares"
+      className="home-genre-strip mt-8 mb-2"
+    >
+      <div className="home-section-head !mt-0 !mb-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="home-section-bar" aria-hidden="true" />
+          <h2>
+            <Hash aria-hidden="true" />
+            Explora por género
+          </h2>
+        </div>
+        <a
+          href="/biblioteca"
+          className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:text-[#d6c2ff]"
+        >
+          Explorar <ArrowRight size={16} aria-hidden="true" />
+        </a>
+      </div>
+      <div
+        className="flex gap-2 overflow-x-auto pb-2 snap-x snap-proximity [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        aria-label="Accesos rápidos de descubrimiento"
+      >
+        {discoveryShortcuts.map((shortcut) => (
+          <a
+            key={shortcut.href}
+            href={shortcut.href}
+            className="inline-flex min-h-11 shrink-0 snap-start items-center gap-1.5 rounded-lg border border-[#b497ff]/35 bg-[#7946e8]/15 px-4 text-sm font-bold text-[#e2d4ff] transition-colors hover:border-[#b497ff] hover:bg-[#7946e8]/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          >
+            {shortcut.label}
+            <ArrowRight size={14} aria-hidden="true" />
+          </a>
+        ))}
+        {genres.result.map((g) => (
+          <a
+            key={g.name}
+            className="inline-flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-lg border border-white/10 bg-[#121215] px-4 text-sm font-semibold text-neutral-200 transition-colors hover:border-[#b497ff] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            href={"/biblioteca?genre=" + encodeURIComponent(g.name)}
+          >
+            {g.name}
+            <span className="text-xs font-bold tabular-nums text-accent">
+              {g.workCount}
+            </span>
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Discovery() {
+  return (
+    <>
+      <TrendingSection />
+      <GenreStrip />
     </>
   );
 }
