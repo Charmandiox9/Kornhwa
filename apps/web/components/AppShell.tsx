@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { Brand } from "@/components/Brand";
+import { SiteFooter } from "@/components/SiteFooter";
 import { useSession } from "@/features/account/useSession";
 import Account from "@/features/account/Account";
 import { CatalogView } from "@/features/catalog/CatalogView";
@@ -387,9 +388,7 @@ export default function AppShell({
           />
         )}
       </main>
-      <footer className={isHomeLanding ? "home-container site-footer" : "wrap"}>
-        Kornhwa · Manga, manhwa y cómic en español
-      </footer>
+      <SiteFooter user={user} home={isHomeLanding} />
       <nav aria-label="Principal móvil" className="site-nav mobile">
         {nav}
       </nav>

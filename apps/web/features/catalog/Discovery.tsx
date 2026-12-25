@@ -330,28 +330,46 @@ export function ContinueReading() {
   );
 }
 
-export function RelatedWorks({ work }: { work: WorkSummary }) {
+export function RelatedWorks({
+  work,
+  variant = "grid",
+}: {
+  work: WorkSummary;
+  variant?: "grid" | "sidebar";
+}) {
   const genre = work.genres[0];
+  const limit = variant === "sidebar" ? 6 : 4;
   const result = useResource<{ items: RelatedWork[]; total?: number }>(
-    `/api/catalog/works/${encodeURIComponent(work.id)}/related?limit=4`,
+    `/api/catalog/works/${encodeURIComponent(work.id)}/related?limit=${limit}`,
   );
   const items = result.result?.items
     .filter((item) => item.id !== work.id)
-    .slice(0, 4);
+    .slice(0, limit);
 
   if (result.loading) {
     return (
-      <section aria-label="Obras similares">
-        <div className="heading flex-wrap">
-          <h2>Obras similares</h2>
+      <section aria-label="Relacionados" className={variant === "sidebar" ? "work-related-sidebar" : undefined}>
+        <div className={variant === "sidebar" ? "work-section-heading" : "heading flex-wrap"}>
+          <h2>{variant === "sidebar" ? "Relacionados" : "Obras similares"}</h2>
         </div>
         <div
           role="status"
           aria-label="Cargando obras similares"
-          className="grid grid-cols-4 gap-3 max-[1121px]:grid-cols-2 max-[641px]:grid-cols-1"
+          className={
+            variant === "sidebar"
+              ? "flex flex-col gap-3"
+              : "grid grid-cols-4 gap-3 max-[1121px]:grid-cols-2 max-[641px]:grid-cols-1"
+          }
         >
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-24 w-full rounded-xl" />
+          {Array.from({ length: variant === "sidebar" ? 4 : 4 }, (_, index) => (
+            <Skeleton
+              key={index}
+              className={
+                variant === "sidebar"
+                  ? "h-[74px] w-full rounded-xl"
+                  : "h-24 w-full rounded-xl"
+              }
+            />
           ))}
         </div>
       </section>
@@ -360,9 +378,9 @@ export function RelatedWorks({ work }: { work: WorkSummary }) {
 
   if (result.failed) {
     return (
-      <section aria-label="Obras similares">
-        <div className="heading flex-wrap">
-          <h2>Obras similares</h2>
+      <section aria-label="Relacionados" className={variant === "sidebar" ? "work-related-sidebar" : undefined}>
+        <div className={variant === "sidebar" ? "work-section-heading" : "heading flex-wrap"}>
+          <h2>{variant === "sidebar" ? "Relacionados" : "Obras similares"}</h2>
         </div>
         <div
           role="alert"
@@ -382,6 +400,67 @@ export function RelatedWorks({ work }: { work: WorkSummary }) {
   }
 
   if (!items?.length) return null;
+
+  if (variant === "sidebar") {
+    return (
+      <section aria-label="Relacionados" className="work-related-sidebar">
+        <div className="work-section-heading">
+          <h2>Relacionados</h2>
+          {genre && (
+            <a href={"/biblioteca?genre=" + encodeURIComponent(genre)}>
+              Ver más
+            </a>
+          )}
+        </div>
+        <div className="flex flex-col gap-2.5">
+          {items.map((item) => {
+            const hasRating =
+              typeof item.ratingAverage === "number" && item.ratingAverage > 0;
+            return (
+              <a
+                key={item.id}
+                href={"/obra/" + item.id}
+                className="group flex items-center gap-3 rounded-xl border border-transparent p-1.5 transition-colors hover:border-white/10 hover:bg-white/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <img
+                  loading="lazy"
+                  src={workCover(item)}
+                  alt=""
+                  className="h-[72px] w-[52px] shrink-0 rounded-lg border border-white/10 object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                />
+                <div className="min-w-0 flex-1">
+                  <strong className="line-clamp-2 text-[14px] font-bold leading-snug text-[#f2effa] transition-colors group-hover:text-white">
+                    {item.title}
+                  </strong>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-medium text-[#9d98ad]">
+                    {typeof item.chapterCount === "number" && (
+                      <span>{item.chapterCount} cap.</span>
+                    )}
+                    <span className="lowercase">
+                      {WORK_TYPE_LABELS[item.type] ?? item.type}
+                    </span>
+                    {hasRating && (
+                      <span
+                        className="inline-flex items-center gap-0.5 font-semibold text-amber-300"
+                        aria-label={`Valoración ${item.ratingAverage!.toFixed(1)} de 5`}
+                      >
+                        <Star
+                          size={10}
+                          className="fill-amber-300 text-amber-300"
+                          aria-hidden="true"
+                        />
+                        {item.ratingAverage!.toFixed(1)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Obras similares">
