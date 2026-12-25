@@ -109,7 +109,7 @@ export function ReaderFloatingControls({
         <div
           role="region"
           aria-label="Controles de desplazamiento automático"
-          className="fixed bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 z-40 flex max-w-[calc(100vw-24px)] items-center gap-1 rounded-full border border-white/15 bg-[#0c0c0f]/90 p-1.5 backdrop-blur-xl shadow-2xl"
+          className="fixed bottom-[calc(134px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 flex max-w-[calc(100vw-24px)] items-center gap-1 rounded-full border border-white/15 bg-[#0c0c0f]/90 p-1.5 backdrop-blur-xl shadow-2xl"
         >
           <button
             type="button"
@@ -200,7 +200,7 @@ export function ReaderFloatingControls({
       <nav
         aria-label="Navegación de capítulos"
         className={
-          "fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 flex max-w-[calc(100vw-24px)] items-center gap-1 rounded-full border border-white/15 bg-[#0c0c0f]/90 p-1.5 backdrop-blur-xl shadow-2xl transition-[opacity,transform] duration-200 motion-reduce:transition-none " +
+          "fixed bottom-[calc(70px+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 flex max-w-[calc(100vw-24px)] items-center gap-1 rounded-full border border-white/15 bg-[#0c0c0f]/90 p-1.5 backdrop-blur-xl shadow-2xl transition-[opacity,transform] duration-200 motion-reduce:transition-none " +
           (hidden
             ? "pointer-events-none opacity-0 translate-y-2 has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 has-[:focus-visible]:translate-y-0"
             : "opacity-100 translate-y-0")
