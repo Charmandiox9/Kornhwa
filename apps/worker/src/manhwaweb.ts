@@ -16,7 +16,7 @@ export const MANHWAWEB_IMAGE_HOSTS = new Set([
 ]);
 
 const MAX_PAGES = 450;
-const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 150 * 1024 * 1024;
 const API_TIMEOUT_MS = 20_000;
 const IMAGE_TIMEOUT_MS = 30_000;
@@ -184,6 +184,63 @@ export const MANHWAWEB_IMAGE_HEADERS: Record<string, string> = {
   Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
 };
 
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_IMAGE_REDIRECTS = 3;
+
+async function fetchRemoteImageResponse(
+  url: string,
+  options: RemoteImageRequestOptions,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<Response> {
+  let current = url;
+  for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop += 1) {
+    let response: Response;
+    try {
+      response = await fetchImpl(current, {
+        headers: options.headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new SourceImportError(
+        "UPSTREAM",
+        `No se pudo descargar la imagen desde ${options.label}.`,
+      );
+    }
+    if (!REDIRECT_STATUSES.has(response.status)) {
+      return response;
+    }
+    const location = response.headers.get("location");
+    if (!location) {
+      throw new SourceImportError(
+        "INVALID",
+        "La redirección de la imagen no tiene destino.",
+      );
+    }
+    let next: string;
+    try {
+      next = new URL(location, current).toString();
+    } catch {
+      throw new SourceImportError(
+        "INVALID",
+        "La redirección de la imagen no es válida.",
+      );
+    }
+    if (!options.isAllowed(next)) {
+      throw new SourceImportError(
+        "INVALID",
+        "La redirección apunta a un host de imagen no permitido.",
+      );
+    }
+    current = next;
+  }
+  throw new SourceImportError(
+    "INVALID",
+    "La imagen supera el máximo de redirecciones permitido.",
+  );
+}
+
 export async function downloadRemoteCover(
   url: string,
   options: RemoteImageRequestOptions,
@@ -195,16 +252,12 @@ export async function downloadRemoteCover(
       "La URL de la portada no está permitida.",
     );
   }
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      headers: options.headers,
-      redirect: "error",
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch {
-    throw new SourceImportError("UPSTREAM", "No se pudo descargar la portada.");
-  }
+  const response = await fetchRemoteImageResponse(
+    url,
+    options,
+    fetchImpl,
+    20_000,
+  );
   if (!response.ok) {
     throw new SourceImportError(
       isTerminalHttpStatus(response.status) ? "INVALID" : "UPSTREAM",
@@ -380,19 +433,12 @@ export async function downloadRemoteChapter(
         `La página ${pageLabel} contiene una URL de imagen no permitida.`,
       );
     }
-    let response: Response;
-    try {
-      response = await fetchImpl(url, {
-        headers: options.headers,
-        redirect: "error",
-        signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-      });
-    } catch {
-      throw new SourceImportError(
-        "UPSTREAM",
-        `No se pudo descargar la imagen ${pageLabel} del capítulo.`,
-      );
-    }
+    const response = await fetchRemoteImageResponse(
+      url,
+      options,
+      fetchImpl,
+      IMAGE_TIMEOUT_MS,
+    );
     if (!response.ok) {
       if (isTerminalHttpStatus(response.status)) {
         throw new SourceImportError(

@@ -364,7 +364,7 @@ export function PageEditor({ model }: { model: PublisherModel }) {
                 <p>
                   {chapterUploadDrag
                     ? "Suelta aquí el PDF, las imágenes o el archivo .cbz / .zip para subirlos."
-                    : "Arrastra un PDF, un archivo .cbz / .zip o imágenes JPG, PNG o WebP, o elígelos desde tu equipo. Máximo 150 MB, 15 MB por imagen y 450 páginas."}
+                    : "Arrastra un PDF, un archivo .cbz / .zip o imágenes JPG, PNG o WebP, o elígelos desde tu equipo. Máximo 150 MB, 25 MB por imagen y 450 páginas."}
                 </p>
               </div>
             </div>

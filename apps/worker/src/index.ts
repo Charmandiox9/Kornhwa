@@ -19,7 +19,7 @@ export type Limits = {
 };
 export const DEFAULT_LIMITS: Limits = {
   maxBatchBytes: 150 * 1024 * 1024,
-  maxImageBytes: 15 * 1024 * 1024,
+  maxImageBytes: 25 * 1024 * 1024,
   maxPages: 450,
   maxPixels: 100_000_000,
   thumbnailWidth: 240,

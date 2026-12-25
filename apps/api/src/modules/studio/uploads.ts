@@ -43,7 +43,7 @@ async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
   let invalid: Error | undefined;
   const limitError = () =>
     new PayloadTooLargeException(
-      "Máximo 150 MB, 450 páginas y 15 MB por imagen.",
+      "Máximo 150 MB, 450 páginas y 25 MB por imagen.",
     );
   if (Number(req.headers["content-length"]) > max + MB) throw limitError();
   let parser: ReturnType<typeof busboy>;
@@ -89,7 +89,7 @@ async function parse(req: IncomingMessage, dir: string): Promise<Batch> {
       transform(chunk: Buffer, _encoding, done) {
         size += chunk.length;
         bytes += chunk.length;
-        if (size > (pdf || zip ? max : 15 * MB) || bytes > max)
+        if (size > (pdf || zip ? max : 25 * MB) || bytes > max)
           invalid = limitError();
         done(null, invalid ? undefined : chunk);
       },
