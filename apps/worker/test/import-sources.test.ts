@@ -177,13 +177,14 @@ test("Komiwa: extrae y deduplica imágenes del lector", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-kw-"));
   const chapterId = "22222222-2222-2222-2222-222222222222";
   const downloaded: string[] = [];
-  const fetchImpl = mockFetch((url) => {
+  const fetchImpl = mockFetch((url, init) => {
     if (url === `https://www.komiwa.net/chapter/${chapterId}`) {
       return new Response(
         `<html><body><img src="https://a.komiwa.net/v/abc?s=1" alt="página 1"><img src="https://a.komiwa.net/v/abc?s=1"><img src="https://images.komiwa.net/logo.png"><img src="https://b.komiwa.net/v/def?s=2" alt="página 2"></body></html>`,
         { status: 200, headers: { "content-type": "text/html" } },
       );
     }
+    assert.equal(new Headers(init?.headers).get("referer"), null);
     downloaded.push(url);
     const marker = url.includes("abc") ? 7 : 8;
     return new Response(new Uint8Array([marker]), {
@@ -212,13 +213,19 @@ test("Komiwa: extrae y deduplica imágenes del lector", async () => {
 
 test("SomosTMO: extrae imágenes del lector ignorando el sitio", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-st-"));
-  const fetchImpl = mockFetch((url) => {
+  const fetchImpl = mockFetch((url, init) => {
     if (url === "https://www.somostmo.lat/manhwa/jinx/capitulo/1") {
+      assert.equal(
+        new Headers(init?.headers).get("referer"),
+        "https://www.somostmo.lat/",
+      );
       return new Response(
         `<html><body><img src="https://storage.zonatmo.org/chapters/9/a.webp"><img src="https://www.somostmo.lat/logo.png"><img src="https://storage.zonatmo.org/chapters/9/b.webp"></body></html>`,
         { status: 200, headers: { "content-type": "text/html" } },
       );
     }
+    // El CDN de SomosTMO responde 403 si recibe Referer.
+    assert.equal(new Headers(init?.headers).get("referer"), null);
     assert.match(url, /^https:\/\/storage\.zonatmo\.org\/chapters\/9\//);
     return new Response(new Uint8Array([url.endsWith("a.webp") ? 3 : 4]), {
       status: 200,
@@ -235,6 +242,75 @@ test("SomosTMO: extrae imágenes del lector ignorando el sitio", async () => {
     assert.equal(files.length, 2);
     assert.deepEqual([...(await readFile(files[0]!.path))], [3]);
     assert.deepEqual([...(await readFile(files[1]!.path))], [4]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Komiwa: sigue redirecciones permitidas de su CDN externo sin Referer", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-kw-ext-"));
+  const chapterId = "33333333-3333-3333-3333-333333333333";
+  const fetchImpl = mockFetch((url, init) => {
+    if (url === `https://www.komiwa.net/chapter/${chapterId}`) {
+      return new Response(
+        `<html><body><img src="https://img.manhwashot.lat/img/WP-manga/data/m/1.jpg" referrerPolicy="no-referrer"><img src="https://img.manhwashot.lat/img/WP-manga/data/m/1.jpg"></body></html>`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    assert.equal(new Headers(init?.headers).get("referer"), null);
+    if (url === "https://img.manhwashot.lat/img/WP-manga/data/m/1.jpg") {
+      return new Response(null, {
+        status: 301,
+        headers: {
+          location: "https://img.manhwashox.org/img/WP-manga/data/m/1.jpg",
+        },
+      });
+    }
+    assert.equal(url, "https://img.manhwashox.org/img/WP-manga/data/m/1.jpg");
+    return new Response(new Uint8Array([9, 10]), {
+      status: 200,
+      headers: { "content-type": "image/jpeg" },
+    });
+  });
+  try {
+    const files = await downloadRemoteSourceChapter(
+      { source: "komiwa", chapterRef: chapterId },
+      dir,
+      fetchImpl,
+    );
+    assert.equal(files.length, 1);
+    assert.equal(files[0]?.name, "0001.jpg");
+    assert.deepEqual([...(await readFile(files[0]!.path))], [9, 10]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Komiwa: rechaza redirecciones a hosts no permitidos", async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "kornhwa-kw-redir-"));
+  const chapterId = "44444444-4444-4444-4444-444444444444";
+  const fetchImpl = mockFetch((url) => {
+    if (url === `https://www.komiwa.net/chapter/${chapterId}`) {
+      return new Response(
+        `<img src="https://img.manhwashot.lat/img/WP-manga/data/m/1.jpg">`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    return new Response(null, {
+      status: 302,
+      headers: { location: "https://evil.example/secret.jpg" },
+    });
+  });
+  try {
+    await assert.rejects(
+      downloadRemoteSourceChapter(
+        { source: "komiwa", chapterRef: chapterId },
+        dir,
+        fetchImpl,
+      ),
+      (error: unknown) =>
+        error instanceof SourceImportError && error.code === "INVALID",
+    );
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

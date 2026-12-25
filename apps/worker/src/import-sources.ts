@@ -92,7 +92,12 @@ function isKomiwaImageUrl(value: unknown): value is string {
       !url.username &&
       !url.password &&
       (!url.port || url.port === "443") &&
-      (host === "komiwa.net" || host.endsWith(".komiwa.net"))
+      (host === "komiwa.net" ||
+        host.endsWith(".komiwa.net") ||
+        host === "manhwashot.lat" ||
+        host.endsWith(".manhwashot.lat") ||
+        host === "manhwashox.org" ||
+        host.endsWith(".manhwashox.org"))
     );
   } catch {
     return false;
@@ -143,23 +148,19 @@ function optionsForSource(
     };
   }
   if (source === "komiwa") {
+    // Komiwa (y sus CDN externos) devuelven 403 si se envía Referer.
     return {
       label: "Komiwa",
       isAllowed: isKomiwaImageUrl,
-      headers: imageHeaders({
-        userAgent: MANHWAWEB_USER_AGENT,
-        referer: `${KOMIWA_SITE}/`,
-      }),
+      headers: imageHeaders({ userAgent: MANHWAWEB_USER_AGENT }),
     };
   }
   if (source === "somostmo") {
+    // storage.zonatmo.org bloquea hotlink con 403 cuando recibe Referer.
     return {
       label: "SomosTMO",
       isAllowed: isSomosTmoImageUrl,
-      headers: imageHeaders({
-        userAgent: MANHWAWEB_USER_AGENT,
-        referer: `${SOMOSTMO_SITE}/`,
-      }),
+      headers: imageHeaders({ userAgent: MANHWAWEB_USER_AGENT }),
     };
   }
   return {
@@ -377,9 +378,13 @@ async function fetchKomiwaChapterUrls(
     "Komiwa",
     fetchImpl,
   );
-  const urls = extractImageUrls(html, isKomiwaImageUrl, (url) =>
-    url.pathname.startsWith("/v/"),
-  );
+  const urls = extractImageUrls(html, isKomiwaImageUrl, (url) => {
+    const host = url.hostname.toLowerCase();
+    if (host === "komiwa.net" || host.endsWith(".komiwa.net")) {
+      return url.pathname.startsWith("/v/");
+    }
+    return url.pathname.startsWith("/img/");
+  });
   if (!urls.length) {
     throw new SourceImportError("INVALID", "El capítulo no tiene imágenes.");
   }

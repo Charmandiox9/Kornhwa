@@ -55,7 +55,12 @@ export function isAllowedKomiwaImageUrl(value: unknown): value is string {
       !url.username &&
       !url.password &&
       (!url.port || url.port === "443") &&
-      (host === "komiwa.net" || host.endsWith(".komiwa.net"))
+      (host === "komiwa.net" ||
+        host.endsWith(".komiwa.net") ||
+        host === "manhwashot.lat" ||
+        host.endsWith(".manhwashot.lat") ||
+        host === "manhwashox.org" ||
+        host.endsWith(".manhwashox.org"))
     );
   } catch {
     return false;
@@ -392,7 +397,6 @@ export class KomiwaSourceAdapter implements ImportSourceAdapter {
       isAllowed: isAllowedKomiwaImageUrl,
       headers: {
         "User-Agent": MANHWAWEB_USER_AGENT,
-        Referer: `${KOMIWA_BASE}/`,
         Accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
       },
       ...(maxBytes ? { maxBytes } : {}),

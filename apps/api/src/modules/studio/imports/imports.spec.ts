@@ -290,10 +290,23 @@ describe("Komiwa adapter", () => {
     expect(isAllowedKomiwaImageUrl("https://x.komiwa.net/v/abc?s=1")).toBe(
       true,
     );
+    expect(
+      isAllowedKomiwaImageUrl(
+        "https://img.manhwashot.lat/img/WP-manga/data/m/1.jpg",
+      ),
+    ).toBe(true);
+    expect(
+      isAllowedKomiwaImageUrl(
+        "https://img.manhwashox.org/img/WP-manga/data/m/1.jpg",
+      ),
+    ).toBe(true);
     expect(isAllowedKomiwaImageUrl("https://evil.example/a.webp")).toBe(false);
     expect(isAllowedKomiwaImageUrl("https://komiwa.net.evil.example/a")).toBe(
       false,
     );
+    expect(
+      isAllowedKomiwaImageUrl("https://manhwashot.lat.evil.example/a.jpg"),
+    ).toBe(false);
     const fetchSpy = jest
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(

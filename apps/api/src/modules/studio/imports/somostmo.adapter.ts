@@ -424,7 +424,6 @@ export class SomosTmoSourceAdapter implements ImportSourceAdapter {
       isAllowed: isAllowedSomosTmoImageUrl,
       headers: {
         "User-Agent": MANHWAWEB_USER_AGENT,
-        Referer: `${SOMOSTMO_BASE}/`,
         Accept: "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8",
       },
       ...(maxBytes ? { maxBytes } : {}),
