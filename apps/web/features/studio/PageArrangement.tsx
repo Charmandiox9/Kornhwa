@@ -411,7 +411,7 @@ export function PageArrangement({
             pages.map((p, i) => (
               <img
                 key={p.id + ":" + chapter.version}
-                src={"/api/studio/pages/" + p.id}
+                src={`/api/studio/pages/${p.id}?v=${chapter.version}`}
                 alt={"Página " + (i + 1)}
                 loading="lazy"
                 style={{ width: READER_WIDTH_CSS[readerPrefs.width] }}
@@ -436,14 +436,14 @@ export function PageArrangement({
                   >
                     <img
                       key={visiblePages[0].id + ":" + chapter.version}
-                      src={"/api/studio/pages/" + visiblePages[0].id}
+                      src={`/api/studio/pages/${visiblePages[0].id}?v=${chapter.version}`}
                       alt={"Página " + (spreadStart + 1)}
                       draggable={false}
                       className="max-h-[75dvh] w-auto max-w-full justify-self-end object-contain"
                     />
                     <img
                       key={visiblePages[1].id + ":" + chapter.version}
-                      src={"/api/studio/pages/" + visiblePages[1].id}
+                      src={`/api/studio/pages/${visiblePages[1].id}?v=${chapter.version}`}
                       alt={"Página " + (spreadStart + 2)}
                       draggable={false}
                       className="max-h-[75dvh] w-auto max-w-full justify-self-start object-contain"
@@ -452,7 +452,7 @@ export function PageArrangement({
                 ) : (
                   <img
                     key={visiblePages[0].id + ":" + chapter.version}
-                    src={"/api/studio/pages/" + visiblePages[0].id}
+                    src={`/api/studio/pages/${visiblePages[0].id}?v=${chapter.version}`}
                     alt={"Página " + (spreadStart + 1)}
                     draggable={false}
                     className="max-h-[75dvh] w-auto max-w-full rounded-[8px] object-contain"
@@ -596,8 +596,9 @@ export function PageArrangement({
                 onClick={() => setLightboxIndex(i)}
               >
                 <img
+                  key={p.id + ":" + (chapter?.version ?? 0)}
                   draggable={false}
-                  src={"/api/studio/pages/" + p.id + "/thumb"}
+                  src={`/api/studio/pages/${p.id}/thumb?v=${chapter?.version ?? 0}`}
                   alt={"Miniatura de página " + (i + 1)}
                   loading="lazy"
                 />

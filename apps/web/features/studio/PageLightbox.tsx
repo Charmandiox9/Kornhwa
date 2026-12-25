@@ -114,7 +114,7 @@ export function PageLightbox({
       const p = pages[i];
       if (!p) continue;
       const img = new Image();
-      img.src = `/api/studio/pages/${p.id}`;
+      img.src = `/api/studio/pages/${p.id}?v=${version}`;
       imgs.push(img);
     }
     return () => {
@@ -329,7 +329,7 @@ export function PageLightbox({
         >
           <img
             key={`${page.id}:${version}`}
-            src={`/api/studio/pages/${page.id}`}
+            src={`/api/studio/pages/${page.id}?v=${version}`}
             alt={`Página ${index + 1}${page.originalName ? ` (${page.originalName})` : ""}`}
             className={imageClass}
             style={imageStyle}
