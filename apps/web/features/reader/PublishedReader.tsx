@@ -333,7 +333,7 @@ function Reader({
     }
     const width = window.innerWidth || 1;
     const ratio = e.clientX / width;
-    if (ratio < 0.25 || ratio > 0.75) {
+    if (prefs.gestures && (ratio < 0.25 || ratio > 0.75)) {
       const goNext = (ratio > 0.75) === (prefs.direction === "ltr");
       if (goNext && result.nextChapterId) {
         sileo.info({ title: "Abriendo capítulo siguiente…" });
@@ -526,7 +526,9 @@ function Reader({
 
       {dialog && (
         <ReaderDialog
-          title={dialog === "settings" ? "Ajustes de lectura" : "Capítulos"}
+          title={dialog === "settings" ? "Configuración" : "Capítulos"}
+          eyebrow={dialog === "settings" ? "Preferencias" : undefined}
+          variant={dialog === "settings" ? "drawer" : "modal"}
           onClose={() => setDialog(null)}
         >
           {dialog === "settings" ? (

@@ -20,6 +20,7 @@ export type ReaderPrefs = {
   zoom: number;
   autoNextChapter: boolean;
   swipeChapters: boolean;
+  askMarkPrevious: boolean;
 };
 
 const STORAGE_KEY = "kornhwa:reader-prefs:v1";
@@ -51,6 +52,7 @@ export const DEFAULT_READER_PREFS: ReaderPrefs = {
   zoom: 100,
   autoNextChapter: false,
   swipeChapters: false,
+  askMarkPrevious: true,
 };
 
 export function defaultPrefsForWorkType(workType?: string): ReaderPrefs {
@@ -130,6 +132,10 @@ function parsePrefs(raw: string): ReaderPrefs {
     zoom,
     autoNextChapter: parsed.autoNextChapter === true,
     swipeChapters: parsed.swipeChapters === true,
+    askMarkPrevious:
+      typeof parsed.askMarkPrevious === "boolean"
+        ? parsed.askMarkPrevious
+        : true,
   };
 }
 

@@ -1,23 +1,37 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X, ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Menu,
+  Minimize2,
+  Minus,
+  MoveHorizontal,
+  Plus,
+  Square,
+  X,
+} from "lucide-react";
 import type { ChapterSummary } from "@/features/catalog/types";
 import { useResource } from "@/hooks/useResource";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import type {
-  ReaderWidth,
-  ReaderGap,
   ReaderBackground,
+  ReaderGap,
   useReaderPrefs,
 } from "./useReaderPrefs";
 
 export function ReaderDialog({
   title,
+  eyebrow,
+  variant = "modal",
   children,
   onClose,
 }: {
   title: string;
+  eyebrow?: string;
+  variant?: "modal" | "drawer";
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -27,9 +41,10 @@ export function ReaderDialog({
     dialog.showModal();
     return () => dialog.close();
   }, []);
+  const isDrawer = variant === "drawer";
   return (
     <dialog
-      className="reader-dialog"
+      className={isDrawer ? "reader-dialog reader-drawer" : "reader-dialog"}
       aria-label={title}
       ref={ref}
       onCancel={(e) => {
@@ -40,18 +55,34 @@ export function ReaderDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="p-5">
-        <div className="mb-4 flex items-center justify-between">
-          <h2>{title}</h2>
+      <div className={isDrawer ? "reader-drawer-inner" : "p-5"}>
+        <div
+          className={
+            isDrawer
+              ? "reader-drawer-head"
+              : "mb-4 flex items-center justify-between"
+          }
+        >
+          <div className="min-w-0">
+            {eyebrow && <span className="reader-drawer-eyebrow">{eyebrow}</span>}
+            <h2>{title}</h2>
+          </div>
           <button
-            className="size-11 rounded-xl bg-surface-raised"
+            type="button"
+            className={
+              isDrawer
+                ? "reader-drawer-close"
+                : "size-11 rounded-xl bg-surface-raised"
+            }
             aria-label="Cerrar"
             onClick={onClose}
           >
             <X size={19} />
           </button>
         </div>
-        {children}
+        <div className={isDrawer ? "reader-drawer-body" : undefined}>
+          {children}
+        </div>
       </div>
     </dialog>
   );
@@ -125,150 +156,100 @@ export function ChapterPicker({ workId, id }: { workId: string; id: string }) {
   );
 }
 
+function ToggleRow({
+  sectionLabel,
+  title,
+  hint,
+  checked,
+  disabled = false,
+  onToggle,
+}: {
+  sectionLabel: string;
+  title: string;
+  hint?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className={`reader-pref-row${disabled ? " is-disabled" : ""}`}>
+      <div className="min-w-0">
+        <span className="reader-pref-label">{sectionLabel}</span>
+        <p className="reader-pref-title">{title}</p>
+        {hint && <p className="reader-pref-hint">{hint}</p>}
+      </div>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={checked}
+        aria-label={`${title}: ${checked ? "Sí" : "No"}`}
+        onClick={onToggle}
+        className={`reader-skew-toggle${checked ? " is-on" : ""}`}
+      >
+        <span>{checked ? "SÍ" : "NO"}</span>
+      </button>
+    </div>
+  );
+}
+
 export function ReaderSettings({
   prefs,
   updatePrefs,
   perWork,
   setPerWork,
 }: ReturnType<typeof useReaderPrefs>) {
-  const single = prefs.paged;
+  const isPaged = prefs.paged;
+  const imageScale: "original" | "width" | "screen" = prefs.fitScreen
+    ? "screen"
+    : prefs.width === "full"
+      ? "width"
+      : "original";
+
   return (
-    <>
-      <label className="mb-4 flex min-h-11 items-center gap-3 rounded-lg border border-[#7946e8]/30 bg-[#121215] px-3 text-sm">
-        <input
-          type="checkbox"
-          checked={perWork}
-          onChange={(e) => setPerWork(e.target.checked)}
-          className="accent-[#7946e8]"
-        />
-        Ajustes propios de esta obra
-      </label>
-      <div className="mb-4 grid gap-2">
-        <span className="text-[13px] font-semibold text-[#b8b3c7]">
-          Modo de lectura
-        </span>
+    <div className="reader-prefs-stack">
+      <div className="reader-pref-group">
+        <span className="reader-pref-label">Diseño de lectura</span>
         <div
-          className="grid grid-cols-3 gap-2 max-[480px]:grid-cols-1"
+          className="grid grid-cols-2 gap-2.5"
           role="group"
-          aria-label="Modo de lectura en ajustes"
+          aria-label="Diseño de lectura"
         >
-          {(
-            [
-              {
-                label: "Continuo",
-                active: !prefs.paged,
-                patch: { paged: false, doublePage: false },
-              },
-              {
-                label: "Por páginas",
-                active: prefs.paged && !prefs.doublePage,
-                patch: { paged: true, doublePage: false },
-              },
-              {
-                label: "Manga (2 págs.)",
-                active: prefs.paged && prefs.doublePage,
-                patch: { paged: true, doublePage: true },
-              },
-            ] as const
-          ).map((mode) => (
-            <button
-              key={mode.label}
-              type="button"
-              aria-pressed={mode.active}
-              onClick={() => updatePrefs(mode.patch)}
-              className={`min-h-11 rounded-[10px] border px-2.5 text-[13px] font-[650] transition-colors motion-reduce:transition-none ${
-                mode.active
-                  ? "border-[#7946e8] bg-[#7946e8]/20 text-[#b497ff]"
-                  : "border-white/15 bg-[#121215] text-[#f5f2fa] hover:border-[#7946e8] hover:text-[#b497ff]"
-              }`}
-            >
-              {mode.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            aria-pressed={!isPaged}
+            onClick={() => updatePrefs({ paged: false, doublePage: false })}
+            className={`reader-mode-card${!isPaged ? " is-active" : ""}`}
+          >
+            <Menu size={20} aria-hidden="true" />
+            <span>Cascada</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={isPaged}
+            onClick={() => updatePrefs({ paged: true })}
+            className={`reader-mode-card${isPaged ? " is-active" : ""}`}
+          >
+            <Square size={18} aria-hidden="true" />
+            <span>Página</span>
+          </button>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-4 max-[641px]:grid-cols-1">
-        <label className="grid gap-1.5 text-[13px]">
-          <span className="text-[#b8b3c7]">Ancho</span>
-          <select
-            value={prefs.width}
-            onChange={(e) =>
-              updatePrefs({ width: e.target.value as ReaderWidth })
+
+      <div className="reader-pref-group">
+        <span className="reader-pref-label">Nivel de zoom</span>
+        <div className="reader-zoom-row">
+          <button
+            type="button"
+            className="reader-zoom-btn"
+            aria-label="Reducir zoom"
+            disabled={prefs.zoom <= 50}
+            onClick={() =>
+              updatePrefs({ zoom: Math.max(50, prefs.zoom - 10) })
             }
           >
-            <option value="600">Compacto (600 px)</option>
-            <option value="720">Estándar (720 px)</option>
-            <option value="900">Amplio (900 px)</option>
-            <option value="1100">Extra amplio (1100 px)</option>
-            <option value="full">Ancho completo</option>
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-[13px]">
-          <span className="text-[#b8b3c7]">Fondo</span>
-          <select
-            value={prefs.background}
-            onChange={(e) =>
-              updatePrefs({
-                background: e.target.value as ReaderBackground,
-              })
-            }
-          >
-            <option value="dark">Negro</option>
-            <option value="gray">Gris oscuro</option>
-            <option value="light">Blanco suave</option>
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-[13px]">
-          <span className="text-[#b8b3c7]">Dirección (paginado)</span>
-          <select
-            value={prefs.direction}
-            onChange={(e) =>
-              updatePrefs({
-                direction: e.target.value === "rtl" ? "rtl" : "ltr",
-              })
-            }
-          >
-            <option value="ltr">Occidental (izq. → der.)</option>
-            <option value="rtl">Japonesa (der. → izq.)</option>
-          </select>
-          <span className="text-[11px] leading-[1.35] text-[#9e99b0]">
-            Solo aplica en modo «Por páginas» y doble página. Invierte el orden
-            visual y las flechas ← / →.
-          </span>
-        </label>
-        <label className="grid gap-1.5 text-[13px]">
-          <span className="text-[#b8b3c7]">Separación (continuo)</span>
-          <select
-            value={String(prefs.gap)}
-            onChange={(e) =>
-              updatePrefs({ gap: Number(e.target.value) as ReaderGap })
-            }
-          >
-            <option value="0">Sin espacio (0 px)</option>
-            <option value="4">Ajustada (4 px)</option>
-            <option value="12">Media (12 px)</option>
-            <option value="24">Amplia (24 px)</option>
-          </select>
-        </label>
-      </div>
-      <div className="mt-4 grid gap-3 border-t border-white/10 pt-3">
-        <div className="grid gap-1 text-[13px]">
-          <div className="flex items-center justify-between text-[#b8b3c7]">
-            <label htmlFor="reader-zoom-range">Nivel de zoom</label>
-            <div className="flex items-center gap-2">
-              <span>{prefs.zoom}%</span>
-              <button
-                type="button"
-                onClick={() => updatePrefs({ zoom: 100 })}
-                disabled={prefs.zoom === 100}
-                className="rounded-md border border-white/15 bg-[#121215] px-2 py-0.5 text-[11px] font-semibold text-[#b497ff] transition-colors hover:border-[#7946e8] disabled:opacity-40 motion-reduce:transition-none"
-              >
-                100%
-              </button>
-            </div>
-          </div>
+            <Minus size={15} />
+          </button>
           <input
-            id="reader-zoom-range"
             type="range"
             aria-label="Nivel de zoom"
             min={50}
@@ -276,98 +257,206 @@ export function ReaderSettings({
             step={10}
             value={prefs.zoom}
             onChange={(e) => updatePrefs({ zoom: Number(e.target.value) })}
-            className="h-9 w-full accent-[#7946e8]"
+            className="reader-zoom-slider"
           />
+          <button
+            type="button"
+            className="reader-zoom-btn"
+            aria-label="Aumentar zoom"
+            disabled={prefs.zoom >= 200}
+            onClick={() =>
+              updatePrefs({ zoom: Math.min(200, prefs.zoom + 10) })
+            }
+          >
+            <Plus size={15} />
+          </button>
+          <button
+            type="button"
+            className="reader-zoom-value"
+            title="Restablecer zoom a 100%"
+            onClick={() => updatePrefs({ zoom: 100 })}
+          >
+            {prefs.zoom}%
+          </button>
         </div>
-        <label className="grid gap-1 text-[13px]">
-          <span className="flex items-center justify-between text-[#b8b3c7]">
-            <span>Brillo de página</span>
-            <span>{prefs.brightness}%</span>
-          </span>
-          <input
-            type="range"
-            aria-label="Brillo de página"
-            min={50}
-            max={100}
-            step={5}
-            value={prefs.brightness}
-            onChange={(e) =>
-              updatePrefs({ brightness: Number(e.target.value) })
-            }
-            className="h-9 w-full accent-[#7946e8]"
-          />
-        </label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
-          <input
-            type="checkbox"
-            checked={prefs.nightMode}
-            onChange={(e) => updatePrefs({ nightMode: e.target.checked })}
-            className="accent-[#7946e8]"
-          />
-          Modo de lectura nocturna (filtro cálido)
-        </label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
-          <input
-            type="checkbox"
-            checked={prefs.autoNextChapter}
-            onChange={(e) =>
-              updatePrefs({ autoNextChapter: e.target.checked })
-            }
-            className="accent-[#7946e8]"
-          />
-          Salto automático al siguiente capítulo (cuenta regresiva de 5 s)
-        </label>
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
-          <input
-            type="checkbox"
-            checked={prefs.swipeChapters}
-            onChange={(e) => updatePrefs({ swipeChapters: e.target.checked })}
-            className="accent-[#7946e8]"
-          />
-          Deslizar para cambiar de capítulo
-        </label>
       </div>
-      {single && (
-        <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
-          <input
-            type="checkbox"
-            checked={prefs.doublePage}
-            onChange={(e) => updatePrefs({ doublePage: e.target.checked })}
-            className="accent-[#7946e8]"
-          />
-          Mostrar doble página en pantallas anchas
-        </label>
-      )}
 
-      {single && (
-        <>
-          <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-2.5 text-[13px]">
+      <div className="reader-pref-group">
+        <span className="reader-pref-label">Escala de imagen</span>
+        <div
+          className="grid grid-cols-3 gap-2"
+          role="group"
+          aria-label="Escala de imagen"
+        >
+          <button
+            type="button"
+            aria-pressed={imageScale === "original"}
+            onClick={() => updatePrefs({ width: "720", fitScreen: false })}
+            className={`reader-mode-card reader-mode-card-sm${imageScale === "original" ? " is-active" : ""}`}
+          >
+            <Minimize2 size={18} aria-hidden="true" />
+            <span>Original</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={imageScale === "width"}
+            onClick={() => updatePrefs({ width: "full", fitScreen: false })}
+            className={`reader-mode-card reader-mode-card-sm${imageScale === "width" ? " is-active" : ""}`}
+          >
+            <MoveHorizontal size={18} aria-hidden="true" />
+            <span>Ancho</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={imageScale === "screen"}
+            onClick={() => updatePrefs({ width: "full", fitScreen: true })}
+            className={`reader-mode-card reader-mode-card-sm${imageScale === "screen" ? " is-active" : ""}`}
+          >
+            <Maximize2 size={18} aria-hidden="true" />
+            <span>Pantalla</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="reader-pref-group">
+        <span className="reader-pref-label">Espaciado de página</span>
+        <div
+          className="grid grid-cols-3 gap-2"
+          role="group"
+          aria-label="Espaciado de página"
+        >
+          {(
+            [
+              { value: 0, label: "Sin" },
+              { value: 4, label: "Pequeño" },
+              { value: 12, label: "Medio" },
+            ] as const
+          ).map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={prefs.gap === option.value}
+              onClick={() => updatePrefs({ gap: option.value as ReaderGap })}
+              className={`reader-gap-pill${prefs.gap === option.value ? " is-active" : ""}`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="reader-pref-toggles">
+        <ToggleRow
+          sectionLabel="Doble página"
+          title="Mostrar dos páginas"
+          checked={isPaged && prefs.doublePage}
+          disabled={!isPaged}
+          onToggle={() => updatePrefs({ doublePage: !prefs.doublePage })}
+        />
+
+        <ToggleRow
+          sectionLabel="Navegación RTL"
+          title="Invertir dirección"
+          checked={prefs.direction === "rtl"}
+          onToggle={() =>
+            updatePrefs({
+              direction: prefs.direction === "rtl" ? "ltr" : "rtl",
+            })
+          }
+        />
+
+        <ToggleRow
+          sectionLabel="Tap en costados"
+          title="Navegar tocando los bordes"
+          checked={prefs.gestures}
+          onToggle={() => updatePrefs({ gestures: !prefs.gestures })}
+        />
+
+        <ToggleRow
+          sectionLabel="Swipe entre capítulos"
+          title="Deslizar para cambiar capítulo"
+          hint="Desactívalo si haces zoom frecuentemente"
+          checked={prefs.swipeChapters}
+          onToggle={() => updatePrefs({ swipeChapters: !prefs.swipeChapters })}
+        />
+
+        <ToggleRow
+          sectionLabel="Salto automático"
+          title="Avanzar al terminar capítulo"
+          hint="Countdown de 5s al llegar al final"
+          checked={prefs.autoNextChapter}
+          onToggle={() =>
+            updatePrefs({ autoNextChapter: !prefs.autoNextChapter })
+          }
+        />
+
+        <ToggleRow
+          sectionLabel="Marcar anteriores como leídos"
+          title="Preguntar al leer un capítulo"
+          hint="Pregunta si quieres marcar capítulos previos como leídos"
+          checked={prefs.askMarkPrevious}
+          onToggle={() =>
+            updatePrefs({ askMarkPrevious: !prefs.askMarkPrevious })
+          }
+        />
+      </div>
+
+      <details className="reader-pref-extra">
+        <summary>Más ajustes</summary>
+        <div className="mt-3 grid gap-3">
+          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] text-[#d5d0e3]">
             <input
               type="checkbox"
-              checked={prefs.fitScreen}
-              onChange={(e) => updatePrefs({ fitScreen: e.target.checked })}
+              checked={perWork}
+              onChange={(e) => setPerWork(e.target.checked)}
               className="accent-[#7946e8]"
             />
-            Ajustar página a la altura de la pantalla
+            Guardar ajustes solo para esta obra
           </label>
-          <label className="flex min-h-11 items-center gap-2.5 text-sm">
+          <label className="grid gap-1.5 text-[13px]">
+            <span className="text-[#b8b3c7]">Fondo</span>
+            <select
+              value={prefs.background}
+              onChange={(e) =>
+                updatePrefs({
+                  background: e.target.value as ReaderBackground,
+                })
+              }
+            >
+              <option value="dark">Negro</option>
+              <option value="gray">Gris oscuro</option>
+              <option value="light">Blanco suave</option>
+            </select>
+          </label>
+          <label className="grid gap-1 text-[13px]">
+            <span className="flex items-center justify-between text-[#b8b3c7]">
+              <span>Brillo de página</span>
+              <span>{prefs.brightness}%</span>
+            </span>
+            <input
+              type="range"
+              aria-label="Brillo de página"
+              min={50}
+              max={100}
+              step={5}
+              value={prefs.brightness}
+              onChange={(e) =>
+                updatePrefs({ brightness: Number(e.target.value) })
+              }
+              className="reader-zoom-slider"
+            />
+          </label>
+          <label className="flex min-h-10 cursor-pointer items-center gap-2.5 text-[13px] text-[#d5d0e3]">
             <input
               type="checkbox"
-              checked={prefs.gestures}
-              onChange={(e) => updatePrefs({ gestures: e.target.checked })}
+              checked={prefs.nightMode}
+              onChange={(e) => updatePrefs({ nightMode: e.target.checked })}
               className="accent-[#7946e8]"
             />
-            Toques y deslizamientos
+            Modo nocturno (filtro cálido)
           </label>
-          {prefs.gestures && (
-            <p className="m-0 text-xs text-muted">
-              Toca {prefs.direction === "rtl" ? "la izquierda" : "la derecha"}{" "}
-              para avanzar o desliza en sentido contrario. El centro muestra u
-              oculta los controles.
-            </p>
-          )}
-        </>
-      )}
-    </>
+        </div>
+      </details>
+    </div>
   );
 }
