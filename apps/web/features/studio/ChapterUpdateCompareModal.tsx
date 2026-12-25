@@ -157,7 +157,7 @@ export function ChapterUpdateCompareModal({
 
           {!loading && data && (
             <div className="grid gap-3">
-              <div className="grid grid-cols-2 gap-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#c4c1ce]">
+              <div className="hidden grid-cols-2 gap-3 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#c4c1ce] sm:grid">
                 <div>Versión local ({data.localCount})</div>
                 <div>ManhwaWeb ({data.remoteCount})</div>
               </div>
@@ -167,7 +167,7 @@ export function ChapterUpdateCompareModal({
                 return (
                   <div
                     key={idx}
-                    className="grid grid-cols-2 gap-3 rounded-[10px] border border-white/10 bg-[#17161e] p-2.5"
+                    className="grid grid-cols-1 gap-3 rounded-[10px] border border-white/10 bg-[#17161e] p-2.5 sm:grid-cols-2"
                   >
                     <div className="grid gap-1.5">
                       <span className="text-[11px] font-semibold text-[#b8b3c7]">

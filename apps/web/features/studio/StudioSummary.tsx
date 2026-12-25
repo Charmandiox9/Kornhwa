@@ -1146,7 +1146,7 @@ export function StudioSummary({ model }: { model: PublisherModel }) {
                                         {item.warnings.map((w) => (
                                           <li
                                             key={w.id}
-                                            className="pub-imgwarn-page"
+                                            className="pub-imgwarn-page flex-wrap gap-2"
                                           >
                                             <span className="pub-imgwarn-badge">
                                               Pág. {w.position}
