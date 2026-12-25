@@ -131,6 +131,9 @@ function Reader({
     () => window.matchMedia("(min-width: 800px)").matches,
   );
   const hideTimerRef = useRef<number | undefined>(undefined);
+  const swipeStartRef = useRef<{ x: number; y: number; id: number } | null>(
+    null,
+  );
   const step = single && wide && prefs.doublePage ? 2 : 1;
   const total = result.pages.length;
   const [resume] = useState(() => locate(result, library?.progress));
@@ -166,16 +169,22 @@ function Reader({
   const link = "/obra/" + result.work.id;
   const currentSinglePage = result.pages[index];
   const pairedPage = step === 2 ? result.pages[index + 1] : null;
-  const previous = () => {
+  const previous = (allowChapterJump = false) => {
     if (index > 0) {
       setSlideDir("prev");
       goTo(index - step);
+    } else if (allowChapterJump && prefs.swipeChapters && result.prevChapterId) {
+      sileo.info({ title: "Abriendo capítulo anterior…" });
+      location.assign("/leer/" + result.prevChapterId);
     }
   };
-  const next = () => {
+  const next = (allowChapterJump = false) => {
     if (index + step < total) {
       setSlideDir("next");
       goTo(index + step);
+    } else if (allowChapterJump && prefs.swipeChapters && result.nextChapterId) {
+      sileo.info({ title: "Abriendo capítulo siguiente…" });
+      location.assign("/leer/" + result.nextChapterId);
     }
   };
 
@@ -228,8 +237,8 @@ function Reader({
   const gestures = useReaderGestures({
     enabled: single && prefs.gestures && !dialog,
     direction: prefs.direction,
-    onPrevious: previous,
-    onNext: next,
+    onPrevious: () => previous(true),
+    onNext: () => next(true),
     onCenter: toggleControls,
   });
   useEffect(() => {
@@ -585,7 +594,9 @@ function Reader({
               disabled={
                 prefs.direction === "rtl" ? index + step >= total : index <= 0
               }
-              onClick={prefs.direction === "rtl" ? next : previous}
+              onClick={() =>
+                prefs.direction === "rtl" ? next() : previous()
+              }
             >
               <ChevronLeft size={20} />
             </button>
@@ -641,7 +652,9 @@ function Reader({
               disabled={
                 prefs.direction === "rtl" ? index <= 0 : index + step >= total
               }
-              onClick={prefs.direction === "rtl" ? previous : next}
+              onClick={() =>
+                prefs.direction === "rtl" ? previous() : next()
+              }
             >
               <ChevronRight size={20} />
             </button>
@@ -651,6 +664,52 @@ function Reader({
         <div
           className="lib-reader-pages"
           style={{ gap: `${prefs.gap}px` }}
+          onPointerDown={(e) => {
+            if (
+              !prefs.swipeChapters ||
+              dialog ||
+              !e.isPrimary ||
+              e.button !== 0 ||
+              (window.visualViewport?.scale ?? 1) > 1
+            ) {
+              swipeStartRef.current = null;
+              return;
+            }
+            if (
+              e.target instanceof Element &&
+              e.target.closest("button, a, input, select, textarea")
+            ) {
+              swipeStartRef.current = null;
+              return;
+            }
+            swipeStartRef.current = {
+              x: e.clientX,
+              y: e.clientY,
+              id: e.pointerId,
+            };
+          }}
+          onPointerUp={(e) => {
+            const start = swipeStartRef.current;
+            swipeStartRef.current = null;
+            if (!start || start.id !== e.pointerId || !prefs.swipeChapters) {
+              return;
+            }
+            if ((window.visualViewport?.scale ?? 1) > 1) return;
+            const dx = e.clientX - start.x;
+            const dy = e.clientY - start.y;
+            if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+            const goNext = prefs.direction === "ltr" ? dx < 0 : dx > 0;
+            if (goNext && result.nextChapterId) {
+              sileo.info({ title: "Abriendo capítulo siguiente…" });
+              location.assign("/leer/" + result.nextChapterId);
+            } else if (!goNext && result.prevChapterId) {
+              sileo.info({ title: "Abriendo capítulo anterior…" });
+              location.assign("/leer/" + result.prevChapterId);
+            }
+          }}
+          onPointerCancel={() => {
+            swipeStartRef.current = null;
+          }}
           onClick={(e) => {
             if (!(e.target as HTMLElement).closest("button")) toggleControls();
           }}
@@ -687,7 +746,7 @@ function Reader({
             type="button"
             className="secondary min-h-11"
             disabled={!index}
-            onClick={previous}
+            onClick={() => previous()}
           >
             <ChevronLeft size={16} />
             Anterior
@@ -700,7 +759,7 @@ function Reader({
             type="button"
             className="secondary min-h-11"
             disabled={index + step >= total}
-            onClick={next}
+            onClick={() => next()}
           >
             Siguiente
             <ChevronRight size={16} />

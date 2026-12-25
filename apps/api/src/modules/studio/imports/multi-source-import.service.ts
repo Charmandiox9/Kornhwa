@@ -3,7 +3,10 @@ import {
   ConflictException,
   HttpException,
   Injectable,
+  Logger,
   NotFoundException,
+  type OnModuleDestroy,
+  type OnModuleInit,
 } from "@nestjs/common";
 import type { Prisma } from "@kornhwa/database";
 import { randomBytes } from "node:crypto";
@@ -137,7 +140,118 @@ function parsePage(raw: unknown): number {
 }
 
 @Injectable()
-export class MultiSourceImportService {
+export class MultiSourceImportService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(MultiSourceImportService.name);
+  private autoRefreshTimer: NodeJS.Timeout | null = null;
+  private autoRefreshRunning = false;
+
+  onModuleInit(): void {
+    if (
+      process.env.NODE_ENV === "test" ||
+      process.env.AUTO_REFRESH_ONGOING !== "true"
+    ) {
+      return;
+    }
+    const rawHours = Number(process.env.AUTO_REFRESH_ONGOING_INTERVAL_HOURS ?? 6);
+    const hours = Number.isFinite(rawHours)
+      ? Math.max(1, Math.min(168, rawHours))
+      : 6;
+    const intervalMs = Math.round(hours * 60 * 60 * 1000);
+    this.logger.log(
+      `Revisión programada de obras ONGOING activa cada ${hours} h.`,
+    );
+    this.autoRefreshTimer = setInterval(() => {
+      void this.runScheduledOngoingRefresh();
+    }, intervalMs);
+    this.autoRefreshTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.autoRefreshTimer) {
+      clearInterval(this.autoRefreshTimer);
+      this.autoRefreshTimer = null;
+    }
+  }
+
+  private async runScheduledOngoingRefresh(): Promise<void> {
+    if (this.autoRefreshRunning) return;
+    this.autoRefreshRunning = true;
+    try {
+      const adminRole = await this.db.userRole.findFirst({
+        where: { role: "ADMIN" },
+        orderBy: { grantedAt: "asc" },
+        select: { userId: true },
+      });
+      if (!adminRole) {
+        this.logger.warn(
+          "Revisión programada omitida: no existe un usuario ADMIN.",
+        );
+        return;
+      }
+
+      const report = await this.runRefresh(adminRole.userId, true, true);
+      await this.db.auditEvent
+        .create({
+          data: {
+            actorId: adminRole.userId,
+            action: "AUTO_REFRESH_ONGOING_COMPLETED",
+            subjectType: "Work",
+            metadata: {
+              checked: report.checked,
+              chaptersQueued: report.chaptersQueued,
+              upToDate: report.upToDate,
+              skippedCount: report.skipped.length,
+              errorCount: report.errors.length,
+            },
+          },
+        })
+        .catch(() => undefined);
+
+      if (report.chaptersQueued > 0 || report.errors.length > 0) {
+        const lines: string[] = [
+          `Revisadas: ${report.checked} · Al día: ${report.upToDate} · Capítulos en cola: ${report.chaptersQueued} · Errores: ${report.errors.length}`,
+        ];
+        if (report.updated.length > 0) {
+          lines.push("", "Novedades:");
+          for (const item of report.updated.slice(0, 15)) {
+            lines.push(
+              `- ${item.title} (${IMPORT_SOURCE_LABELS[item.source]}): +${item.addedChapters.length} cap.`,
+            );
+          }
+        }
+        if (report.errors.length > 0) {
+          lines.push("", "Errores:");
+          for (const err of report.errors.slice(0, 15)) {
+            lines.push(`- ${err.title}: ${err.reason}`);
+          }
+        }
+        await this.db.adminNote
+          .create({
+            data: {
+              kind: "NOTE",
+              status: "PENDING",
+              title:
+                report.errors.length > 0
+                  ? `Sync ONGOING: ${report.chaptersQueued} cap. nuevos · ${report.errors.length} error(es)`
+                  : `Sync ONGOING: ${report.chaptersQueued} cap. nuevos`,
+              content: lines.join("\n").slice(0, 4000),
+              authorId: adminRole.userId,
+            },
+          })
+          .catch(() => undefined);
+      }
+
+      this.logger.log(
+        `Sync ONGOING completado: checked=${report.checked} queued=${report.chaptersQueued} errors=${report.errors.length}`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Error en revisión programada ONGOING: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      this.autoRefreshRunning = false;
+    }
+  }
   private readonly adapters: Record<ImportSourceKey, ImportSourceAdapter>;
 
   constructor(
@@ -599,10 +713,18 @@ export class MultiSourceImportService {
     onlyOngoing = false,
   ): Promise<RefreshReportDto> {
     const user = await this.access.user(req, true);
+    return this.runRefresh(user.id, user.admin, onlyOngoing);
+  }
+
+  private async runRefresh(
+    userId: string,
+    admin: boolean,
+    onlyOngoing = false,
+  ): Promise<RefreshReportDto> {
     const works = await this.db.work.findMany({
       where: {
         AND: [
-          user.admin ? {} : { assignments: { some: { userId: user.id } } },
+          admin ? {} : { assignments: { some: { userId } } },
           onlyOngoing
             ? {
                 status: "ONGOING",
@@ -659,7 +781,7 @@ export class MultiSourceImportService {
           if (index >= works.length) return;
           outcomes[index] = await this.refreshOne(
             works[index]!,
-            user.id,
+            userId,
             linkedByKey,
             searchCache,
           );
