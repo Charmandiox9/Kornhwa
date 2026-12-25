@@ -141,6 +141,11 @@ function Reader({
   const [resumeNotice, setResumeNotice] = useState(
     resume ? "Retomaste en página " + (resume.index + 1) : "",
   );
+  useEffect(() => {
+    if (!resumeNotice) return;
+    const timer = window.setTimeout(() => setResumeNotice(""), 4500);
+    return () => window.clearTimeout(timer);
+  }, [resumeNotice]);
   const {
     isRead,
     markingRead,
