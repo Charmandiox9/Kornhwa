@@ -38,6 +38,7 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
     modalDisplayedCover,
   } = model;
   const [pastingCover, setPastingCover] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   if (!form) return null;
 
   async function handlePasteModalCover() {
@@ -388,6 +389,64 @@ export function EditorialForm({ model }: { model: PublisherModel }) {
               <input name="title" />
             </label>
           </>
+        )}
+        {form === "edit-work" && editingWork && (
+          <div className="mt-2 rounded-[10px] border border-[#f43f5e]/35 bg-[#f43f5e]/10 p-3">
+            {!confirmDelete ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <strong className="block text-[13px] text-[#fecdd3]">
+                    Eliminar obra
+                  </strong>
+                  <span className="text-[12px] text-[#fda4af]">
+                    Borra la obra, todos sus capítulos ({editingWork.chapters.length}) e imágenes del almacenamiento.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="pub-secondary danger"
+                  disabled={savingForm || model.deletingWork}
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  Eliminar obra
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-2">
+                <p className="m-0 text-[13px] text-[#ffe4e6]">
+                  ¿Confirmas eliminar definitivamente{" "}
+                  <strong>{editingWork.title}</strong>, sus{" "}
+                  {editingWork.chapters.length} capítulo(s) y todas sus imágenes?
+                  Esta acción no se puede deshacer.
+                </p>
+                <div className="flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    className="pub-secondary"
+                    disabled={model.deletingWork}
+                    onClick={() => setConfirmDelete(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="pub-secondary danger"
+                    disabled={model.deletingWork}
+                    onClick={() => void model.deleteWork(editingWork.id)}
+                  >
+                    {model.deletingWork ? (
+                      <>
+                        <LoaderCircle size={15} className="pub-spin" />
+                        Eliminando…
+                      </>
+                    ) : (
+                      "Eliminar definitivamente"
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         )}
         <div className="pub-modal-actions">
           <button

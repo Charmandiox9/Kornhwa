@@ -1502,6 +1502,7 @@ export function useStudio({
 
   const [importingZip, setImportingZip] = useState(false);
   const [importingBundle, setImportingBundle] = useState(false);
+  const [deletingWork, setDeletingWork] = useState(false);
 
   const dismissPageWarning = useCallback(
     async (pageId: string, targetChapterId?: string) => {
@@ -1968,6 +1969,42 @@ export function useStudio({
     [importingBundle, notify, refresh],
   );
 
+  const deleteWork = useCallback(
+    async (targetWorkId: string) => {
+      if (deletingWork) return;
+      setDeletingWork(true);
+      try {
+        const res = (await request(
+          `/works/${encodeURIComponent(targetWorkId)}`,
+          { method: "DELETE" },
+        )) as { deletedChapters?: number; deletedObjects?: number };
+        setWorks((prev) => prev.filter((w) => w.id !== targetWorkId));
+        setForm(null);
+        setEditingWork(null);
+        if (workId === targetWorkId) {
+          setWorkId("");
+          setChapterId("");
+          setDraftPages(null);
+          setUndoPages(null);
+        }
+        notify({
+          kind: "success",
+          title: "Obra eliminada definitivamente",
+          message: `Se eliminaron ${res?.deletedChapters ?? 0} capítulo(s) y ${res?.deletedObjects ?? 0} archivo(s).`,
+        });
+      } catch (e) {
+        notify({
+          kind: "error",
+          title: "No se pudo eliminar la obra",
+          message: e instanceof Error ? e.message : "Inténtalo de nuevo.",
+        });
+      } finally {
+        setDeletingWork(false);
+      }
+    },
+    [deletingWork, notify, workId],
+  );
+
   return {
     works,
     refresh,
@@ -2070,6 +2107,7 @@ export function useStudio({
     chapterLiveStatus,
     importingZip,
     importingBundle,
+    deletingWork,
     dismissPageWarning,
     dismissChapterWarnings,
     pauseChapterJob,
@@ -2080,6 +2118,7 @@ export function useStudio({
     resumeAllPausedJobs,
     importWorkZip,
     importWorkBundle,
+    deleteWork,
   };
 }
 export type PublisherModel = ReturnType<typeof useStudio>;

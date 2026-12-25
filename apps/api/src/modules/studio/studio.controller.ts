@@ -431,4 +431,9 @@ export class StudioController {
   async withdrawWork(@Req() req: IncomingMessage, @Param("id") id: string) {
     return this.workService.withdrawWork(req, id);
   }
+
+  @Delete("works/:id")
+  async deleteWork(@Req() req: IncomingMessage, @Param("id") id: string) {
+    return this.workService.deleteWork(req, id);
+  }
 }

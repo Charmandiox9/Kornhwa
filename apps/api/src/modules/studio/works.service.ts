@@ -595,4 +595,102 @@ export class WorksService {
     await this.cache?.bumpNamespace("catalog");
     return { withdrawn: true };
   }
+
+  async deleteWork(req: IncomingMessage, id: string) {
+    const u = await this.access.user(req, true);
+    if (!idPattern.test(id)) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+    await this.access.assigned(id, u.id, u.admin);
+
+    const work = await this.db.work.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        coverObjectKey: true,
+        chapters: {
+          select: {
+            id: true,
+            coverObjectKey: true,
+            revisions: {
+              select: {
+                pages: {
+                  select: { objectKey: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!work) {
+      throw new NotFoundException("No se encontró la obra.");
+    }
+
+    const jobs = await this.db.job.findMany({
+      where: { workId: id },
+      select: { payload: true },
+    });
+
+    const keys = new Set<string>();
+    if (work.coverObjectKey) keys.add(work.coverObjectKey);
+    for (const ch of work.chapters) {
+      if (ch.coverObjectKey) keys.add(ch.coverObjectKey);
+      for (const rev of ch.revisions) {
+        for (const page of rev.pages) {
+          if (page.objectKey) {
+            keys.add(page.objectKey);
+            if (/\.webp$/i.test(page.objectKey)) {
+              keys.add(page.objectKey.replace(/\.webp$/i, ".thumb.webp"));
+            }
+          }
+        }
+      }
+    }
+    for (const job of jobs) {
+      const payload = job.payload as { files?: Array<{ key?: unknown }> } | null;
+      if (payload && Array.isArray(payload.files)) {
+        for (const file of payload.files) {
+          if (typeof file?.key === "string" && file.key) {
+            keys.add(file.key);
+          }
+        }
+      }
+    }
+
+    const deletedChapters = work.chapters.length;
+    await this.db.$transaction(async (tx) => {
+      await tx.job.deleteMany({ where: { workId: id } });
+      await tx.work.delete({ where: { id } });
+      await tx.auditEvent.create({
+        data: {
+          actorId: u.id,
+          action: "WORK_DELETED",
+          subjectType: "Work",
+          subjectId: id,
+          metadata: {
+            title: work.title,
+            slug: work.slug,
+            deletedChapters,
+            deletedObjects: keys.size,
+          },
+        },
+      });
+    });
+
+    if (keys.size > 0) {
+      const files = [...keys].map((key) => ({ key }));
+      await discardFiles(files).catch(() => undefined);
+    }
+
+    await this.cache?.bumpNamespace("catalog");
+    return {
+      deleted: true,
+      id,
+      deletedChapters,
+      deletedObjects: keys.size,
+    };
+  }
 }
